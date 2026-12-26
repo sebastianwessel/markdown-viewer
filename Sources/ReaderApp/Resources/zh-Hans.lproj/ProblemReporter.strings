@@ -1,0 +1,15 @@
+"Help" = "帮助";
+"Markdown Viewer User Guide" = "Markdown Viewer 使用手册";
+"Report a Problem…" = "报告问题…";
+"Review your report" = "检查报告";
+"intro" = "要带上这些信息打开 GitHub 的公开问题报告表单吗？";
+"privacy" = "不包含文件、路径或日志。请在浏览器中描述问题，并在提交前检查是否包含隐私信息。";
+"Open GitHub" = "打开 GitHub";
+"Cancel" = "取消";
+"OK" = "OK";
+"browserError" = "无法打开此页面。请复制链接并粘贴到浏览器中。";
+"General" = "通用";
+"Opening a document" = "打开文稿";
+"Notes" = "笔记";
+"Opening an external editor" = "打开外部编辑器";
+"Privacy Policy" = "隐私政策";

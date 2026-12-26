@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -34,11 +35,23 @@ final class ContentsSidebarTests: XCTestCase {
         tabs.selectedSegment = 1
         XCTAssertTrue(NSApp.sendAction(action, to: tabs.target, from: tabs))
         XCTAssertTrue(sidebar.showsNotes)
-        XCTAssertEqual(tabs.label(forSegment: 1), "99+")
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.label(forSegment: 0), sidebarString("Outline"))
+        XCTAssertEqual(tabs.label(forSegment: 1), sidebarString("Notes") + " 99+")
+        XCTAssertEqual(tabs.label(forSegment: 2), assistantString("Assistant"))
         let help = try XCTUnwrap(tabs.toolTip(forSegment: 1))
         XCTAssertTrue(help.contains("103"))
         XCTAssertTrue(help.contains(sidebarString("Files changed since handoff")))
-        XCTAssertEqual(tabs.accessibilityHelp(), help)
+        func checkNotesAccessibility() throws {
+            let segments = try XCTUnwrap(tabs.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+            XCTAssertEqual(
+                segments.map { $0.accessibilityLabel() },
+                [
+                    sidebarString("Outline"), sidebarString("Notes"), assistantString("Assistant"),
+                ])
+            XCTAssertEqual(segments[1].accessibilityHelp(), help)
+        }
+        try checkNotesAccessibility()
         let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
         let snapshot = GitSnapshot(
             change: change, changes: [change], baseCommit: "base", currentCommit: nil,
@@ -57,6 +70,7 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertEqual(tabs.selectedSegment, 1)
         XCTAssertTrue(sidebar.view.bounds.contains(tabs.frame))
         XCTAssertEqual(tabs.label(forSegment: 1), "99+")
+        try checkNotesAccessibility()
         for index in 0..<3 {
             XCTAssertEqual(tabs.image(forSegment: index)?.accessibilityDescription, tabs.toolTip(forSegment: index))
         }
@@ -93,6 +107,8 @@ final class ContentsSidebarTests: XCTestCase {
         sidebar.isEditingDocument = true
         XCTAssertEqual(tabs.segmentCount, 2)
         XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
+        let segments = try XCTUnwrap(tabs.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+        XCTAssertEqual(segments.last?.accessibilityLabel(), assistantString("Assistant"))
         tabs.selectedSegment = 1
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
         XCTAssertEqual(requests, 2)
@@ -180,7 +196,8 @@ final class ContentsSidebarTests: XCTestCase {
         try reader.showDocument("# First\n\n## Repeat\n\n## Repeat", at: URL(fileURLWithPath: "/sample.md"))
         let sidebar = ContentsSidebar()
         let root = sidebar.view
-        let table = try XCTUnwrap(root.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first)
+        let table = try XCTUnwrap(
+            root.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first)
         let headings = reader.headings
         XCTAssertEqual(headings.count, 3)
         var navigation: [String] = []
@@ -190,19 +207,47 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertEqual(table.selectedRow, 1)
         XCTAssertTrue(navigation.isEmpty)
 
-        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                   timestamp: 0, windowNumber: 0, context: nil,
-                                                   characters: "\r", charactersIgnoringModifiers: "\r",
-                                                   isARepeat: false, keyCode: 36))
+        let enter = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
         table.keyDown(with: enter)
         XCTAssertEqual(navigation, [headings[1].id])
+
+        var explored: String?
+        sidebar.relatedForHeading = { id in (passageString("related"), { explored = id }) }
+        let context = try XCTUnwrap(table.menu(for: enter))
+        context.performActionForItem(at: 0)
+        XCTAssertEqual(explored, headings[1].id)
 
         sidebar.update([], status: localized("comparison.loading"))
         XCTAssertEqual(table.numberOfRows, 0)
         XCTAssertEqual(table.selectedRow, -1)
         XCTAssertEqual(navigation, [headings[1].id])
-        XCTAssertTrue(root.subviews.compactMap { $0 as? NSTextField }.contains {
-            !$0.isHidden && $0.stringValue == localized("comparison.loading")
-        })
+        XCTAssertTrue(
+            root.subviews.compactMap { $0 as? NSTextField }.contains {
+                !$0.isHidden && $0.stringValue == localized("comparison.loading")
+            })
+    }
+
+    func testHoldingSpaceOrReturnDoesNotRepeatSourceActions() throws {
+        _ = NSApplication.shared
+        let table = SidebarTableView()
+        var actions: [String] = []
+        table.toggleSelection = { actions.append("check") }
+        table.activateSelection = { actions.append("open") }
+        for (code, key) in [(49, " "), (36, "\r"), (76, "\u{3}")] {
+            for repeating in [false, true] {
+                let event = try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                        context: nil, characters: key, charactersIgnoringModifiers: key,
+                        isARepeat: repeating, keyCode: UInt16(code)))
+                table.keyDown(with: event)
+            }
+        }
+        XCTAssertEqual(actions, ["check", "open", "open"])
     }
 }

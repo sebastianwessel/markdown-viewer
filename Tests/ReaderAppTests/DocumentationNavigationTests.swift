@@ -5,6 +5,31 @@ import XCTest
 
 @MainActor
 final class DocumentationNavigationTests: XCTestCase {
+    func testBackRejectsSelectionFromChangedSourceEvenWhenLengthMatches() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("source.md")
+        let detail = folder.appendingPathComponent("detail.md")
+        try Data("Select **café** on Wednesday.".utf8).write(to: file)
+        try Data("More information.".utf8).write(to: detail)
+        let owner = try ReaderWindow(root: folder, document: file)
+        defer { owner.close() }
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "café"))
+        owner.navigate(to: detail)
+        owner.goBack(nil)
+        XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), "café")
+        owner.goForward(nil)
+        try Data("Select **lait** on Wednesday.".utf8).write(to: file)
+        owner.goBack(nil)
+        XCTAssertEqual(owner.documentURL, file)
+        XCTAssertTrue(text.string.contains("lait"))
+        XCTAssertEqual(text.selectedRange().length, 0)
+    }
+
     func testRelativeLinkChangesDocumentWithinWindowAndBackRestoresPosition() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

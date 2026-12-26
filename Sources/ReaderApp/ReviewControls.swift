@@ -18,6 +18,75 @@ extension NSProgressIndicator {
     }
 }
 
+/// Keep the operation, progress and outcome together without shifting the
+/// buttons when a check starts. The text also conveys the result without color.
+@MainActor
+final class ReviewStatusLine: NSStackView {
+    enum Outcome { case attention, confirmed }
+
+    private let icon = NSImageView()
+    private let progress = NSProgressIndicator.smallSpinner()
+    private let label = NSTextField(wrappingLabelWithString: "")
+
+    init(width: CGFloat, outcomeIdentifier: String) {
+        super.init(frame: .zero)
+        alignment = .centerY
+        spacing = ReaderChrome.gap
+        icon.identifier = .init(outcomeIdentifier)
+        icon.setAccessibilityElement(false)
+        icon.isHidden = true
+        for accessory in [icon, progress] as [NSView] {
+            accessory.setContentCompressionResistancePriority(.required, for: .horizontal)
+            accessory.setContentHuggingPriority(.required, for: .horizontal)
+            addArrangedSubview(accessory)
+        }
+        label.isSelectable = true
+        label.preferredMaxLayoutWidth = width
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addArrangedSubview(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var message: String {
+        get { label.stringValue }
+        set {
+            if !progress.isHidden { progress.indicate(nil) }
+            showHint(newValue)
+        }
+    }
+
+    /// Typing can change the next step while discovery is still in progress.
+    func showHint(_ text: String) {
+        icon.isHidden = true
+        if label.stringValue != text { label.stringValue = text }
+    }
+
+    func working(_ activity: String) {
+        showHint(activity)
+        indicate(activity)
+    }
+
+    /// When the heading already describes the operation, keep the current help text.
+    func indicate(_ activity: String?) {
+        if activity != nil { icon.isHidden = true }
+        progress.indicate(activity)
+    }
+
+    func report(_ message: String, outcome: Outcome = .attention) {
+        self.message = message
+        icon.image = NSImage(
+            systemSymbolName: outcome == .confirmed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            accessibilityDescription: nil)
+        icon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
+        icon.isHidden = false
+        NSAccessibility.post(
+            element: label, notification: .announcementRequested,
+            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+}
+
 extension NSAlert {
     /// Keep Escape available and never let Return discard a draft or delete a review.
     static func reviewConfirmation(
@@ -47,6 +116,22 @@ extension NSTextView {
     }
 }
 
+/// AppKit can clear a Return key equivalent when a preview text view gets
+/// focus. Handle the deliberate shortcut without making Return a default.
+@MainActor
+final class ReviewSubmissionButton: NSButton {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
+            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+        else { return super.performKeyEquivalent(with: event) }
+        guard !event.isARepeat, isEnabled, !isHiddenOrHasHiddenAncestor, window?.sheetParent != nil else {
+            return false
+        }
+        performClick(nil)
+        return true
+    }
+}
+
 /// Keep sheet actions at the trailing edge. The native panel supplies its own
 /// material and default-button treatment. Public actions keep their own keys.
 @MainActor
@@ -70,12 +155,11 @@ enum ReviewSheetLayout {
     }
 
     static func footer(
-        leading: [NSView], progress: NSProgressIndicator? = nil, cancel: NSButton, primary: NSButton
+        leading: [NSView], cancel: NSButton, primary: NSButton
     ) -> NSStackView {
         let row = NSStackView(views: leading + [NSView()])
         row.spacing = ReaderChrome.gap
         row.alignment = .centerY
-        if let progress { row.addArrangedSubview(progress) }
         for button in [cancel, primary] {
             button.controlSize = .regular
             button.bezelStyle = .push
@@ -85,8 +169,12 @@ enum ReviewSheetLayout {
         return row
     }
 
-    static func symbol(_ button: NSButton, title: String, image: String) {
+    static func symbol(_ button: NSButton, title: String, image: String, destructive: Bool = false) {
         ReaderChrome.configureAction(button, title: title, symbol: image)
+        if destructive {
+            button.hasDestructiveAction = true
+            button.contentTintColor = .systemRed
+        }
         for dimension in [button.widthAnchor, button.heightAnchor] {
             dimension.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         }

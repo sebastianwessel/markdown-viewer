@@ -1,0 +1,9 @@
+"resolved" = "Resolved discussions (%ld)";
+"resolvedHelp" = "Open a discussion to review changes based on a reply.";
+"use" = "Use this reply…";
+"unknown" = "Unknown author";
+"earlier" = "Earlier replies (%ld)";
+"resume" = "Continue reply…";
+"review" = "Suggest edits from this reply…";
+"empty" = "No matching documents";
+"account" = "Can’t verify your GitHub account. Refresh or check Settings → Tools to reply and suggest edits.";

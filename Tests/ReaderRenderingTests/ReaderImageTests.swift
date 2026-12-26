@@ -59,9 +59,10 @@ final class ReaderImageTests: XCTestCase {
                 glyphPosition: .zero, characterIndex: 0)
         }
         XCTAssertEqual(frame().size, try XCTUnwrap(badge.image?.size))
-        XCTAssertGreaterThan(frame().height, 10)
+        let placeholder = frame()
         badge.install(NSImage(size: NSSize(width: 80, height: 40)))
         XCTAssertEqual(frame().size, NSSize(width: 12, height: 6))
+        XCTAssertGreaterThan(placeholder.height, frame().height)
     }
 
     func testPixelLimitsAndOverflow() {
@@ -95,6 +96,28 @@ final class ReaderImageTests: XCTestCase {
         XCTAssertEqual(installed, requests.filter { $0.url.lastPathComponent == "b.png" }.map(\.range))
         XCTAssertEqual(requests.compactMap { $0.attachment.resolvedImage?.accessibilityDescription }, ["B", "D"])
         XCTAssertEqual(requests.compactMap { $0.attachment.image?.accessibilityDescription }, ["A", "B", "C", "D"])
+    }
+
+    @MainActor
+    func testUnloadingInsideOutlineDeliveryCancelsImagesBeforeTheFirstFetch() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Checklist.md")
+        var pending: Task<Void, Never>?
+        reader.onOutline = { [weak reader] _ in
+            pending = reader?.imageLoad
+            reader?.unloadDocument()
+        }
+        // Stay on the main actor until the queued download has been cancelled.
+        defer { reader.cancelImageLoading() }
+        try reader.showDocument("# Map\n\n![Map](https://example.invalid/map.png)", at: file)
+        XCTAssertTrue(try XCTUnwrap(pending).isCancelled)
+        XCTAssertNil(reader.imageLoad)
+        XCTAssertNil(reader.rawMarkdown)
+        XCTAssertTrue(reader.textView.string.isEmpty)
+        reader.onOutline = nil
+        try reader.showDocument("# Tasks", at: file)
+        XCTAssertEqual(reader.headings.map(\.title), ["Tasks"])
     }
 
     @MainActor

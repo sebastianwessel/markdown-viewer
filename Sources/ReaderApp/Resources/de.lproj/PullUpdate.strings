@@ -27,6 +27,7 @@
 "all" = "Alle";
 "none" = "Keine";
 "eligible" = "Sichere andere Tabs zuerst. Hier erscheinen nur geeignete, gesicherte Markdown-Dateien.";
+"unsavedTabs" = "Beim Öffnen ausgeschlossene ungesicherte Tabs: %ld. Zum Einbeziehen abbrechen, sichern und erneut öffnen.";
 "branch" = "Neuer Branch";
 "base" = "Zielbranch  %@";
 "new" = "Neu";

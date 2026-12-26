@@ -1,0 +1,12 @@
+"sent" = "Condiviso su #%ld";
+"pending" = "Bozza su #%ld";
+"unconfirmed" = "Verifica l’invio su #%ld";
+"includeLinked" = "Includi file collegato";
+"missingLinked" = "Il file collegato “%@” non è incluso nella selezione.";
+"download" = "Scarica e confronta";
+"downloadHelp" = "Scarica le versioni necessarie da GitHub senza modificare i file o il ramo.";
+"downloading" = "Download delle versioni da confrontare…";
+"authorRequired" = "Questa richiesta pull appartiene a un altro account GitHub. Invia una revisione o crea una richiesta separata.";
+"replyUpdate" = "Rispondi con la modifica…";
+"updateText" = "Ho aggiornato il documento in %@. Puoi controllare la nuova formulazione?";
+"earlierDrafts" = "Bozze di versioni precedenti · Solo su questo Mac";

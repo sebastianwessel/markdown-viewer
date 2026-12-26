@@ -28,16 +28,19 @@ public struct PassageAnchor: Codable, Equatable, Sendable {
     public init?(text: String, selection: NSRange, sourceRange: NSRange?, digest: String) {
         let body = text as NSString
         guard selection.length > 0, selection.location >= 0, selection.location <= body.length,
-              selection.length <= body.length - selection.location else { return nil }
+            selection.length <= body.length - selection.location
+        else { return nil }
         let start = selection.location
         let end = NSMaxRange(selection)
         let paragraph = body.paragraphRange(for: selection)
         // Capture immediate paragraph context. Include the adjacent paragraph
         // when a selection starts or ends exactly at a paragraph boundary.
-        let left = start == paragraph.location && start > 0
+        let left =
+            start == paragraph.location && start > 0
             ? body.paragraphRange(for: NSRange(location: start - 1, length: 1)).location
             : paragraph.location
-        let right = end == NSMaxRange(paragraph) && end < body.length
+        let right =
+            end == NSMaxRange(paragraph) && end < body.length
             ? NSMaxRange(body.paragraphRange(for: NSRange(location: end, length: 1)))
             : NSMaxRange(paragraph)
         quote = body.substring(with: selection)
@@ -72,8 +75,9 @@ public struct PassageAnchor: Codable, Equatable, Sendable {
         let body = text as NSString
         guard !quote.isEmpty else { return nil }
         if digest == currentDigest, displayRange.location >= 0, displayRange.length > 0,
-           displayRange.location <= body.length, displayRange.length <= body.length - displayRange.location,
-           body.substring(with: displayRange) == quote {
+            displayRange.location <= body.length, displayRange.length <= body.length - displayRange.location,
+            body.substring(with: displayRange) == quote
+        {
             return displayRange
         }
 
@@ -137,8 +141,31 @@ public struct ReviewSource: Codable, Equatable, Sendable {
     }
 }
 
+/// A choice in a draft, not proof that the replacement was saved. The
+/// original Markdown range belongs only to the revision identified by digest.
+public struct AcceptedSuggestion: Codable, Equatable, Sendable {
+    public let before: String
+    public let after: String
+    public let adjusted: Bool
+    public let digest: String
+    public let range: NSRange
+
+    public init(before: String, after: String, adjusted: Bool, digest: String, range: NSRange) {
+        self.before = before
+        self.after = after
+        self.adjusted = adjusted
+        self.digest = digest
+        self.range = range
+    }
+}
+
 public struct ReviewNote: Identifiable, Codable, Equatable, Sendable {
+    /// Attribution on this Mac only. An absent value preserves the unknown
+    /// origin of earlier records. A GitHub sender comes from the signed-in account.
+    public enum Author: String, Codable, Sendable { case local, assistant, imported }
+
     public let id: UUID
+    public var author: Author?
     public var anchor: PassageAnchor
     public var comment: String
     public var intent: ReviewIntent
@@ -146,11 +173,25 @@ public struct ReviewNote: Identifiable, Codable, Equatable, Sendable {
     public var source: ReviewSource?
     public var isDocument: Bool
     public var relatedID: UUID?
+    public var topic: String?
+    /// Local fingerprint of the saved source and the page that supports a deferred correction.
+    public var evidenceID: String?
+    public var acceptedSuggestion: AcceptedSuggestion? {
+        didSet { additionalEdits = nil }
+    }
+    private var additionalEdits: [AcceptedSuggestion]?
+    public var acceptedEdits: [AcceptedSuggestion] {
+        get { acceptedSuggestion.map { [$0] + (additionalEdits ?? []) } ?? [] }
+        set {
+            acceptedSuggestion = newValue.first
+            additionalEdits = newValue.count > 1 ? Array(newValue.dropFirst()) : nil
+        }
+    }
 
     public init(
         anchor: PassageAnchor, comment: String = "", intent: ReviewIntent = .note,
         resolved: Bool = false, source: ReviewSource? = nil, isDocument: Bool = false,
-        relatedID: UUID? = nil
+        relatedID: UUID? = nil, topic: String? = nil, acceptedSuggestion: AcceptedSuggestion? = nil
     ) {
         self.id = UUID()
         self.anchor = anchor
@@ -160,11 +201,14 @@ public struct ReviewNote: Identifiable, Codable, Equatable, Sendable {
         self.source = source
         self.isDocument = isDocument
         self.relatedID = relatedID
+        self.topic = topic
+        self.acceptedSuggestion = acceptedSuggestion
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(UUID.self, forKey: .id)
+        author = try fields.decodeIfPresent(Author.self, forKey: .author)
         anchor = try fields.decode(PassageAnchor.self, forKey: .anchor)
         comment = try fields.decode(String.self, forKey: .comment)
         intent = try fields.decodeIfPresent(ReviewIntent.self, forKey: .intent) ?? .note
@@ -172,5 +216,9 @@ public struct ReviewNote: Identifiable, Codable, Equatable, Sendable {
         source = try fields.decodeIfPresent(ReviewSource.self, forKey: .source)
         isDocument = try fields.decodeIfPresent(Bool.self, forKey: .isDocument) ?? false
         relatedID = try fields.decodeIfPresent(UUID.self, forKey: .relatedID)
+        topic = try fields.decodeIfPresent(String.self, forKey: .topic)
+        evidenceID = try fields.decodeIfPresent(String.self, forKey: .evidenceID)
+        acceptedSuggestion = try fields.decodeIfPresent(AcceptedSuggestion.self, forKey: .acceptedSuggestion)
+        additionalEdits = try fields.decodeIfPresent([AcceptedSuggestion].self, forKey: .additionalEdits)
     }
 }

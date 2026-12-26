@@ -1,0 +1,12 @@
+"renameTitle" = "Renombrar «%@»";
+"name" = "Nombre";
+"folder" = "En la carpeta «%@»";
+"rename" = "Renombrar";
+"trashTitle" = "¿Trasladar «%@» a la papelera?";
+"trashDetail" = "Puedes recuperarlo en el Finder. Las notas se conservarán en este Mac en la ruta original.";
+"invalidName" = "Introduce un nombre de archivo Markdown visible sin barras ni dos puntos. Conserva la extensión o usa .md, .markdown, .mdown o .mkd.";
+"unavailable" = "El archivo ha cambiado o ya no está disponible. Vuelve a abrir la carpeta e inténtalo de nuevo.";
+"busy" = "Cambia el documento al modo de lectura y termina los comentarios o preguntas abiertos en todas las pestañas. Vuelve a intentarlo.";
+"duplicate" = "Ya hay un archivo con este nombre. Elige otro.";
+"retainedNotes" = "Hay notas guardadas con este nombre. Elige otro para mantenerlas separadas.";
+"cleanup" = "Se ha cambiado el nombre del archivo. Algunas notas siguen en la ruta anterior.";

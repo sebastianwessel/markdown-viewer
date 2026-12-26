@@ -1,3 +1,5 @@
+"suggest" = "Änderungen vorschlagen";
+"changeQuestion" = "Was soll sich in den ausgewählten Textstellen ändern?";
 "answerPlaceholder" = "Deine Antwort";
 "files" = "Dateien einbeziehen …";
 "count" = "%ld Dateien …";

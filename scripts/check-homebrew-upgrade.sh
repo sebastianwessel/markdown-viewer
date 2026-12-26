@@ -54,7 +54,7 @@ brew info --json=v2 --cask "$cask" | jq -e --arg old "$old" --arg new "$version"
 # Supply the exact candidate bytes at the cache path Homebrew computed from
 # the future GitHub URL. Homebrew still verifies the cask SHA-256 on install.
 cache="$(brew --cache --cask "$cask")"
-[[ "$cache" == "$prefix/cache/downloads/"* && ! -e "$cache" ]]
+[[ "$cache" == "$prefix/cache/downloads/"* && ! -e "$cache" ]] || exit 1
 cp "$archive" "$cache"
 brew upgrade --cask --appdir="$prefix/Applications" "$cask" </dev/null
 check_install "$version"
@@ -62,4 +62,6 @@ brew uninstall --cask "$cask" </dev/null
 test ! -e "$installed"
 brew install --cask --appdir="$prefix/Applications" "$cask" </dev/null
 check_install "$version"
+ditto -x -k "$archive" "$prefix/verified"
+diff -qr "$prefix/verified/Markdown Viewer.app" "$installed"
 echo "Homebrew upgrade $old to $version and fresh installation passed."

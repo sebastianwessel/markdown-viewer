@@ -271,9 +271,12 @@ final class MediaTextView: NSTextView {
                 let rect = fragment.frameForTextAttachment(at: location)
                     .offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
                 guard !rect.isEmpty else { return }
-                let viewport = self.mounted[attachment] ?? MediaViewport(media: media,
-                    openWindow: { [weak reader] in reader?.onMedia?(media) },
-                    toggleFullScreen: { [weak reader] in reader?.onFullScreenMedia?(media) })
+                let viewport =
+                    self.mounted[attachment]
+                    ?? MediaViewport(
+                        media: media, inline: true,
+                        openWindow: reader.onMedia.map { present in { present(media) } },
+                        toggleFullScreen: reader.onFullScreenMedia.map { present in { present(media) } })
                 if viewport.superview == nil {
                     viewport.restoreFraming(attachment.savedFraming)
                     self.addSubview(viewport)

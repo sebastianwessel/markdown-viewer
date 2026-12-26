@@ -16,7 +16,9 @@ viewer="/Applications/Markdown Viewer.app/Contents/MacOS/md-viewer"
 1. In Markdown Viewer, look for **Agent waiting** and the filename at the bottom of **Notes**. If you did not expect this request, choose **… → Cancel request**.
 2. Drag across a passage to start typing a **Change** request. For the whole file, choose **Review → Add Document Comment…**. You can switch the type to **Question**, **Preserve** or **Private Note**. Press **⌘Return** to save locally. Private notes and plain highlights stay out of the reply.
 3. Choose **Preview feedback…** in Notes. Check the selection in **Overview**. It can include earlier open requests for this file. Switch to **Markdown** to inspect the exact filenames, line numbers, excerpts, request IDs and comments.
-4. Choose **Return Feedback** to send that preview to the waiting process. To finish without sending any requests, choose **… → Return without requests** and confirm **Finish Review**. This sends a short acknowledgment.
+4. Choose **Back** to revise the comments while the agent waits, or **Return Feedback** to send the selection.
+
+If there are no open requests for this file, **Preview feedback…** asks whether to finish. Choose **Finish Review** to send just an acknowledgment, or **Cancel** to keep reading while the agent waits. With open requests, choose **… → Return without requests** for the same confirmation. Neither path sends private notes or document text with the acknowledgment.
 
 Closing the reader, changing documents or choosing **Cancel request** ends the wait without sending feedback. A second request for the same busy window is cancelled. Closing just the preview returns you to reading.
 

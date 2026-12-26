@@ -8,7 +8,7 @@ func timelineString(_ key: String) -> String {
 
 @MainActor
 final class TimelineBar: NSView {
-    struct Item {
+    struct Item: Equatable {
         let date: Date
         let title: String
         let author: String
@@ -16,6 +16,23 @@ final class TimelineBar: NSView {
     }
 
     var onSelect: ((Int) -> Void)?
+    var onVisit: (() -> Void)? {
+        didSet {
+            if onVisit != nil {
+                button(visit, "clock.badge.checkmark", "sinceVisit", #selector(compareVisit))
+                visit.imagePosition = .imageOnly
+                visit.contentTintColor = .controlAccentColor
+            } else {
+                visit.removeFromSuperview()
+            }
+            needsLayout = true
+        }
+    }
+    private let visit = ReaderActionButton()
+    @objc private func compareVisit() {
+        if visit.isEnabled { onVisit?() }
+    }
+
     var onWillExpand: (() -> Void)?
     var onFocus: ((Bool) -> Void)?
 
@@ -39,6 +56,9 @@ final class TimelineBar: NSView {
     var reading = false {
         didSet {
             guard reading != oldValue else { return }
+            button(
+                last, reading ? "arrow.right.to.line" : "clock.arrow.circlepath",
+                reading ? "latest" : "last", #selector(step(_:)))
             setExpanded(false)
             invalidateIntrinsicContentSize()
             needsLayout = true
@@ -50,8 +70,12 @@ final class TimelineBar: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 96 : slim ? 32 : 48)
     }
 
-    override init(frame: NSRect) {
+    init(
+        frame: NSRect = .zero,
+        increasedContrast: @escaping @MainActor (NSView) -> Bool = ReaderChrome.increasedContrast(in:)
+    ) {
         super.init(frame: frame)
+        ruler.increasedContrast = increasedContrast
         background.frame = bounds
         background.autoresizingMask = [.width, .height]
         addSubview(background)
@@ -78,16 +102,27 @@ final class TimelineBar: NSView {
         scopePicker.target = self
         scopePicker.action = #selector(changeScope)
         host.addSubview(scopePicker)
+        // Time runs from oldest on the left to latest on the right, matching
+        // the physical arrow keys and the drawn stops in either UI language.
+        ruler.userInterfaceLayoutDirection = .leftToRight
+        ruler.focusRingType = .exterior
         ruler.isContinuous = true
         ruler.target = self
         ruler.action = #selector(scrub)
         ruler.setAccessibilityLabel(timelineString("slider"))
         ruler.setAccessibilityHelp(timelineString("scrub"))
         host.addSubview(ruler)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         update(items: [], selected: 0, scope: nil, focused: false, partial: false)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    @objc private func displayOptionsChanged(_ notification: Notification) {
+        ruler.needsDisplay = true
+    }
 
     private func button(_ button: NSButton, _ symbol: String, _ key: String, _ action: Selector) {
         button.title = timelineString(key)
@@ -99,6 +134,7 @@ final class TimelineBar: NSView {
 
     func update(items: [Item], selected: Int, scope: String?, focused: Bool, partial: Bool) {
         self.partial = partial
+        if self.focused != focused { ruler.endInteraction() }
         self.focused = focused
         hasScope = scope != nil
         scopePicker.setLabel(scope ?? "", forSegment: 1)
@@ -116,15 +152,12 @@ final class TimelineBar: NSView {
         older.isEnabled = index > 0
         newer.isEnabled = index + 1 < items.count
         last.isEnabled = newer.isEnabled
-        if reading {
-            button(last, "arrow.right.to.line", "latest", #selector(step(_:)))
-        } else {
-            button(last, "clock.arrow.circlepath", "last", #selector(step(_:)))
-        }
+        visit.isEnabled = ruler.isEnabled && !newer.isEnabled
+        details.isEnabled = ruler.isEnabled || hasScope
         let item = items.isEmpty ? nil : items[index]
         let ordinal = items.isEmpty ? 0 : index + 1
         let count = String(format: timelineString("position"), ordinal, items.count)
-        position.stringValue = "\(ordinal) / \(items.count)"
+        position.stringValue = String(format: localized("changes.position"), ordinal, items.count)
         position.setAccessibilityValue(count)
         date.textColor = partial ? .labelColor : .secondaryLabelColor
         subject.stringValue = item?.title ?? ""
@@ -156,13 +189,14 @@ final class TimelineBar: NSView {
         ruler.slim = slim
         position.font = .monospacedDigitSystemFont(
             ofSize: slim ? NSFont.smallSystemFontSize : NSFont.systemFontSize, weight: .medium)
-        date.isHidden = false
+        // Expanded metadata already includes the full revision timestamp.
+        date.isHidden = expanded && !partial
+        ruler.showsCurrentDate = !expanded && !partial && !slim
         date.stringValue = partial ? timelineString("partialLabel") : ruler.dateLabel(selected)
         if slim {
             layoutRead(width)
             return
         }
-        position.stringValue = "\(selected + 1) / \(ruler.items.count)"
         let narrow = width < 350
         let size: CGFloat = narrow ? ReaderChrome.actionSize : 32
         let edge: CGFloat = narrow ? 4 : 8
@@ -173,7 +207,11 @@ final class TimelineBar: NSView {
         let lastWidth = compact ? size : ceil(last.intrinsicContentSize.width) + 10
         details.frame = NSRect(x: width - edge - size, y: y, width: size, height: size)
         last.frame = NSRect(x: details.frame.minX - lastWidth, y: y, width: lastWidth, height: size)
-        layoutPosition(endingAt: last.frame.minX - gap, center: 24, width: narrow ? 58 : 64)
+        visit.isHidden = width < 325
+        visit.frame = last.frame.offsetBy(dx: -size - gap, dy: 0)
+        visit.frame.size.width = size
+        let end = onVisit == nil || visit.isHidden ? last.frame.minX : visit.frame.minX
+        layoutPosition(endingAt: end - gap, center: 24, width: max(narrow ? 58 : 64, counterWidth))
         layoutRuler(start: edge, end: position.frame.minX - gap, height: 48, size: size)
         subject.isHidden = !expanded
         metadata.isHidden = !expanded
@@ -194,33 +232,55 @@ final class TimelineBar: NSView {
         details.frame = NSRect(x: width - size - 4, y: 2, width: size, height: size)
         last.imagePosition = .imageOnly
         last.frame = details.frame.offsetBy(dx: -size, dy: 0)
+        visit.frame = last.frame.offsetBy(dx: -size, dy: 0)
+        visit.isHidden = width < 325
+        let end = onVisit == nil || visit.isHidden ? last.frame.minX : visit.frame.minX
 
         // The ruler stays put as dates, digit counts and the selected change
         // vary. Extended metadata remains available by expansion and VoiceOver.
         let picker = scopePicker.intrinsicContentSize
-        scopePicker.isHidden = !hasScope || width < 380 + picker.width
+        let countWidth = max(52, counterWidth)
+        // Fit the scope next to the ruler when both arrows and a draggable
+        // track still fit. Reserve the same date column at every stop.
+        let trackRoom = end - countWidth - 58 - picker.width - 12 - 2 * size
+        scopePicker.isHidden = !hasScope || trackRoom < 2 * size + 2 * TimelineRuler.standardInset
         scopePicker.frame = NSRect(x: 8, y: 16 - picker.height / 2, width: picker.width, height: picker.height)
         let scoped = hasScope && scopePicker.isHidden
         // A scope or coverage warning can replace the date, never the ordinal.
         if scoped && !partial {
             date.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
         }
+        let labelWidth = scoped || partial ? max(58, ceil(date.intrinsicContentSize.width)) : 58
         if width < 350 {
-            layoutPosition(endingAt: last.frame.minX, center: 16, width: 58)
+            layoutPosition(endingAt: end, center: 16, width: max(labelWidth, countWidth))
         } else {
-            let dateWidth: CGFloat = scoped || partial || width >= 400 ? 58 : 0
+            let dateWidth: CGFloat = scoped || partial || width >= 400 ? labelWidth : 0
             date.isHidden = dateWidth == 0
-            date.frame = NSRect(x: last.frame.minX - dateWidth, y: 8, width: dateWidth, height: 16)
-            position.frame = NSRect(x: date.frame.minX - 52, y: 8, width: 52, height: 16)
+            date.frame = NSRect(x: end - dateWidth, y: 8, width: dateWidth, height: 16)
+            position.frame = NSRect(x: date.frame.minX - countWidth, y: 8, width: countWidth, height: 16)
         }
         layoutRuler(
             start: scopePicker.isHidden ? 4 : picker.width + 12, end: position.frame.minX, height: 32, size: size)
+    }
+
+    // Reserve room for the localized count at the final stop. Crossing a
+    // digit boundary while dragging must not move any stop under the pointer.
+    private var counterWidth: CGFloat {
+        guard let font = position.font else { return position.intrinsicContentSize.width }
+        let count = ruler.items.count
+        let maximum = String(format: localized("changes.position"), count, count)
+        let size = maximum.size(withAttributes: [.font: font])
+        return ceil(size.width) + 4
     }
 
     // Stack the two labels in one column when the document is pinched between
     // sidebars. The slider still needs a distinct stop for all 49 revisions.
     private func layoutPosition(endingAt edge: CGFloat, center: CGFloat, width: CGFloat) {
         let x = edge - width
+        if date.isHidden {
+            position.frame = NSRect(x: x, y: center - 9, width: width, height: 18)
+            return
+        }
         let separation: CGFloat = slim ? 0 : 1
         position.frame = NSRect(x: x, y: center + separation, width: width, height: slim ? 16 : 18)
         date.frame = NSRect(x: x, y: center - 16 - separation, width: width, height: 16)
@@ -270,43 +330,73 @@ final class TimelineBar: NSView {
         display(index)
         onSelect?(index)
     }
+
+    // Magnify nearby marks without moving their stops. A stationary pointer
+    // must resolve to the same change, including with Reduce Motion enabled.
+    static func tickHeight(slim: Bool, major: Bool, distance: CGFloat?, reduceMotion: Bool) -> CGFloat {
+        let resting: CGFloat = slim ? (major ? 12 : 5) : (major ? 16 : 7)
+        guard !reduceMotion, let distance, distance < 32 else { return resting }
+        let fraction = distance / 32
+        let falloff = 1 - fraction * fraction
+        return resting + 6 * falloff * falloff
+    }
 }
 
 /// Keep native slider focus and accessibility. Draw and track the same ruler,
 /// limiting the density of ticks for long histories without skipping changes.
 @MainActor
 private final class TimelineRuler: NSSlider {
+    var increasedContrast: @MainActor (NSView) -> Bool = ReaderChrome.increasedContrast(in:)
     var items: [TimelineBar.Item] = [] {
         didSet {
-            hovered = nil
-            window?.invalidateCursorRects(for: self)
+            guard oldValue != items else { return }
+            let sameDay =
+                items.count > 1 && Calendar.current.isDate(items[0].date, inSameDayAs: items[items.count - 1].date)
+            dateLabels = items.map { item in
+                guard item.commit != nil else { return timelineString("now") }
+                return sameDay
+                    ? item.date.formatted(date: .omitted, time: .shortened)
+                    : item.date.formatted(.dateTime.month(.abbreviated).day())
+            }
+            hasDistinctDates = dateLabels.contains { $0 != dateLabels.first }
+            endInteraction()
             toolTip = items.count > 1 ? timelineString("scrub") : nil
             needsDisplay = true
         }
     }
     var slim = false { didSet { if oldValue != slim { needsDisplay = true } } }
+    var showsCurrentDate = false { didSet { if oldValue != showsCurrentDate { needsDisplay = true } } }
     private var travel: CGFloat = 0
     private var lastScroll: TimeInterval = 0
     private var tracking: NSTrackingArea?
+    private var interaction: PointerInteraction?
     private var hovered: Int?
     private var scrubbing = false {
-        didSet { needsDisplay = true }
-    }
-
-    func dateLabel(_ index: Int) -> String {
-        guard items.indices.contains(index) else { return "" }
-        let item = items[index]
-        guard item.commit != nil else { return timelineString("now") }
-        if items.count > 1, let first = items.first, let last = items.last,
-            Calendar.current.isDate(first.date, inSameDayAs: last.date)
-        {
-            return item.date.formatted(date: .omitted, time: .shortened)
+        didSet {
+            guard scrubbing != oldValue else { return }
+            needsDisplay = true
+            guard let window else { return }
+            if scrubbing { NSCursor.closedHand.push() } else { NSCursor.pop() }
+            window.invalidateCursorRects(for: self)
         }
-        return item.date.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    private var endInset: CGFloat { bounds.width < 120 ? 7 : 12 }
+    private var dateLabels: [String] = []
+    private var hasDistinctDates = false
+
+    func dateLabel(_ index: Int) -> String { dateLabels.indices.contains(index) ? dateLabels[index] : "" }
+
+    static let standardInset: CGFloat = 12
+    private var endInset: CGFloat { bounds.width < 120 ? 7 : Self.standardInset }
     private var length: CGFloat { max(1, bounds.width - 2 * endInset) }
+
+    // The system slider's knob is not drawn here. Give keyboard focus to
+    // the whole interactive ruler, independent of the selected revision.
+    override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: 3, dy: 3) }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 6, yRadius: 6).fill()
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -320,7 +410,33 @@ private final class TimelineRuler: NSSlider {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if isEnabled && items.count > 1 { addCursorRect(visibleRect, cursor: .openHand) }
+        let hitArea = bounds.intersection(visibleRect)
+        if isEnabled && items.count > 1 && !hitArea.isEmpty {
+            addCursorRect(hitArea, cursor: scrubbing ? .closedHand : .openHand)
+        }
+    }
+
+    // A drag and any unconsumed wheel movement belong to the stops seen
+    // when the gesture began, never to the next document or selection.
+    func endInteraction() {
+        clearHover()
+        travel = 0
+        lastScroll = 0
+        scrubbing = false
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        endInteraction()
+        interaction = newWindow.map { window in
+            PointerInteraction(in: window) { [weak self] in self?.endInteraction() }
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        if frame.size != newSize { clearHover() }
+        super.setFrameSize(newSize)
     }
 
     private func stop(at event: NSEvent) -> Int {
@@ -334,6 +450,7 @@ private final class TimelineRuler: NSSlider {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
 
     override func mouseMoved(with event: NSEvent) {
+        guard visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return clearHover() }
         let index = stop(at: event)
         guard isEnabled, !scrubbing, index != hovered, items.indices.contains(index) else { return }
         hovered = index
@@ -360,28 +477,25 @@ private final class TimelineRuler: NSSlider {
         let steps = max(1, items.count - 1)
         let majors = min(steps, max(1, Int(length / 10)))
         let subdivisions = max(1, min(8, Int(length / CGFloat(majors) / 5)))
-        let center = bounds.midY - (slim ? 0 : 7)
+        let showsDates = !slim && length > 80 && hasDistinctDates
+        let center = bounds.midY - (showsDates ? 7 : 0)
         func tick(_ fraction: CGFloat, width: CGFloat, height: CGFloat, color: NSColor) {
             let x = endInset + length * fraction
             let rect = NSRect(x: x - width / 2, y: center - height / 2, width: width, height: height)
             color.setFill()
             NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
         }
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let contrast = increasedContrast(self)
         let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
         let focus = scrubbing ? current : hovered.map { CGFloat($0) / CGFloat(steps) }
-        // Magnify the marks close to the pointer, never their positions.
-        // A stationary pointer must still resolve to exactly the same change.
-        let magnify = focus != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if items.count > 1 {
             for i in 0...(majors * subdivisions) {
                 let major = i.isMultiple(of: subdivisions)
                 let fraction = CGFloat(i) / CGFloat(majors * subdivisions)
-                var height: CGFloat = slim ? (major ? 12 : 5) : (major ? 16 : 7)
-                if magnify, let focus {
-                    let distance = min(1, abs(fraction - focus) * length / 32)
-                    height += 6 * (1 - distance * distance) * (1 - distance * distance)
-                }
+                let height = TimelineBar.tickHeight(
+                    slim: slim, major: major, distance: focus.map { abs(fraction - $0) * length },
+                    reduceMotion: reduceMotion)
                 tick(
                     fraction, width: major && !slim ? 2 : 1, height: height,
                     color: major
@@ -397,21 +511,27 @@ private final class TimelineRuler: NSSlider {
         tick(
             current, width: halo, height: slim ? 24 : 32,
             color: .controlAccentColor.withAlphaComponent(engaged ? 0.3 : 0.15))
+        if contrast || NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor {
+            // A solid outline separates the selection from the thin hover tick
+            // even with a grayscale accent or reduced motion.
+            tick(current, width: slim ? 7 : 8, height: slim ? 22 : 30, color: .labelColor)
+        }
         tick(current, width: slim ? 3 : 4, height: slim ? 18 : 26, color: .controlAccentColor)
-        guard !slim else { return }
+        guard showsDates else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: contrast ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ]
-        guard length > 80 else { return }
         let spans = min(items.count - 1, max(1, Int(length / 85)))
         var right: CGFloat = 0
         var previous = ""
         for i in 0...spans {
-            let index = spans > 0 ? Int((CGFloat(steps * i) / CGFloat(spans)).rounded()) : 0
+            let index = Int((CGFloat(steps * i) / CGFloat(spans)).rounded())
+            // The adjacent status already says “Now” at the working copy.
+            if showsCurrentDate, index == steps, index == integerValue, items[index].commit == nil { continue }
             let label = dateLabel(index)
             let width = label.size(withAttributes: attributes).width
-            let x = items.count == 1 ? bounds.midX : endInset + length * CGFloat(index) / CGFloat(steps)
+            let x = endInset + length * CGFloat(index) / CGFloat(steps)
             let start = min(max(0, x - width / 2), bounds.width - width)
             guard start >= right, label != previous else { continue }
             label.draw(at: NSPoint(x: start, y: bounds.maxY - 15), withAttributes: attributes)
@@ -424,22 +544,20 @@ private final class TimelineRuler: NSSlider {
         guard isEnabled else { return }
         window?.makeFirstResponder(self)
         scrubbing = true
-        NSCursor.closedHand.set()
         mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        // The last drag event can precede the final stop. Apply the release
+        // position only while this same gesture still owns the track.
+        mouseDragged(with: event)
+        guard scrubbing else { return }
         scrubbing = false
-        window?.invalidateCursorRects(for: self)
-        if isEnabled && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
-            NSCursor.openHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
+        mouseMoved(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, scrubbing else { return }
         clearHover()
         move(stop(at: event) - integerValue)
     }

@@ -6,10 +6,7 @@ import AppKit
 package enum AssistantMarkdown {
     private typealias Attributes = [NSAttributedString.Key: Any]
     private static let syntax = CharacterSet(charactersIn: "*_`#->~|+[.)")
-    private static let body = NSFont.systemFont(ofSize: 14)
-    private static let code = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-
-    package static func render(_ original: NSAttributedString) -> NSAttributedString {
+    package static func render(_ original: NSAttributedString, size: CGFloat = 14) -> NSAttributedString {
         let source = original.string
         // Bound work on the main thread, including pathological nesting. Plain
         // text keeps the whole reply selectable and its verified markers intact.
@@ -27,12 +24,13 @@ package enum AssistantMarkdown {
         }
         let lines = markers.isEmpty ? nil : MarkdownSourceLines(source)
         let result = NSMutableAttributedString()
+        let body = NSFont.systemFont(ofSize: size)
         var lastLine = 0
         var itemWidths: [Int: CGFloat] = [:]
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
             let runs = parsed[range].runs
-            let style = paragraphStyle(for: block, widths: &itemWidths)
+            let style = paragraphStyle(for: block, widths: &itemWidths, body: body)
             let attributes: Attributes = [
                 .paragraphStyle: style.paragraph, .font: body,
                 .foregroundColor: block.quoteDepth > 0 ? NSColor.secondaryLabelColor : NSColor.textColor,
@@ -57,7 +55,7 @@ package enum AssistantMarkdown {
                 let start = result.length
                 // Repeated reference links can expand a short answer many times.
                 guard start + text.utf16.count <= 64 * 1024 else { return original }
-                let styled = styling(attributes, inline: run.inlinePresentationIntent ?? [], block: block)
+                let styled = styling(attributes, inline: run.inlinePresentationIntent ?? [], block: block, size: size)
                 result.append(NSAttributedString(string: text, attributes: styled))
 
                 // Match original UTF-16 offsets, never a repeated "[1]" in the
@@ -81,7 +79,7 @@ package enum AssistantMarkdown {
         return markers.isEmpty && result.length > 0 ? result : original
     }
 
-    private static func paragraphStyle(for block: MarkdownBlock, widths: inout [Int: CGFloat]) -> (
+    private static func paragraphStyle(for block: MarkdownBlock, widths: inout [Int: CGFloat], body: NSFont) -> (
         paragraph: NSParagraphStyle, marker: String?
     ) {
         let paragraph = NSMutableParagraphStyle()
@@ -103,14 +101,19 @@ package enum AssistantMarkdown {
         return (paragraph, prefix)
     }
 
-    private static func styling(_ base: Attributes, inline: InlinePresentationIntent, block: MarkdownBlock)
+    private static func styling(
+        _ base: Attributes, inline: InlinePresentationIntent, block: MarkdownBlock, size: CGFloat
+    )
         -> Attributes
     {
         var attributes = base
         let mono = block.code || inline.contains(.code)
         let bold = block.heading != nil || inline.contains(.stronglyEmphasized) || block.tableHeader
-        let size: CGFloat = block.heading.map { $0 == 1 ? 18 : $0 == 2 ? 17 : 16 } ?? body.pointSize
-        var font = mono ? code : NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        let heading: CGFloat = block.heading.map { $0 == 1 ? 4 : $0 == 2 ? 3 : 2 } ?? 0
+        var font =
+            mono
+            ? NSFont.monospacedSystemFont(ofSize: size - 1.5, weight: .regular)
+            : NSFont.systemFont(ofSize: size + heading, weight: bold ? .semibold : .regular)
         if inline.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
         attributes[.font] = font
         if mono { attributes[.backgroundColor] = ReaderTextStyle.codeBackground }

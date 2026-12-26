@@ -54,7 +54,10 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertFalse(overview.running)
         overview.setIncluded(true, path: "plan-2.md")
         overview.setIncluded(true, path: "plan-4.md")
+        let preview = Set(overview.preview.compactMap(\.prompt))
         overview.start { prompt in
+            XCTAssertTrue(preview.contains(prompt))
+            XCTAssertTrue(prompt.contains(AssistantLanguage.instruction))
             if prompt.contains("plan-2.md") { return "2" }
             XCTAssertTrue(prompt.contains("plan-4.md"))
             throw AppleAssistant.Failure.busy
@@ -95,6 +98,30 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertTrue(overview.answers.isEmpty)
     }
 
+    func testSkipNeverGeneratesOrCountsFallbackTextAsAModelSummary() async throws {
+        let overview = try fixture()
+        overview.prepare()
+        try await waitForBatch(overview)
+        for file in overview.preview { overview.setIncluded(false, path: file.path) }
+        overview.skip()
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.selected, ["plan-6.md"])
+        XCTAssertTrue(overview.answers.isEmpty)
+        XCTAssertEqual(overview.summarizedCount, 0)
+        overview.start { _ in "   " }
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.answers["plan-6.md"]?.generated, false)
+        XCTAssertEqual(overview.summarizedCount, 0)
+        overview.prepare()
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.preview.count, 5)
+        XCTAssertTrue(overview.selected.isEmpty)
+        overview.skip()
+        XCTAssertTrue(overview.preview.isEmpty)
+        XCTAssertEqual(overview.nextCount, 5)
+        XCTAssertFalse(overview.running)
+    }
+
     func testOpeningThePaneOnlyPreparesThePinnedSelection() async throws {
         _ = NSApplication.shared
         let overview = try fixture()
@@ -117,5 +144,30 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertNil(overview.failure)
         XCTAssertNil(overview.currentFile)
         XCTAssertFalse(overview.running)
+    }
+    func testInterruptedFileCanBeRetriedWithoutLosingCompletedAnswers() async throws {
+        let overview = try fixture()
+        overview.prepare()
+        try await waitForBatch(overview)
+        let paths = overview.preview.compactMap { $0.prompt == nil ? nil : $0.path }
+        let first = try XCTUnwrap(paths.first)
+        let failed = try XCTUnwrap(paths.last)
+        for file in paths { overview.setIncluded(file == first || file == failed, path: file) }
+        overview.start { prompt in
+            if prompt.contains(first) { return "Checked" }
+            throw CocoaError(.fileReadUnknown)
+        }
+        try await waitForBatch(overview)
+        XCTAssertNotNil(overview.failure)
+        XCTAssertEqual(overview.selected, [failed])
+        XCTAssertNil(overview.answers[failed])
+        overview.start { prompt in
+            XCTAssertTrue(prompt.contains(failed))
+            return "Recovered"
+        }
+        try await waitForBatch(overview)
+        XCTAssertNil(overview.failure)
+        XCTAssertEqual(overview.answers[first]?.text, "Checked")
+        XCTAssertEqual(overview.answers[failed]?.text, "Recovered")
     }
 }

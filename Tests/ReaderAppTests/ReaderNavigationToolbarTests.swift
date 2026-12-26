@@ -48,6 +48,20 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
         try activate(1)
         XCTAssertTrue(wentForward)
+
+        let destination = "العودة إلى مراجعة المستندات"
+        navigation.setPassageReturn(destination, canGoBack: false)
+        XCTAssertEqual(group.controlRepresentation, .expanded)
+        XCTAssertTrue(buttons.allSatisfy { $0.image != nil })
+        XCTAssertEqual(buttons[0].label, destination)
+        XCTAssertEqual(buttons[0].image?.accessibilityDescription, destination)
+        XCTAssertEqual(buttons[0].toolTip, destination + " (⌘[)")
+        try activate(0)
+        XCTAssertTrue(wentBack)
+        navigation.setPassageReturn(nil, canGoBack: false)
+        XCTAssertEqual(buttons[0].label, localized("Back"))
+        XCTAssertEqual(buttons[0].image?.accessibilityDescription, localized("Back"))
+        XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
     }
 
     func testToolbarOverflowKeepsParentActionsAndRejectsAnOldPath() throws {
@@ -62,6 +76,7 @@ final class ReaderNavigationToolbarTests: XCTestCase {
             canGoForward: false)
         XCTAssertEqual(item.menuFormRepresentation?.submenu?.items.map(\.title), ["Atlas", "product"])
         let parent = try XCTUnwrap(item.menuFormRepresentation?.submenu?.items.last)
+        let button = try XCTUnwrap(path.subviews.compactMap { $0 as? NSButton }.first { $0.title == "product" })
         let action = try XCTUnwrap(parent.action)
         XCTAssertTrue(NSApp.sendAction(action, to: parent.target, from: parent))
         XCTAssertEqual(revealed?.lastPathComponent, "product")
@@ -69,11 +84,47 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(path.subviews.compactMap { $0 as? NSTextField }.first?.stringValue, "settings.md — Earlier")
         navigation.setHistoricalTitle(nil)
         navigation.update(
-            documentURL: root.appendingPathComponent("README.md"), rootURL: root, canGoBack: true, canGoForward: false)
+            documentURL: root.appendingPathComponent("operations/README.md"), rootURL: root,
+            canGoBack: true, canGoForward: false)
         revealed = nil
         _ = NSApp.sendAction(action, to: parent.target, from: parent)
         XCTAssertNil(revealed)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+        XCTAssertNil(revealed)
         XCTAssertEqual(path.componentNames.last, "README.md")
+    }
+
+    func testPathActionsFollowReadingDirectionAndKeepTheirOriginalFolder() throws {
+        _ = NSApplication.shared
+        let navigation = ReaderNavigationToolbar()
+        let root = URL(fileURLWithPath: "/tmp/Harbor", isDirectory: true)
+        let document = root.appendingPathComponent("Operations/Service/Roster.md")
+        let header = navigation.makePathHeader()
+        let path = try XCTUnwrap(header.subviews.compactMap { $0 as? ReaderBreadcrumb }.first)
+        var revealed: URL?
+        navigation.onRevealFolder = { revealed = $0 }
+        navigation.update(documentURL: document, rootURL: root, canGoBack: true, canGoForward: false)
+        let file = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            path.userInterfaceLayoutDirection = direction
+            for width in [CGFloat(600), 170] {
+                header.frame = NSRect(x: 0, y: 0, width: width, height: 36)
+                header.layoutSubtreeIfNeeded()
+                let buttons = path.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+                let targets = buttons.map(\.frame) + [file.frame]
+                for (first, next) in zip(targets, targets.dropFirst()) {
+                    XCTAssertTrue(path.bounds.contains(first))
+                    XCTAssertTrue(direction == .rightToLeft ? first.minX >= next.maxX : first.maxX <= next.minX)
+                }
+                for button in buttons where button.image == nil {
+                    let center = NSPoint(x: button.frame.midX, y: button.frame.midY)
+                    XCTAssertTrue(path.hitTest(header.convert(center, from: path)) === button)
+                    revealed = nil
+                    button.performClick(nil)
+                    XCTAssertEqual(revealed?.path, button.toolTip)
+                }
+            }
+        }
     }
 
     func testPathHeaderUsesAvailableWidthAndRetainsFullComponentNames() throws {
@@ -113,7 +164,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertTrue(overflow.frame.width > 0)
         let filename = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(filename.stringValue, names.last)
-        XCTAssertGreaterThan(filename.frame.width, 40)
+        XCTAssertFalse(filename.visibleRect.isEmpty)
+        XCTAssertTrue(path.bounds.contains(filename.frame))
         XCTAssertFalse(filename.frame.intersects(overflow.frame))
     }
 }

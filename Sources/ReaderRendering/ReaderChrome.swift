@@ -8,6 +8,20 @@ public enum ReaderChrome {
     public static let inset: CGFloat = 12
     public static let gap: CGFloat = 8
 
+    /// AppKit's high-contrast names are match-only, not appearances that
+    /// can be constructed or expected as effectiveAppearance.name.
+    private static let increasedContrastNames: [NSAppearance.Name] = [
+        .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        .accessibilityHighContrastVibrantLight, .accessibilityHighContrastVibrantDark,
+    ]
+    private static let appearances = increasedContrastNames + [.aqua, .darkAqua, .vibrantLight, .vibrantDark]
+
+    public static func increasedContrast(in view: NSView) -> Bool {
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast { return true }
+        guard let match = view.effectiveAppearance.bestMatch(from: appearances) else { return false }
+        return increasedContrastNames.contains(match)
+    }
+
     public static func glass(around content: NSView, radius: CGFloat = 18) -> NSView {
         let effect = NSGlassEffectView()
         effect.cornerRadius = radius

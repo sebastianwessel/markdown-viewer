@@ -63,7 +63,7 @@ final class ReaderReviewFlowTests: XCTestCase {
         XCTAssertThrowsError(try ReviewDraft.collect(root: root))
     }
 
-    func testHandoffCheckCompareAndReopenKeepsReviewAndDraftInSync() throws {
+    func testHandoffCheckCompareAndReopenKeepsReviewAndDraftInSync() async throws {
         let (root, url, _) = try fixture()
         let controller = try ReaderWindow(url: url)
         defer { controller.close() }
@@ -94,6 +94,9 @@ final class ReaderReviewFlowTests: XCTestCase {
         XCTAssertTrue(sheet.session.isReady)
         let readers = sheet.session.reviewContexts.map { $0.reader.textView.string }
         XCTAssertEqual(readers, [original, edited])
+        let comparison = try XCTUnwrap(sheet.window)
+        comparison.setContentSize(comparison.contentMinSize)
+        try await captureExploreWindow(comparison, named: "review-handoff-compare")
         sheet.session.setRenderMode(.rendered)
         XCTAssertFalse(sheet.session.focusedReader.textView.string.contains("new.md"))
         sheet.session.setRenderMode(.raw)

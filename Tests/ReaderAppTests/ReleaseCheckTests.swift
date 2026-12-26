@@ -15,11 +15,12 @@
         }
 
         @MainActor
-        func testUpdateDialogOnlyOffersAvailableActions() throws {
+        func testUpdateDialogOnlyOffersAvailableActions() async throws {
             _ = NSApplication.shared
             for result: ReleaseCheck.Result? in [nil, .current, .unpublished] {
                 let alert = UpdateController.resultAlert(result, installed: "1.5.8")
                 XCTAssertEqual(alert.buttons.map(\.title), [updateString("ok")])
+                if result == nil { try await captureAlert(alert, named: "update-unavailable") }
             }
             let name = ReleaseDownload.filename
             let asset = """
@@ -32,8 +33,12 @@
                 let actions = canDownload ? ["download", "notes", "later"] : ["notes", "later"]
                 XCTAssertEqual(alert.buttons.map(\.title), actions.map(updateString))
                 XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
+                try await captureAlert(alert, named: canDownload ? "update-download" : "update-notes")
                 if canDownload {
-                    let command = try XCTUnwrap(alert.accessoryView as? NSTextField)
+                    let accessory = try XCTUnwrap(alert.accessoryView as? CopyableAlertValue)
+                    let command = accessory.field
+                    XCTAssertTrue(accessory.bounds.contains(accessory.button.frame))
+                    XCTAssertFalse(command.frame.intersects(accessory.button.frame))
                     XCTAssertEqual(command.stringValue, "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
                     XCTAssertTrue(command.isSelectable)
                     XCTAssertFalse(command.isEditable)
@@ -43,6 +48,33 @@
                 }
                 XCTAssertTrue(alert.messageText.contains("2.0.0"))
                 XCTAssertTrue(alert.informativeText.contains("1.5.8"))
+                var pages: [URL] = []
+                var warnings: [NSAlert] = []
+                let browser = ProblemReporter(
+                    run: { alert in
+                        warnings.append(alert)
+                        return .alertFirstButtonReturn
+                    },
+                    open: { url in
+                        pages.append(url)
+                        return false
+                    })
+                await UpdateController.respond(
+                    to: result, with: canDownload ? .alertThirdButtonReturn : .alertSecondButtonReturn, browser: browser
+                )
+                XCTAssertTrue(pages.isEmpty)
+                XCTAssertTrue(warnings.isEmpty)
+                await UpdateController.respond(
+                    to: result, with: canDownload ? .alertSecondButtonReturn : .alertFirstButtonReturn, browser: browser
+                )
+                let address = "https://github.com/sebastianwessel/markdown-viewer/releases/tag/v2.0.0"
+                XCTAssertEqual(pages.map(\.absoluteString), [address])
+                XCTAssertEqual(warnings.count, 1)
+                let link = try XCTUnwrap(warnings.first?.accessoryView as? CopyableAlertValue)
+                XCTAssertEqual(link.field.stringValue, address)
+                XCTAssertTrue(link.field.isSelectable)
+                XCTAssertFalse(link.field.isEditable)
+                if canDownload { try await captureAlert(XCTUnwrap(warnings.first), named: "update-notes-browser") }
             }
         }
 

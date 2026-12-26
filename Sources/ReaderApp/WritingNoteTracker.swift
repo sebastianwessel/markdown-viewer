@@ -28,6 +28,13 @@ struct WritingNoteTracker {
         return range
     }
 
+    func changedText(for entry: Entry) -> String? {
+        guard entry.state == .changed, let span = entry.range, let range = Self.selection(span, in: text) else {
+            return nil
+        }
+        return String(text[range])
+    }
+
     /// Source is the exact file as read. The editor removes the BOM and
     /// normalizes line breaks, including breaks inside a multiline selection.
     init(notes: [ReviewNote], source: String) {
@@ -63,6 +70,23 @@ struct WritingNoteTracker {
         text = normalized
         baseline = initial
         entries = initial
+    }
+
+    /// Keep locations established by actual keystrokes when a different
+    /// comment changes. The final draft alone can contain repeated lines.
+    mutating func refresh(notes: [ReviewNote], source: String, current: String) {
+        let previous = Dictionary(uniqueKeysWithValues: entries.map { ($0.note.id, $0) })
+        var next = Self(notes: notes, source: source)
+        next.update(current)
+        for index in next.entries.indices {
+            let note = next.entries[index].note
+            guard let prior = previous[note.id], prior.note.source == note.source,
+                prior.note.anchor == note.anchor, prior.note.isDocument == note.isDocument
+            else { continue }
+            next.entries[index].range = prior.range
+            next.entries[index].state = prior.state
+        }
+        self = next
     }
 
     /// The edited range is in the new text, as reported by NSTextStorage.

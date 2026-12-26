@@ -13,6 +13,102 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
+    private(set) var exploreAction: NSView?
+    private var exploreCommand: (() -> Void)?
+    private var exploreInteraction: PointerInteraction?
+
+    override func mouseDown(with event: NSEvent) {
+        dismissExplore()
+        super.mouseDown(with: event)
+        showExploreAction()
+    }
+
+    /// Like the reader's selection bar, appear only after a pointer selection.
+    /// Keep the same action available in the keyboard and context menus.
+    func showExploreAction() {
+        dismissExplore()
+        guard let window, window.firstResponder === self, window.attachedSheet == nil, trigger == nil,
+            let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
+            selectedRange().length > 0, let command = owner.relatedPassages.selectionAction()
+        else { return }
+        let button = ReaderActionButton(title: command.title, target: self, action: #selector(exploreSelection(_:)))
+        ReaderChrome.configureAction(button, title: command.title, symbol: "safari")
+        if let help = owner.relatedPassages.selectionHelp {
+            button.toolTip = help
+            button.setAccessibilityHelp(help)
+        }
+        button.imagePosition = .imageLeading
+        button.contentTintColor = .controlAccentColor
+        let height = ReaderChrome.actionSize + 6
+        let width = button.fittingSize.width + 16
+        let visible = SelectionPlacement.visibleArea(in: self).insetBy(dx: 6, dy: 6)
+        let first = convert(
+            window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        guard width <= visible.width, visible.intersects(first) else { return }
+        let end = (string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(selectedRange()) - 1)
+        let last = convert(window.convertFromScreen(firstRect(forCharacterRange: end, actualRange: nil)), from: nil)
+        let band = NSRect(x: visible.minX, y: first.minY, width: visible.width, height: last.maxY - first.minY)
+        let placement = SelectionPlacement(text: self, area: visible, anchor: first, selection: [band])
+        guard let frame = placement.frame(for: NSSize(width: width, height: height))?.frame else { return }
+        let action = ReaderChrome.glass(around: button, radius: height / 2)
+        action.frame = frame
+        addSubview(action)
+        exploreAction = action
+        exploreCommand = command.perform
+        // Scroller drags and divider changes can move the selection without
+        // sending the editor a wheel event or changing the selected range.
+        exploreInteraction = PointerInteraction(in: window, viewport: enclosingScrollView?.contentView) {
+            [weak self] in self?.dismissExplore()
+        }
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+    }
+
+    @objc private func exploreSelection(_ sender: NSButton) {
+        guard let exploreAction, sender.isDescendant(of: exploreAction), let exploreCommand else { return }
+        dismissExplore()
+        exploreCommand()
+    }
+
+    private func dismissExplore() {
+        exploreInteraction = nil
+        exploreAction?.removeFromSuperview()
+        exploreAction = nil
+        exploreCommand = nil
+    }
+
+    @objc private func exploreFromMenu(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? () -> Void else { return }
+        command()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        dismissExplore()
+        let standard = super.menu(for: event)
+        guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
+            owner.writer?.mode == .edit, owner.writer?.canPerformCommands == true
+        else { return standard }
+        let command = selectedRange().length > 0 ? owner.relatedPassages.selectionAction() : nil
+        guard command != nil || owner.canReviewImpact else { return standard }
+        let result = (standard?.copy() as? NSMenu) ?? NSMenu()
+        if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
+        if owner.canReviewImpact {
+            result.insertItem(
+                withTitle: passageString("impact"), action: #selector(ReaderWindow.reviewImpact(_:)),
+                keyEquivalent: "", at: 0
+            ).target = owner
+        }
+        if let command {
+            let item = result.insertItem(
+                withTitle: command.title, action: #selector(exploreFromMenu(_:)),
+                keyEquivalent: "", at: 0)
+            item.target = self
+            item.image = NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
+            item.representedObject = command.perform
+            item.toolTip = owner.relatedPassages.selectionHelp
+        }
+        return result
+    }
+
     var documentURL: URL?
     private var chooser: MarkdownWritingChooser?
     private var trigger: NSRange?
@@ -259,7 +355,11 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if let chooser, trigger != nil, !hasMarkedText(),
+        if exploreAction != nil {
+            dismissExplore()
+            if event.keyCode == 53 { return }
+        }
+        if let chooser, chooser.isPresented, trigger != nil, !hasMarkedText(),
             event.modifierFlags.intersection([.shift, .option, .control, .command]).isEmpty
         {
             switch event.keyCode {
@@ -284,21 +384,25 @@ final class MarkdownWritingTextView: NSTextView {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool
     ) {
+        dismissExplore()
         if trigger != nil, !updatingQuery { dismissChooser() }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
     }
 
     override func scrollWheel(with event: NSEvent) {
+        dismissExplore()
         dismissChooser()
         super.scrollWheel(with: event)
     }
 
     override func resignFirstResponder() -> Bool {
+        dismissExplore()
         dismissChooser()
         return super.resignFirstResponder()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        dismissExplore()
         dismissChooser()
         super.viewWillMove(toWindow: newWindow)
     }
@@ -330,15 +434,17 @@ final class MarkdownWritingTextView: NSTextView {
             }
             return true
         }
+        trigger = range
         guard !choices.isEmpty else {
-            dismissChooser()
+            // A typo can be corrected with Backspace. Keep tracking the
+            // typed command, but never let a hidden row consume Return.
+            chooser?.hide()
             return
         }
         let anchor = firstRect(forCharacterRange: selectedRange(), actualRange: nil)
         if chooser == nil {
             chooser = MarkdownWritingChooser { [weak self] command in self?.choose(command) }
         }
-        trigger = range
         chooser?.show(choices, at: anchor, in: window)
     }
 

@@ -1,5 +1,4 @@
 import Foundation
-import NaturalLanguage
 import ReaderRendering
 
 func relatedString(_ key: String, _ arguments: CVarArg...) -> String {
@@ -16,7 +15,7 @@ struct AssistantProjectSearch: Sendable {
         let suggested: Bool
 
         var current: Bool {
-            (try? ReaderFileData.read(id, maximumBytes: bytes.count, requireSingleLink: true)) == bytes
+            ReaderFileData.matchesSingleLink(id, bytes: bytes)
         }
     }
 
@@ -24,38 +23,28 @@ struct AssistantProjectSearch: Sendable {
     let topic: String
     let matches: [Match]
     let semantic: Bool
-    let partial: Bool
+    let coverage: KnowledgeCoverage
+    let sampled: Bool
+    var partial: Bool { coverage.partial || sampled }
 
-    private struct Candidate {
-        let file: URL
-        let bytes: Data
-        let passages: [(String, Set<String>)]
-        let terms: Set<String>
-    }
-
-    private static func terms(_ text: String) -> Set<String> {
-        let tokens: [Substring] = text.lowercased().split { (ch: Character) in !ch.isLetter && !ch.isNumber && ch != "_"
-        }
-        .filter { $0.count > 2 && $0.count < 90 }
-        var result = Set(tokens.map { String($0) })
-        // Preserve distinctive phrases across Markdown emphasis and punctuation.
-        // Shared boilerplate still receives a low document-frequency weight.
-        for index in tokens.indices.dropFirst(2) {
-            result.insert(tokens[(index - 2)...index].joined(separator: " "))
-        }
-        return result
-    }
-
-    private static func inventory(_ root: URL) throws -> Set<String>? {
+    static func inventory(_ root: URL, limitingTo links: [URL]? = nil) throws -> Set<String>? {
         #if !APP_STORE
             if let repo = GitInspection.root(containing: root) {
-                let relative = root.standardizedFileURL.pathComponents.dropFirst(repo.pathComponents.count).joined(
-                    separator: "/")
+                if let links, links.isEmpty { return [] }
+                let base = root.standardizedFileURL.pathComponents
+                let relative = try (links ?? [root]).map { file in
+                    let parts = file.standardizedFileURL.pathComponents
+                    guard parts.starts(with: base), links == nil || parts.count > base.count else {
+                        throw CocoaError(.fileReadNoPermission)
+                    }
+                    let path = parts.dropFirst(repo.pathComponents.count).joined(separator: "/")
+                    return path.isEmpty ? "." : path
+                }
                 let ignores = try PullUpdateGit.userIgnoreFile(in: repo, user: .init())
                 let data = try GitInspection(timeout: .seconds(5), outputLimit: 4 * 1024 * 1024).run(
                     [
                         "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                    ] + ignores + ["--", relative.isEmpty ? "." : relative], in: repo)
+                    ] + ignores + ["--"] + relative, in: repo)
                 return Set(
                     [UInt8](data).split(separator: 0).compactMap { path in
                         String(bytes: path, encoding: .utf8).map {
@@ -87,149 +76,37 @@ struct AssistantProjectSearch: Sendable {
     static func scan(_ context: AssistantRelatedContext, focus: String?, limit: Int = 512, evidence: [String] = [])
         throws -> Self
     {
-        guard context.accepts([], allowExisting: true),
-            let files = FileManager.default.enumerator(
-                at: context.root,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey],
-                options: [.skipsHiddenFiles, .skipsPackageDescendants])
-        else { throw CocoaError(.fileReadNoPermission) }
         let checkout = GitInspection.root(containing: context.root)
-        let allowed = try inventory(context.root)
-        let topic = String((focus ?? context.source).prefix(600))
-        let words = terms(focus ?? context.source)
-        // Only verified quotes in the current document can influence the ranking.
-        // Never interpret model-generated paths or read a file named in a response.
-        let cited = terms(evidence.prefix(12).map { String($0.prefix(300)) }.joined(separator: " ")).intersection(words)
-        var frequency = [String: Int]()
-        var candidates = [Candidate]()
-        var partial = false
-        var budget = 16 * 1024 * 1024
-        var visited = 0
-        let base = try ReaderFileData.physicalPath(context.root) + "/"
-        for case let entry as URL in files {
-            let path = try ReaderFileData.physicalPath(entry)
-            guard path.hasPrefix(base) else {
-                files.skipDescendants()
-                continue
-            }
-            let file = context.root.appendingPathComponent(
-                String(path.dropFirst(base.count)), isDirectory: entry.hasDirectoryPath)
-            try Task.checkCancellation()
-            visited += 1
-            if visited > 16_384 || candidates.count >= limit || budget <= 0 {
-                partial = true
-                break
-            }
-            guard let info = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
-                info.isSymbolicLink != true, info.isPackage != true
-            else {
-                files.skipDescendants()
-                continue
-            }
-            if info.isDirectory == true {
-                if ProjectDocumentIndex.ignoredDirectories.contains(file.lastPathComponent.lowercased())
-                    || FileManager.default.fileExists(atPath: file.appendingPathComponent(".git").path)
-                {
-                    files.skipDescendants()
-                }
-                continue
-            }
-            guard ["md", "markdown", "mkd", "mdown"].contains(file.pathExtension.lowercased()),
-                !context.included.contains(where: { $0.path == file.path }),
-                allowed?.contains(file.standardizedFileURL.path) != false
-            else { continue }
-            let cloud = try? entry.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            guard cloud?.ubiquitousItemDownloadingStatus != .notDownloaded, context.accepts([file]),
-                let data = try? ReaderFileData.read(
-                    file, maximumBytes: min(budget, 512 * 1024), requireSingleLink: true),
-                let text = String(data: data, encoding: .utf8), !text.contains("\0")
-            else {
-                partial = true
-                continue
-            }
-            budget -= data.count
-            var passages = [(String, Set<String>)]()
-            var termsFound = Set<String>()
-            lines: for line in text.split(whereSeparator: \.isNewline) {
-                var rest = line
-                while !rest.isEmpty {
-                    let chunk = rest.prefix(320)
-                    rest = rest[chunk.endIndex...]
-                    let trimmed = String(chunk).trimmingCharacters(in: .whitespaces)
-                    if !trimmed.contains(where: { $0.isLetter || $0.isNumber }) { continue }
-                    let shared = words.intersection(terms(trimmed))
-                    if !shared.isEmpty || passages.count < 12 {
-                        termsFound.formUnion(shared)
-                        passages.append((trimmed, shared))
-                    }
-                    if passages.count >= 512 {
-                        partial = true
-                        break lines
-                    }
-                }
-            }
-            guard !passages.isEmpty else { continue }
-            for term in termsFound { frequency[term, default: 0] += 1 }
-            candidates.append(Candidate(file: file, bytes: data, passages: passages, terms: termsFound))
+        let index = try RelatedPassageIndex.scan(
+            context, focus: focus, limit: limit, forAssistant: true, evidence: evidence)
+        let matches = index.matches.map { passage in
+            Match(
+                id: passage.url, bytes: passage.bytes, excerpt: String(passage.quote.prefix(320)),
+                score: Double(passage.score), suggested: passage.score >= 8 && passage.reason != .ambiguous)
         }
-        try Task.checkCancellation()
-        let embedding = NLLanguageRecognizer.dominantLanguage(for: topic).flatMap {
-            NLEmbedding.sentenceEmbedding(for: $0)
-        }
-        // Reuse the query vector across the entire project.
-        let query = embedding?.vector(for: topic)
-        let norm = sqrt(query?.reduce(0) { $0 + $1 * $1 } ?? 0)
-        func similarity(_ passage: String) -> Double {
-            guard let query, norm > 0, let vector = embedding?.vector(for: passage) else { return 0 }
-            let length = sqrt(vector.reduce(0) { $0 + $1 * $1 })
-            guard length > 0 else { return 0 }
-            return zip(query, vector).reduce(0) { $0 + $1.0 * $1.1 } / (length * norm)
-        }
-        // Uncommon shared words (especially identifiers) matter more than repeated boilerplate.
-        let weights = frequency.mapValues { log((Double(candidates.count) + 1) / (Double($0) + 1)) + 0.1 }
-        func relevance(_ shared: Set<String>) -> Double {
-            shared.reduce(0) { sum, word in
-                let identifier = word.contains(" ") ? 2.0 : (word.contains("_") ? 3.0 : 1.0)
-                return sum + (weights[word] ?? 0) * identifier * (cited.contains(word) ? 2.5 : 1)
-            }
-        }
-        var matches = [Match]()
-        for candidate in candidates {
-            try Task.checkCancellation()
-            // Sample more than the title when a file uses different terminology.
-            let ranked = candidate.passages.map { passage, shared in
-                // A pointer back to the open file often repeats its exact title
-                // and filename. Prefer passages that supply independent evidence.
-                let backlink = passage.contains("](") && passage.contains(context.document.lastPathComponent)
-                return (passage, relevance(shared) * (backlink ? 0.25 : 1))
-            }.sorted { $0.1 > $1.1 }
-            var best = ("", -Double.infinity)
-            for (passage, weight) in ranked.prefix(6) {
-                try Task.checkCancellation()
-                if weight + 3 <= best.1 { break }
-                let score = weight + 4 * max(0, similarity(passage) - 0.25)
-                if score > best.1 { best = (passage, score) }
-            }
-            // The full chooser remains available for weak matches. Avoid suggesting
-            // files just because they share a short word or generic Markdown syntax.
-            let substantial = candidate.terms.filter { $0.count >= 5 }
-            let identifier = substantial.contains { $0.contains("_") || $0.contains(where: \.isNumber) }
-            let suggest =
-                identifier || (substantial.count >= 2 && best.1 >= 1.0)
-                || (substantial.count >= 1 && best.1 >= 2.0) || best.1 >= 4
-                || (substantial.isEmpty && best.1 >= 2.2 && candidate.terms.isEmpty)
-            matches.append(
-                Match(
-                    id: candidate.file, bytes: candidate.bytes, excerpt: best.0,
-                    score: best.1 + sqrt(relevance(candidate.terms)), suggested: suggest))
-        }
-        matches.sort { $0.score == $1.score ? $0.id.path < $1.id.path : $0.score > $1.score }
-        return Self(checkout: checkout, topic: topic, matches: matches, semantic: embedding != nil, partial: partial)
+        return Self(
+            checkout: checkout, topic: String((focus ?? context.source).prefix(600)), matches: matches,
+            semantic: index.semantic, coverage: index.coverage, sampled: index.sampled)
     }
 
+    private static let localBatchSize = 8
+
     func candidates(local: Bool, selection: Set<URL>) -> [Match] {
-        let options = matches.filter { selection.isEmpty ? $0.score > 0 : selection.contains($0.id) }
-        return Array(options.prefix(local ? 8 : 24))
+        if !selection.isEmpty { return matches.filter { selection.contains($0.id) } }
+        return Array(matches.lazy.filter { $0.score > 0 }.prefix(local ? Self.localBatchSize : 24))
+    }
+
+    /// Keep each on-device prompt within its existing excerpt budget. An explicit
+    /// selection can exceed that budget. Remote checks remain one approved request.
+    func checks(local: Bool, selection: Set<URL>) throws -> [Check] {
+        guard local, selection.count > Self.localBatchSize else {
+            return [try Check(self, local: local, selection: selection)]
+        }
+        let files = candidates(local: true, selection: selection)
+        return try stride(from: 0, to: files.count, by: Self.localBatchSize).map { offset in
+            let batch = files.dropFirst(offset).prefix(Self.localBatchSize)
+            return try Check(self, local: true, selection: Set(batch.map(\.id)))
+        }
     }
 
     static func validate(_ candidates: [Match], checkout: URL?, in context: AssistantRelatedContext) async throws {
@@ -269,7 +146,8 @@ struct AssistantProjectSearch: Sendable {
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(snippets)
             prompt =
-                relatedString("instructions") + "\n" + String(decoding: try encoder.encode(search.topic), as: UTF8.self)
+                AssistantLanguage.instruction + " " + relatedString("instructions") + "\n"
+                + String(decoding: try encoder.encode(search.topic), as: UTF8.self)
                 + "\n" + String(decoding: data, as: UTF8.self)
         }
 

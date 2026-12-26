@@ -1,6 +1,6 @@
 "menu" = "Änderungen im Assistenten anzeigen";
 "progress" = "%d von %d geprüft";
-"scope" = "Diese lokalen Hinweise zeigen Ausschnitte. Häkchen und ausgeblendete Hinweise bleiben in diesem Fenster und dieser Version privat.";
+"scope" = "Wenn du einen Punkt abhakst oder ausblendest, geht es zum nächsten offenen Punkt. Das hält nur deinen Prüffortschritt fest.";
 "more" = "Weitere Abstandsänderungen im vollständigen Vergleich (%d).";
 "empty" = "Keine Textänderungen in dieser Datei.";
 "rename" = "Die Datei wurde umbenannt. Der Text ist unverändert.";
@@ -17,13 +17,13 @@
 "unavailable" = "Diese Stelle konnte nicht angezeigt werden. Prüfe den vollständigen Vergleich.";
 "summarize" = "Dateiänderungen analysieren …";
 "backToFile" = "Zurück zur Datei";
-"overview" = "Branch-Übersicht";
-"prOverview" = "Überblick zu PR #%d";
+"branchFiles" = "Geänderte Dateien in diesem Branch";
+"prFiles" = "Geänderte Dateien in PR #%d";
 "localOnly" = "Wähle Dateien für die Zusammenfassung mit Apple Intelligence aus. Die Änderungen bleiben auf diesem Mac.";
 "batch" = "Aus den nächsten %d Dateien wählen";
 "oneFile" = "Verbleibende Datei anzeigen";
 "stop" = "Stoppen";
-"processed" = "%d von %d Dateien verarbeitet";
+"summarized" = "%d von %d Dateien zusammengefasst";
 "inspect" = "Öffne diese Datei, um die Änderungen direkt zu prüfen.";
 "noText" = "Keine Textänderungen.";
 "limit" = "Hier lassen sich die ersten 100 Dateien zusammenfassen.";
@@ -36,3 +36,5 @@
 "preparing" = "Änderungen werden geprüft …";
 "openFile" = "Vergleich öffnen";
 "nextBatch" = "Nächste Dateien anzeigen";
+"finished" = "Keine offenen Hinweise in dieser Datei. Prüfe im vollständigen Vergleich, ob es weitere Änderungen gibt.";
+"summarizing" = "%@ wird auf diesem Mac zusammengefasst …";

@@ -44,6 +44,7 @@
             var accepted = false
             var reject = false
             var loseResponse = false
+            var malformed = false
 
             init(_ base: String) { self.base = base }
 
@@ -62,6 +63,7 @@
                         case "repos/editor/docs/git/ref/heads/main":
                             return Data("{\"object\":{\"sha\":\"\(base)\"}}".utf8)
                         case "repos/editor/docs/git/matching-refs/heads/docs":
+                            if malformed { return Data("[".utf8) }
                             guard let head else { return Data("[]".utf8) }
                             return Data(#"[{"ref":"refs/heads/docs/setup","object":{"sha":"\#(head)"}}]"#.utf8)
                         case "repos/editor/docs/pulls?state=all&head=editor:docs/setup&per_page=100&page=1":
@@ -178,6 +180,29 @@
             XCTAssertEqual(try git("rev-parse", "HEAD^"), base)
         }
 
+        func testAcceptedPushWithUnreadableConfirmationNeverRecreatesDeletedBranch() async throws {
+            let remote = Remote(base)
+            let client = remote.client(root)
+            let draft = try await client.prepareCreation(file: file)
+            let sent = try await client.publishCreation(draft, message: summary, details: details, retry: nil) {
+                _, sha in
+                remote.head = sha
+                remote.malformed = true
+            }
+            let commit = try git("rev-parse", "HEAD")
+            XCTAssertEqual(sent, .uncertain(commit))
+            remote.malformed = false
+            remote.head = nil
+            do {
+                _ = try await client.publishCreation(draft, message: summary, details: details, retry: commit) { _, _ in
+                    XCTFail("Recreated a deleted branch")
+                }
+                XCTFail("Accepted missing remote branch")
+            } catch PullUpdateError.creationChanged {}
+            XCTAssertEqual(remote.posts, 0)
+            XCTAssertEqual(try git("rev-parse", "HEAD"), commit)
+        }
+
         func testCollisionsAndStalePreviewsLeaveCheckoutUntouched() async throws {
             let remote = Remote(base)
             let client = remote.client(root)
@@ -220,8 +245,10 @@
             ] {
                 XCTAssertFalse(PullCreationDetails.validBranch(name), name)
             }
-            XCTAssertFalse(PullCreationDetails(branch: "topic", title: "  ", body: "").isValid)
-            XCTAssertFalse(PullCreationDetails(branch: "topic", title: "OK", body: "\0").isValid)
+            XCTAssertEqual(PullCreationDetails(branch: "topic", title: "  ", body: "").issue, .missingTitle)
+            XCTAssertNil(PullCreationDetails(branch: "topic", title: "A useful change", body: "").issue)
+            XCTAssertEqual(PullCreationDetails.contentIssue(title: "A\nB", body: ""), .invalidTitle)
+            XCTAssertEqual(PullCreationDetails(branch: "topic", title: "OK", body: "\0").issue, .invalidDescription)
         }
     }
 #endif

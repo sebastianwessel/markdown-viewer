@@ -30,6 +30,12 @@ final class AssistantOverviewTests: XCTestCase {
         model.canEdit = true
         model.perform(.propose, at: 0, revision: model.revision)
         XCTAssertEqual(actions, [.replace(passage, "- [x] Review *these words* 🔎")])
+        actions.removeAll()
+        model.mark(0, .reviewed, revision: model.revision)
+        model.perform(.propose, at: 0, revision: model.revision)
+        XCTAssertTrue(actions.isEmpty, "A reviewed suggestion cannot still apply a Markdown task")
+        model.perform(.show, at: 0, revision: model.revision)
+        XCTAssertEqual(actions, [.show(passage)], "Source inspection remains available")
     }
 
     @MainActor
@@ -53,7 +59,7 @@ final class AssistantOverviewTests: XCTestCase {
         model.onAction = { _ in XCTFail("Callback from a different tab") }
         let copy = model.copyForTab()
         XCTAssertEqual(copy.visible.count, 30)
-        XCTAssertEqual(copy.selection, 5)
+        XCTAssertEqual(copy.selection, 6)
         XCTAssertEqual(copy.remaining, 28)
         XCTAssertFalse(copy.canEdit)
         XCTAssertFalse(copy.canComment)
@@ -69,6 +75,58 @@ final class AssistantOverviewTests: XCTestCase {
         model.mark(0, .dismissed, revision: revision)
         model.perform(.show, at: 0, revision: revision)
         XCTAssertEqual(model.remaining, 1)
+    }
+
+    @MainActor
+    func testActivatingAnOpenFindingShowsOnlyOneVerifiedLocalPassage() throws {
+        let model = AssistantOverview()
+        let source = "Timeout 15\nTimeout 30\nRepeat\nRepeat"
+        let turn = answer(
+            """
+            [conflict] Which value? [[cite:Timeout 15]] [[cite:Timeout 30]]
+            [risk] Check the value [[cite:Timeout 30]] => Timeout 15
+            [question] Where? [[cite:Repeat]]
+            """, in: source)
+        model.load(source: source, turn: turn)
+        let revision = model.revision
+        let passage = try XCTUnwrap(model.findings.items.dropFirst().first?.evidence.first)
+        var actions = [AssistantOverview.Action]()
+        model.onAction = { actions.append($0) }
+        model.canEdit = true
+        model.activate(1, revision: revision)
+        XCTAssertEqual(model.selection, 1)
+        model.revealsSourceOnActivation = true
+        for index in [0, 2] {
+            model.activate(index, revision: revision)
+            XCTAssertEqual(model.selection, index)
+        }
+        XCTAssertTrue(actions.isEmpty)
+        model.activate(1, revision: revision)
+        XCTAssertEqual(model.selection, 1)
+        XCTAssertEqual(actions, [.show(passage)])
+        XCTAssertTrue(model.status.isEmpty)
+        for marker in [AssistantOverview.Status.reviewed, .dismissed] {
+            model.mark(1, marker, revision: revision)
+            model.go(to: 0)
+            model.activate(1, revision: revision)
+            XCTAssertEqual(model.selection, 1)
+        }
+        model.mark(1, nil, revision: revision)
+        model.load(source: source, turn: turn)
+        model.activate(1, revision: revision)
+        model.stale = true
+        model.activate(1, revision: model.revision)
+        XCTAssertEqual(model.selection, 0)
+        XCTAssertEqual(actions, [.show(passage)])
+
+        let edit = answer("Replace timeout [[cite:Timeout 30]]", in: source)
+        model.load(
+            source: source,
+            turn: .init(
+                question: edit.question, answer: edit.answer, evidence: edit.evidence, proposals: [1: "Timeout 15"]))
+        XCTAssertTrue(try XCTUnwrap(model.findings.items.first).isProposal)
+        model.activate(0, revision: model.revision)
+        XCTAssertEqual(actions, [.show(passage)])
     }
 
     @MainActor
@@ -130,7 +188,7 @@ final class AssistantOverviewTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedPaneHandlesNarrowDarkAndLightViews() {
+    func testHostedPaneHandlesNarrowDarkAndLightViews() async throws {
         _ = NSApplication.shared
         let model = AssistantOverview()
         model.canEdit = true
@@ -146,6 +204,24 @@ final class AssistantOverviewTests: XCTestCase {
             host.frame = NSRect(x: 0, y: 0, width: 290, height: 420)
             host.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
+            model.mark(0, .reviewed, revision: model.revision)
+            model.mark(1, .dismissed, revision: model.revision)
+            host.layoutSubtreeIfNeeded()
+            XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
+            model.mark(1, nil, revision: model.revision)
+            model.mark(0, nil, revision: model.revision)
+        }
+        if ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil {
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            host.appearance = nil
+            window.contentView = host
+            for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                window.appearance = NSAppearance(named: appearance)
+                try await captureExploreWindow(window, named: "narrow-finding-" + name)
+                XCTAssertEqual(model.dark, appearance == .darkAqua)
+            }
         }
     }
 
@@ -211,6 +287,12 @@ final class AssistantOverviewTests: XCTestCase {
         model.canComment = true
         model.perform(.comment, at: 0, revision: model.revision)
         XCTAssertEqual(requests, [.comment(try XCTUnwrap(issue.evidence.first), issue.text)])
+        let single = answer("[risk] Check spec [[cite:Request timeout: 30 seconds.]]", in: project.source)
+        model.load(source: project.source, turn: single, project: project)
+        XCTAssertEqual(model.findings.items.first?.evidence.count, 1)
+        model.revealsSourceOnActivation = true
+        model.activate(0, revision: model.revision)
+        XCTAssertEqual(requests.count, 1)
         model.load(source: project.source + "!", turn: turn, project: project)
         XCTAssertTrue(model.findings.partial)
         XCTAssertEqual(model.total, 0)

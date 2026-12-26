@@ -1,0 +1,10 @@
+"Create Decision Record…" = "Créer une fiche de décision…";
+"Decision title" = "Titre de la décision";
+"Decision and rationale" = "Décision et justification";
+"Markdown preview" = "Aperçu Markdown";
+"Proposed" = "Proposition";
+"Context" = "Contexte";
+"I verified the fix in the document." = "J’ai vérifié la correction dans le document.";
+"Save Proposal…" = "Enregistrer la proposition…";
+"Reopen the request and check that it is still resolved." = "Rouvrez la demande et vérifiez qu’elle est toujours résolue.";
+"Choose a new Markdown file. Existing files cannot be replaced." = "Choisissez un nouveau fichier Markdown. Les fichiers existants ne peuvent pas être remplacés.";

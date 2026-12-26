@@ -46,7 +46,7 @@ private struct SummaryKey: Equatable, Sendable {
 @MainActor
 final class ReviewSummaryModel: ObservableObject {
     @Published private(set) var brief: ReviewBrief? { didSet { updateProgress() } }
-    @Published var checked = Set<Int>() { didSet { updateProgress() } }
+    @Published private(set) var checked = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var dismissed = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var progressText = ""
     @Published private(set) var selected: Int?
@@ -121,25 +121,64 @@ final class ReviewSummaryModel: ObservableObject {
             return
         }
         let status = String(format: summaryString("progress"), checked.count, count)
+        let open = String(format: briefString("openCount"), remaining)
         progressText =
-            dismissed.isEmpty ? status : status + " · " + String(format: summaryString("dismissed"), dismissed.count)
+            open + " · " + status
+            + (dismissed.isEmpty ? "" : " · " + String(format: summaryString("dismissed"), dismissed.count))
     }
 
     var visibleCount: Int { brief?.items.count ?? 0 }
+    var remaining: Int { visibleCount - checked.count - dismissed.count }
     var position: Int? { failed ?? selected }
 
-    func toggleDismissed(_ index: Int, snapshot: UUID?) {
+    private func nextOpen(after index: Int) -> Int? {
+        nextReviewItem(in: 0..<visibleCount, after: index) {
+            !checked.contains($0) && !dismissed.contains($0)
+        }
+    }
+
+    /// Browsing the checklist should not change a comparison's rendering,
+    /// selected source passage or comment target. Show remains explicit.
+    func selectNextOpen(after index: Int, snapshot: UUID) {
+        guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
+        failed = nil
+        selected = nextOpen(after: index) ?? index
+    }
+
+    func markChecked(_ index: Int, _ value: Bool, snapshot: UUID) {
+        guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true,
+            !dismissed.contains(index)
+        else { return }
+        if value {
+            checked.insert(index)
+            selectNextOpen(after: index, snapshot: snapshot)
+        } else {
+            checked.remove(index)
+            failed = nil
+            selected = index
+        }
+    }
+
+    func toggleDismissed(_ index: Int, snapshot: UUID) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
         if dismissed.remove(index) == nil {
             checked.remove(index)
             dismissed.insert(index)
+            selectNextOpen(after: index, snapshot: snapshot)
+        } else {
+            failed = nil
+            selected = index
         }
     }
 
-    func focus(_ index: Int, snapshot: UUID?) {
+    func activate(_ index: Int, snapshot: UUID) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
-        failed = nil
-        selected = index
+        if checked.contains(index) || dismissed.contains(index) {
+            failed = nil
+            selected = index
+        } else {
+            show(index, comment: false, snapshot: snapshot)
+        }
     }
 
     func show(_ index: Int, comment: Bool, snapshot: UUID? = nil) {
@@ -172,8 +211,8 @@ struct ReviewSummaryPane: View {
                     Label(
                         model.showsOverview
                             ? summaryString("backToFile")
-                            : model.pullNumber.map { String(format: summaryString("prOverview"), $0) }
-                                ?? summaryString("overview"),
+                            : model.pullNumber.map { String(format: summaryString("prFiles"), $0) }
+                                ?? summaryString("branchFiles"),
                         systemImage: model.showsOverview ? "chevron.backward" : "doc.on.doc"
                     ).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.link).padding(10)
@@ -198,8 +237,8 @@ struct ReviewSummaryPane: View {
     }
 
     @ViewBuilder private var fileSummary: some View {
-        if let brief = model.brief {
-            let count = brief.items.count
+        if let brief = model.brief, let snapshot = model.input?.id {
+            let count = model.visibleCount
             if count == 0 {
                 Text(
                     summaryString(
@@ -216,10 +255,12 @@ struct ReviewSummaryPane: View {
                                 Text(String(format: summaryString("more"), brief.omittedCount))
                                     .font(.caption).foregroundStyle(detail).padding(8)
                             }
-                            ForEach(0..<model.visibleCount, id: \.self) { i in
-                                card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
+                            ForEach(0..<count, id: \.self) { i in
+                                card(i, item: brief.items[i], snapshot: snapshot).id(i)
                             }
-                        }.padding(.vertical, ReaderChrome.gap)
+                        }
+                        .padding(.vertical, ReaderChrome.gap)
+                        .containerRelativeFrame(.horizontal)
                     }
                     .onAppear {
                         if let index = model.position { proxy.scrollTo(index, anchor: .top) }
@@ -227,7 +268,7 @@ struct ReviewSummaryPane: View {
                     .onChange(of: model.position) { _, target in
                         if let target { proxy.scrollTo(target) }
                     }
-                }.id(model.input?.id)
+                }.id(snapshot)
             }
         } else {
             ProgressView(summaryString("loading")).controlSize(.small).padding()
@@ -235,7 +276,7 @@ struct ReviewSummaryPane: View {
         }
     }
 
-    @ViewBuilder private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {
+    @ViewBuilder private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID) -> some View {
         let checked = model.checked.contains(index)
         let dismissed = model.dismissed.contains(index)
         let selected = (model.position ?? 0) == index
@@ -244,36 +285,24 @@ struct ReviewSummaryPane: View {
             ReviewCardButton(
                 title: Text(verbatim: item.transition == nil ? item.section + " · " + item.title : item.changeTitle),
                 context: dismissed
-                    ? overviewString("dismissed") : checked ? overviewString("reviewed") : item.rationale,
+                    ? overviewString("dismissed")
+                    : checked
+                        ? overviewString("reviewed")
+                        : summaryString("show") + " · " + (item.current ?? item.before ?? item.section),
                 symbol: dismissed
-                    ? "minus.circle" : checked ? "checkmark.circle" : item.priority == .high ? "flag" : "text.alignleft"
-            ) { model.focus(index, snapshot: snapshot) }
+                    ? "minus.circle" : checked ? "checkmark.circle" : "text.alignleft"
+            ) { model.activate(index, snapshot: snapshot) }
         } else {
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                HStack(spacing: 4) {
-                    if item.priority == .high && !checked && !dismissed {
-                        Image(systemName: "flag.fill").font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                            .help(item.priority.title).accessibilityLabel(item.priority.title)
-                    }
-                    Text(verbatim: item.section).font(.callout.weight(.medium))
-                        .foregroundStyle(detail).lineLimit(1).truncationMode(.middle).help(item.section)
-                    Spacer(minLength: 0)
-                    ReviewEntryControls(
-                        context: item.section + " · " + item.title,
-                        checked: Binding(
-                            get: { model.checked.contains(index) },
-                            set: { value in
-                                guard model.input?.id == snapshot, !model.dismissed.contains(index) else { return }
-                                if value { model.checked.insert(index) } else { model.checked.remove(index) }
-                            }),
-                        dismissed: model.dismissed.contains(index),
-                        toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
-                    ) { EmptyView() }
-                }
+                Text(verbatim: item.section).font(.callout.weight(.medium))
+                    .foregroundStyle(detail).lineLimit(1).truncationMode(.middle).help(item.section)
                 let title = item.changeTitle
                 if dismissed || checked {
                     Text(verbatim: title).foregroundStyle(detail).lineLimit(1)
+                    if model.remaining == 0 {
+                        Text(summaryString("finished")).font(.callout).foregroundStyle(detail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else {
                     if item.transition != nil {
                         Button {
@@ -282,16 +311,17 @@ struct ReviewSummaryPane: View {
                             HStack(spacing: 6) {
                                 Text(verbatim: title).font(.headline).foregroundStyle(ink)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                Spacer(minLength: 0)
+                                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
                                     .font(.caption.weight(.semibold)).foregroundStyle(detail)
-                            }.frame(minHeight: 24).contentShape(Rectangle())
+                            }.frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).reviewHover()
-                        .help(item.rationale)
+                        .help(overviewString(expanded ? "lessDetail" : "moreDetail"))
                         .accessibilityValue(overviewString(expanded ? "lessDetail" : "moreDetail"))
                     } else {
                         Text(verbatim: item.title).font(.headline).foregroundStyle(ink)
-                            .fixedSize(horizontal: false, vertical: true).help(item.rationale)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if expanded || item.transition == nil {
                         VStack(alignment: .leading, spacing: 4) {
@@ -299,18 +329,33 @@ struct ReviewSummaryPane: View {
                             if let new = item.current { ReviewPassage(text: new, added: true) }
                         }
                     }
-                    ReviewCardActions {
-                        Button(summaryString("show"), systemImage: "scope") {
-                            model.show(index, comment: false, snapshot: snapshot)
+                }
+                ReviewCardFooter {
+                    if (dismissed || checked) && model.remaining > 0 {
+                        Button(briefString("nextOpen"), systemImage: "arrow.forward") {
+                            model.selectNextOpen(after: index, snapshot: snapshot)
                         }
+                    }
+                    Button(summaryString("show"), systemImage: "scope") {
+                        model.show(index, comment: false, snapshot: snapshot)
+                    }
+                    if !dismissed && !checked {
                         Button(reviewString("Comment"), systemImage: "bubble.left") {
                             model.show(index, comment: true, snapshot: snapshot)
                         }.help(summaryString("comment"))
                     }
+                } status: {
+                    ReviewEntryControls(
+                        context: item.section + " · " + item.title,
+                        checked: Binding(
+                            get: { model.checked.contains(index) },
+                            set: { model.markChecked(index, $0, snapshot: snapshot) }),
+                        dismissed: model.dismissed.contains(index),
+                        toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
+                    ) { EmptyView() }
                 }
                 if model.failed == index {
-                    Label(summaryString("unavailable"), systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+                    ReviewWarning(message: summaryString("unavailable")).font(.callout)
                 }
             }.reviewCard(selected: selected && !checked && !dismissed)
         }

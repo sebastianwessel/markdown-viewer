@@ -13,6 +13,10 @@ struct MediaFraming {
     }
 
     var scale: CGFloat { manualScale ?? fitScale }
+    private var minimumScale: CGFloat { fitScale / 16 }
+    private var maximumScale: CGFloat { fitScale * 32 }
+    var canZoomIn: Bool { scale < maximumScale }
+    var canZoomOut: Bool { scale > minimumScale }
 
     var canPan: Bool {
         imageRect.width > viewportSize.width + 0.5 || imageRect.height > viewportSize.height + 0.5
@@ -38,8 +42,17 @@ struct MediaFraming {
     }
 
     mutating func zoom(by factor: CGFloat, around anchor: CGPoint) {
+        // A resize can leave the manual scale outside the new fit-relative
+        // range. Never reverse a zoom gesture to get back into that range.
+        guard factor.isFinite, factor != 1 else { return }
         let previous = scale
-        manualScale = min(max(fitScale / 16, previous * factor), fitScale * 32)
+        if factor > 1 {
+            guard canZoomIn else { return }
+            manualScale = min(maximumScale, previous * factor)
+        } else {
+            guard canZoomOut else { return }
+            manualScale = max(minimumScale, previous * factor)
+        }
         let ratio = scale / previous
         let dx = anchor.x - viewportSize.width / 2
         let dy = anchor.y - viewportSize.height / 2
@@ -66,21 +79,24 @@ struct MediaFraming {
 public final class MediaViewport: NSView {
     private let canvas: MediaCanvas
     private let actionsView = NSView()
+    private let zoomLabel = NSTextField(labelWithString: "")
     private lazy var tray = ReaderChrome.glass(around: actionsView)
     private var controls: [MediaButton] = []
     private let more = MediaButton()
     private let actions = NSMenu()
-    private let openWindow: (() -> Void)?
-    private let toggleFullScreen: () -> Void
     private var pointerArea: NSTrackingArea?
     private var pointerInside = false
     private var keyboardFocus = false
     private var accessibilityFocus = Set<ObjectIdentifier>()
 
-    public init(media: ReaderMedia, openWindow: (() -> Void)? = nil, toggleFullScreen: @escaping () -> Void) {
-        canvas = MediaCanvas(media: media, inline: openWindow != nil)
-        self.openWindow = openWindow
-        self.toggleFullScreen = toggleFullScreen
+    public convenience init(media: ReaderMedia, openWindow: (() -> Void)? = nil, toggleFullScreen: @escaping () -> Void)
+    {
+        self.init(media: media, inline: openWindow != nil, openWindow: openWindow, toggleFullScreen: toggleFullScreen)
+    }
+
+    // An embedded preview can allow zoom and pan without owning inspector windows.
+    init(media: ReaderMedia, inline: Bool, openWindow: (() -> Void)?, toggleFullScreen: (() -> Void)?) {
+        canvas = MediaCanvas(media: media, inline: inline)
         super.init(frame: .zero)
         clipsToBounds = true
         addSubview(canvas)
@@ -88,6 +104,10 @@ public final class MediaViewport: NSView {
         tray.isHidden = true
         tray.setAccessibilityElement(false)
         addSubview(tray)
+        zoomLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        zoomLabel.setAccessibilityElement(false)
+        actionsView.addSubview(zoomLabel)
+        actions.autoenablesItems = false
         let copy = actions.addItem(
             withTitle: NSLocalizedString("Copy", comment: "Copy the image"),
             action: #selector(NSText.copy(_:)), keyEquivalent: ""
@@ -95,13 +115,18 @@ public final class MediaViewport: NSView {
         copy.target = canvas
         copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         actions.addItem(.separator())
-        addControl("Zoom Out", symbol: "minus.magnifyingglass", action: #selector(zoomOut))
-        addControl("Zoom In", symbol: "plus.magnifyingglass", action: #selector(zoomIn))
-        addControl("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass", action: #selector(fit))
+        addControl("Zoom Out", symbol: "minus.magnifyingglass", key: "−", action: #selector(zoomOut))
+        addControl("Zoom In", symbol: "plus.magnifyingglass", key: "+", action: #selector(zoomIn))
+        addControl(
+            "Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass", key: "0", action: #selector(fit))
         if openWindow != nil {
-            addControl("Open in Separate Window", symbol: "macwindow.on.rectangle", action: #selector(detach))
+            addControl("Open in Separate Window", symbol: "macwindow.on.rectangle", key: "O", action: #selector(detach))
         }
-        addControl("Toggle Full Screen", symbol: "arrow.up.left.and.arrow.down.right", action: #selector(fullScreen))
+        if toggleFullScreen != nil {
+            addControl(
+                "Toggle Full Screen", symbol: "arrow.up.left.and.arrow.down.right", key: "F",
+                action: #selector(fullScreen))
+        }
         configure(more, title: NSLocalizedString("Media Controls", comment: "Compact media menu"),
                   symbol: "ellipsis", action: #selector(showMenu))
         canvas.menu = actions
@@ -110,16 +135,8 @@ public final class MediaViewport: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(media.title)
-        setAccessibilityCustomActions(controls.compactMap { button in
-            guard let name = button.accessibilityLabel(), let action = button.action else { return nil }
-            return NSAccessibilityCustomAction(name: name) { [weak self] in
-                guard let self else { return false }
-                self.window?.makeFirstResponder(self.canvas)
-                self.revealForKeyboard()
-                return NSApp.sendAction(action, to: self, from: self)
-            }
-        })
         nextKeyView = canvas
+        updateZoomControls()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -133,14 +150,53 @@ public final class MediaViewport: NSView {
         actionsView.addSubview(button)
     }
 
-    private func addControl(_ key: String, symbol: String, action: Selector) {
-        let name = NSLocalizedString(key, comment: "Media navigation")
+    private func addControl(_ title: String, symbol: String, key: String, action: Selector) {
+        let name = NSLocalizedString(title, comment: "Media navigation")
         let button = MediaButton()
         configure(button, title: name, symbol: symbol, action: action)
+        button.toolTip = "\(name) (\(key))"
         controls.append(button)
         let item = actions.addItem(withTitle: name, action: action, keyEquivalent: "")
+        button.command = item
         item.target = self
         item.image = button.image
+    }
+
+    private func updateZoomControls() {
+        // Keep the compact menu, direct buttons and spoken actions in sync.
+        var changed = false
+        for button in controls {
+            let enabled: Bool
+            switch button.action {
+            case #selector(zoomOut): enabled = framing.canZoomOut
+            case #selector(zoomIn): enabled = framing.canZoomIn
+            case #selector(fit): enabled = framing.manualScale != nil
+            default: continue
+            }
+            guard button.isEnabled != enabled else { continue }
+            button.isEnabled = enabled
+            button.command?.isEnabled = enabled
+            changed = true
+        }
+        if changed {
+            setAccessibilityCustomActions(
+                actions.items.compactMap { item in
+                    guard item.isEnabled, let action = item.action else { return nil }
+                    return NSAccessibilityCustomAction(name: item.title) { [weak self, weak item] in
+                        guard let self, let item, item.isEnabled, let target = item.target else { return false }
+                        self.window?.makeFirstResponder(self.canvas)
+                        self.revealForKeyboard()
+                        return NSApp.sendAction(action, to: target, from: self)
+                    }
+                })
+        }
+        let value =
+            framing.manualScale.map { Double($0).formatted(.percent.precision(.significantDigits(1...4))) } ?? ""
+        if zoomLabel.stringValue != value {
+            zoomLabel.stringValue = value
+            canvas.setAccessibilityValue(value.isEmpty ? nil : value)
+            NSAccessibility.post(element: canvas, notification: .valueChanged)
+        }
     }
 
     public override func updateTrackingAreas() {
@@ -205,31 +261,62 @@ public final class MediaViewport: NSView {
         bounds.intersection(dirtyRect).fill()
     }
 
+    // Inline media must stay anchored to its text attachment while scrolling.
+    private var viewingArea: NSRect {
+        canvas.inline || window == nil ? bounds : safeAreaRect
+    }
+
     public override func layout() {
         super.layout()
-        // Detached diagrams can have rules right on the artwork boundary. Keep
-        // them clear of rounded window corners even when the controls hide.
-        let margin =
-            openWindow == nil && canvas.isDiagram
-            ? min(ReaderChrome.inset, min(bounds.width, bounds.height) / 12) : 0
-        canvas.frame = bounds.insetBy(dx: margin, dy: margin)
+        layoutControls()
+    }
+
+    fileprivate func layoutControls() {
+        let area = viewingArea
         let target = ReaderChrome.actionSize
         let padding: CGFloat = 4
         let diameter = target + 2 * padding
-        let inset = min(ReaderChrome.gap, max(0, (min(bounds.width, bounds.height) - diameter) / 2))
-        let usableWidth = max(0, bounds.width - 2 * inset)
+        let inset = min(ReaderChrome.gap, max(0, (min(area.width, area.height) - diameter) / 2))
+        let usableWidth = max(0, area.width - 2 * inset)
         let fullWidth = CGFloat(controls.count) * target + 2 * padding
-        let compact = usableWidth < fullWidth
-        let width = min(usableWidth, compact ? diameter : fullWidth)
-        let height = min(diameter, max(0, bounds.height - 2 * inset))
-        tray.frame = NSRect(x: bounds.maxX - inset - width, y: inset, width: width, height: height)
+        let compact = usableWidth < fullWidth || area.height < target
+        let height = min(diameter, max(0, area.height - 2 * inset))
+        let margin = canvas.inline ? 0 : min(ReaderChrome.inset, min(area.width, area.height) / 12)
+        var artwork = area.insetBy(dx: margin, dy: margin)
+        // The small menu can cover an entire label. Keep a stable space for it
+        // in a narrow inspector, even while the pointer is outside the window.
+        if !canvas.inline && compact {
+            let bottom = area.minY + inset + height + ReaderChrome.gap
+            if artwork.maxY - bottom >= height {
+                artwork = NSRect(x: artwork.minX, y: bottom, width: artwork.width, height: artwork.maxY - bottom)
+            }
+        }
+        if canvas.frame != artwork { canvas.frame = artwork }
+        updateZoomControls()
+        let labelSize = zoomLabel.intrinsicContentSize
+        // The percent sign can extend past a text field's alignment rect.
+        let labelWidth = ceil(labelSize.width) + padding
+        let labelSpace = labelWidth + ReaderChrome.gap
+        zoomLabel.isHidden = compact || zoomLabel.stringValue.isEmpty || usableWidth < fullWidth + labelSpace
+        let extra: CGFloat = zoomLabel.isHidden ? 0 : labelSpace
+        let width = min(usableWidth, compact ? diameter : fullWidth + extra)
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let x = rtl ? area.minX + inset : area.maxX - inset - width
+        tray.frame = NSRect(x: x, y: area.minY + inset, width: width, height: height)
+        // Add scale feedback on the leading side so controls never move under the pointer.
+        if !zoomLabel.isHidden {
+            let labelX = rtl ? width - labelWidth - ReaderChrome.gap : ReaderChrome.gap
+            zoomLabel.frame = NSRect(
+                x: labelX, y: floor((height - labelSize.height) / 2), width: labelWidth, height: labelSize.height)
+        }
         more.isHidden = !compact
         more.frame = tray.bounds
         for (index, button) in controls.enumerated() {
             button.isHidden = compact
             let hitHeight = min(height, target)
+            let leading = padding + extra + CGFloat(index) * target
             button.frame = NSRect(
-                x: padding + CGFloat(index) * target, y: (height - hitHeight) / 2,
+                x: rtl ? width - leading - target : leading, y: (height - hitHeight) / 2,
                 width: target, height: hitHeight)
         }
     }
@@ -242,16 +329,36 @@ public final class MediaViewport: NSView {
 
     func restoreFraming(_ framing: MediaFraming?) { canvas.framingToRestore = framing }
 
-    @objc private func zoomOut() { canvas.zoom(by: 1 / 1.25) }
-    @objc private func zoomIn() { canvas.zoom(by: 1.25) }
-    @objc private func fit() { canvas.fit() }
-    @objc private func detach() { openWindow?() }
-    @objc private func fullScreen() { toggleFullScreen() }
+    // A click in an inline palette should let the reader pan with the arrow
+    // keys immediately. Leave keyboard focus on a button reached with Tab.
+    private func focusCanvasIfNeeded() {
+        guard let window else { return }
+        if let focus = window.firstResponder as? NSView, focus.isDescendant(of: self) { return }
+        window.makeFirstResponder(canvas)
+    }
+
+    @objc private func zoomOut() {
+        focusCanvasIfNeeded()
+        canvas.zoom(by: 1 / 1.25)
+    }
+
+    @objc private func zoomIn() {
+        focusCanvasIfNeeded()
+        canvas.zoom(by: 1.25)
+    }
+
+    @objc private func fit() {
+        focusCanvasIfNeeded()
+        canvas.fit()
+    }
+    @objc private func detach() { canvas.onOpenWindow?() }
+    @objc private func fullScreen() { canvas.onFullScreen?() }
 }
 
 @MainActor
-private final class MediaButton: NSButton {
+private final class MediaButton: ReaderActionButton {
     weak var viewport: MediaViewport?
+    weak var command: NSMenuItem?
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
@@ -274,8 +381,7 @@ private final class MediaButton: NSButton {
 @MainActor
 final class MediaCanvas: NSView {
     private let media: ReaderMedia
-    var isDiagram: Bool { media.diagram != nil }
-    private let inline: Bool
+    fileprivate let inline: Bool
     var onFullScreen: (() -> Void)?
     var onOpenWindow: (() -> Void)?
     var framingToRestore: MediaFraming?
@@ -335,9 +441,15 @@ final class MediaCanvas: NSView {
 
     private func updateImage() {
         displayedImage = media.image(for: effectiveAppearance)
-        framing.imageSize = displayedImage.size
-        framing.resize(bounds.size)
-        needsDisplay = true
+        if framing.imageSize != displayedImage.size {
+            // A picture can provide a different resolution for each appearance.
+            // Its limits and pan cursor can change without a view resize.
+            framing.imageSize = displayedImage.size
+            framing.resize(bounds.size)
+            refreshFraming()
+        } else {
+            needsDisplay = true
+        }
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -358,13 +470,17 @@ final class MediaCanvas: NSView {
 
     func fit() {
         framing.fit()
-        window?.invalidateCursorRects(for: self)
-        needsDisplay = true
+        refreshFraming()
     }
 
     func zoom(by factor: CGFloat, around point: NSPoint? = nil) {
-        defer { window?.invalidateCursorRects(for: self) }
         framing.zoom(by: factor, around: point ?? NSPoint(x: bounds.midX, y: bounds.midY))
+        refreshFraming()
+    }
+
+    private func refreshFraming() {
+        (superview as? MediaViewport)?.layoutControls()
+        window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
@@ -434,8 +550,10 @@ final class MediaCanvas: NSView {
             case "+", "=": zoom(by: 1.25)
             case "-": zoom(by: 1 / 1.25)
             case "0": fit()
-            case "f": onFullScreen?()
-            case "o" where inline: onOpenWindow?()
+            case "f" where onFullScreen != nil:
+                if !event.isARepeat { onFullScreen?() }
+            case "o" where onOpenWindow != nil:
+                if !event.isARepeat { onOpenWindow?() }
             default: super.keyDown(with: event)
             }
         }

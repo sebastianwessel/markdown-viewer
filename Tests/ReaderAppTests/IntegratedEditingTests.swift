@@ -105,8 +105,11 @@ final class IntegratedEditingTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === writer.editor)
         XCTAssertTrue(reader.reader.isHidden)
         XCTAssertFalse(writer.editor.isHiddenOrHasHiddenAncestor)
-        XCTAssertGreaterThan(writer.editor.visibleRect.width, 250)
-        XCTAssertGreaterThan(writer.editor.visibleRect.height, 100)
+        let viewport = try XCTUnwrap(writer.editor.enclosingScrollView)
+        XCTAssertFalse(viewport.documentVisibleRect.isEmpty)
+        let selection = writer.editor.firstRect(forCharacterRange: writer.editor.selectedRange(), actualRange: nil)
+        let visible = window.convertToScreen(viewport.convert(viewport.bounds, to: nil))
+        XCTAssertTrue(visible.intersects(selection))
         modes = try self.modes(in: reader)
         XCTAssertEqual(modes.selectedIndex, 1)
         XCTAssertEqual(writer.editor.selectedRange(), (writer.draft.text as NSString).range(of: "east"))
@@ -190,7 +193,7 @@ final class IntegratedEditingTests: XCTestCase {
         XCTAssertEqual(text.selectedRange(), NSRange(location: caret.location + 1, length: 0))
     }
 
-    func testCleanSidebarNavigationDetachesWriterAndMissingFileCannotBeEdited() throws {
+    func testCleanSidebarNavigationKeepsWriterAndMissingFileCannotBeEdited() throws {
         let (reader, sessions, file) = try openDocument()
         defer { reader.close() }
         let other = file.deletingLastPathComponent().appendingPathComponent("Other.md")
@@ -198,24 +201,28 @@ final class IntegratedEditingTests: XCTestCase {
         let split = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let outline = try XCTUnwrap(split.splitViewItems.last)
-        let wasCollapsed = outline.isCollapsed
         let writer = sessions.show(try MarkdownDraft(contentsOf: file), owner: reader)
-        XCTAssertTrue(writer === reader.writer)
-        XCTAssertFalse(outline.isCollapsed)
+        var requested: URL?
+        reader.onOpenFile = { url, destination in
+            XCTAssertEqual(destination, .tab)
+            requested = url
+        }
         sidebar.onOpenFile?(other)
-        XCTAssertEqual(reader.documentURL, other)
-        XCTAssertTrue(reader.reader.textView.string.contains("Other"))
-        XCTAssertNil(reader.writer)
-        XCTAssertNil(sessions.existing(for: file))
-        XCTAssertEqual(outline.isCollapsed, wasCollapsed)
-        XCTAssertEqual(try modes(in: reader).selectedIndex, 0)
+        XCTAssertEqual(requested, other)
+        XCTAssertEqual(reader.documentURL, file)
+        XCTAssertTrue(reader.writer === writer)
+        XCTAssertTrue(sessions.existing(for: file) === writer)
+        XCTAssertFalse(outline.isCollapsed)
+        XCTAssertEqual(try modes(in: reader).selectedIndex, 1)
+        let sibling = try ReaderWindow(url: other)
+        defer { sibling.close() }
         try FileManager.default.removeItem(at: other)
-        reader.refreshChanges(nil)
-        XCTAssertFalse(reader.canBeginEditing(other))
-        XCTAssertFalse(try modes(in: reader).subitems[1].isEnabled)
-        reader.onEditMarkdown = { _, _, _ in XCTFail("Missing files cannot start an edit") }
-        reader.editMarkdown(nil)
-        XCTAssertNil(reader.writer)
+        sibling.refreshChanges(nil)
+        XCTAssertFalse(sibling.canBeginEditing(other))
+        XCTAssertFalse(try modes(in: sibling).subitems[1].isEnabled)
+        sibling.onEditMarkdown = { _, _, _ in XCTFail("Missing files cannot start an edit") }
+        sibling.editMarkdown(nil)
+        XCTAssertNil(sibling.writer)
         XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
     }
 

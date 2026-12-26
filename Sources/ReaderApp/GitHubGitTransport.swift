@@ -24,7 +24,7 @@
             _ = try runner.run(["init", "--bare", "--quiet", "--template="], in: scratch)
             let process = Process()
             process.currentDirectoryURL = scratch
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.executableURL = try ToolLocation.gitExecutable()
             process.environment = [
                 "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https",

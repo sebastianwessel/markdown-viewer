@@ -42,3 +42,4 @@
 "moreDetail" = "Wortlaut anzeigen";
 "reviewed" = "Geprüft";
 "proposedEdit" = "Änderungsvorschlag";
+"uncitedFiles" = "Kein bestätigter Beleg für %@. Prüfe vor der Entscheidung den Originaltext.";

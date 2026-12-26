@@ -1,87 +1,6 @@
 import AppKit
 import ReaderRendering
 
-extension GitSnapshot {
-    func verifiedCommentLine(path: String, line: Int, startLine: Int? = nil, previous: Bool, head: String) -> (
-        String, NSRange
-    )? {
-        let first = startLine ?? line
-        guard currentCommit == head, change.path.utf8.elementsEqual(path.utf8),
-            first > 0, first <= line,
-            let (source, start) = sourceLine(first, previous: previous),
-            let (_, end) = sourceLine(line, previous: previous),
-            end.upperBound > start.location
-        else { return nil }
-        let range = NSRange(start.location..<end.upperBound)
-        guard GitHubReviewPreview.lines(for: range, in: source, patch: diff, previous: previous) == first...line
-        else { return nil }
-        return (source, range)
-    }
-
-    /// Git counts LF only. Retain the CR in offsets but exclude it from the
-    /// selected line, including for a file with mixed line endings.
-    fileprivate func sourceLine(_ line: Int, previous: Bool) -> (String, NSRange)? {
-        guard line > 0, let bytes = previous ? old : new,
-            let source = String(data: bytes, encoding: .utf8)
-        else { return nil }
-        let text = source as NSString
-        var start = 0
-        for _ in 1..<line {
-            let end = text.range(of: "\n", options: .literal, range: NSRange(start..<text.length))
-            guard end.location != NSNotFound else { return nil }
-            start = end.upperBound
-        }
-        let end = text.range(of: "\n", options: .literal, range: NSRange(start..<text.length))
-        var limit = end.location == NSNotFound ? text.length : end.location
-        if limit > start && text.character(at: limit - 1) == 13 { limit -= 1 }
-        return (source, NSRange(start..<limit))
-    }
-
-    /// A citation is one line. Derive its side and column from the hunk,
-    /// then verify the entire line against the captured blob. Matching by
-    /// text alone would jump to the wrong occurrence of a repeated sentence.
-    func assistantDiffPassage(_ range: NSRange) -> (range: NSRange, previous: Bool)? {
-        let patch = diff as NSString
-        guard range.location >= 0, range.length > 0, range.location <= patch.length,
-            range.length <= patch.length - range.location, Range(range, in: diff) != nil
-        else { return nil }
-        var before = 0
-        var after = 0
-        var offset = 0
-        while offset <= range.location {
-            let end = patch.range(of: "\n", options: .literal, range: NSRange(offset..<patch.length))
-            let limit = end.location == NSNotFound ? patch.length : end.location
-            let line = patch.substring(with: NSRange(offset..<limit))
-            if line.hasPrefix("@@ ") {
-                let parts = line.split(separator: " ")
-                guard parts.count >= 4, parts[3] == "@@", parts[1].first == "-", parts[2].first == "+",
-                    let left = Int(parts[1].dropFirst().prefix { $0 != "," }), left >= 0, left <= (old?.count ?? 0) + 1,
-                    let right = Int(parts[2].dropFirst().prefix { $0 != "," }), right >= 0,
-                    right <= (new?.count ?? 0) + 1
-                else { return nil }
-                before = left
-                after = right
-            } else if before > 0 || after > 0, let marker = line.first, " +-".contains(marker) {
-                if range.location < limit {
-                    let previous = marker == "-"
-                    let body = line.dropFirst().dropLast(line.last == "\r" ? 1 : 0)
-                    guard let (source, row) = sourceLine(previous ? before : after, previous: previous),
-                        (source as NSString).substring(with: row).utf8.elementsEqual(body.utf8)
-                    else { return nil }
-                    let column = max(0, range.location - offset - 1)
-                    let stop = range.upperBound - offset - 1
-                    guard column < stop, stop <= row.length else { return nil }
-                    return (NSRange(location: row.location + column, length: stop - column), previous)
-                }
-                if marker != "+" { before += 1 }
-                if marker != "-" { after += 1 }
-            }
-            offset = limit + 1
-        }
-        return nil
-    }
-}
-
 /// Keeps the two independent presentation choices and review snapshots apart
 /// from the ordinary reading view, including its selection and position.
 @MainActor
@@ -89,6 +8,15 @@ final class DocumentReviewSession: NSViewController {
     private let reader: ReaderView
     private let headerView: NSView?
     private var accessories: (top: NSView, bottom: NSView)?
+
+    /// Keep timeline and comparison controls out of the report's hit and
+    /// accessibility regions without resetting the current revision.
+    func coverForReview(_ covered: Bool) {
+        accessories?.top.isHidden = covered
+        accessories?.bottom.isHidden = covered
+        reader.setAccessibilityHidden(covered)
+        reviewSurface.setAccessibilityHidden(covered)
+    }
 
     func installAccessories(on pane: NSSplitViewItem) {
         let top = NSSplitViewItemAccessoryViewController()
@@ -115,7 +43,22 @@ final class DocumentReviewSession: NSViewController {
     private let comparison = ReaderView()
     private let previous = ReaderView()
     private let changesView = DocumentChangesView()
-    private lazy var header = ReviewHeader(path: headerView, controls: changesView.view)
+    #if !APP_STORE
+        var parallelPull: (() -> GitHubReviewClient.Pull?)?
+        private var parallelContext: ParallelContext? {
+            guard isReady, !isCheckpoint, let snapshot, let options else { return nil }
+            return ParallelContext(options: options, baseline: baseline, snapshot: snapshot, pull: parallelPull?())
+        }
+        var canCheckTogether: Bool { parallelContext != nil && view.window?.attachedSheet == nil }
+        func checkTogether() {
+            guard let window = view.window, window.attachedSheet == nil, let context = parallelContext else { return }
+            let revision = snapshotID
+            ParallelSheet.present(on: window, context: context) { [weak self] in
+                self?.snapshotID == revision && self?.parallelContext != nil
+            }
+        }
+    #endif
+    private lazy var header = ComparisonHeader(path: headerView, controls: changesView.view)
     let guidance = CommentGuidance()
     private let reviewSurface = NSView()
     private var splitConstraints: [NSLayoutConstraint] = []
@@ -184,7 +127,7 @@ final class DocumentReviewSession: NSViewController {
 
     /// Resolve a source passage on its own revision. Only a deliberate jump
     /// can reveal a hidden revision or switch a pane to Markdown.
-    private func passage(_ id: UUID, source: NSRange, earlier: Bool, citation: Bool = false) -> (ReaderView, NSRange)? {
+    func passage(_ id: UUID, source: NSRange, earlier: Bool, citation: Bool = false) -> (ReaderView, NSRange)? {
         guard summaryInput?.id == id,
             let revision = revisions.first(where: { $0.side == (earlier ? "previous" : "current") }),
             source.location >= 0, source.length > 0, source.location <= revision.rawLength,
@@ -245,8 +188,7 @@ final class DocumentReviewSession: NSViewController {
 
     private var checkpointLabels: (previous: String, current: String)?
     private var isCheckpoint: Bool { checkpointLabels != nil }
-    private var changeList: [ReaderChange] = []
-    private var earlierChanges: [ReaderChange] = []
+    private var navigation = ComparisonChanges()
     private var previousMode: DocumentChangesView.RenderMode = .rendered
     private var currentMode: DocumentChangesView.RenderMode = .rendered
     // Inline follows the same revision as Outline. Switching layouts alone
@@ -258,10 +200,14 @@ final class DocumentReviewSession: NSViewController {
     }
     private(set) var displayMode: DocumentChangesView.DisplayMode = .sideBySide
     private var automaticLayout = true
+    var fitsSplit: Bool {
+        // The connector gutter isn't reading space. Keep the existing
+        // two-column measure for the pages, scaling up for larger type.
+        let scale = CGFloat(reader.textSize.rawValue) / CGFloat(ReaderTextSize.standard.rawValue)
+        return view.bounds.width - ComparisonGutter.width >= 500 * max(1, scale)
+    }
+    var requestsSplit: Bool { isReady && !automaticLayout && displayMode == .sideBySide }
     private var layoutRequest: Task<Void, Never>?
-    private var selected = 0
-    private var beforeProperties: ReaderDocumentProperties?
-    private var afterProperties: ReaderDocumentProperties?
 
     private(set) var isActive = false
     var isReady: Bool { isActive && snapshot != nil && !reviewSurface.isHidden }
@@ -279,6 +225,48 @@ final class DocumentReviewSession: NSViewController {
     var reviewContexts: [ReviewCaptureContext] {
         guard isReady else { return [] }
         return revisions.filter { displayMode == .sideBySide || $0.reader === comparison }
+    }
+
+    func installExploreActions(owner: ReaderWindow) {
+        for surface in [previous, comparison] {
+            surface.selectionRelated = { [weak owner, weak self, weak surface] in
+                guard let self, let surface, let owner, owner.canExploreSelection,
+                    let input = self.summaryInput,
+                    let pane = self.reviewContexts.first(where: { $0.reader === surface }),
+                    let bytes = pane.side == "previous" ? input.snapshot.old : input.snapshot.new,
+                    bytes.count <= 512 * 1024, let selection = pane.selection,
+                    surface.sourceRange(for: selection) != nil
+                else { return nil }
+                let revision = input.id
+                let root = owner.exploreRoot
+                surface.selectionRelatedHelp = owner.relatedPassages.selectionHelp
+                return (
+                    passageString("related"),
+                    { [weak owner, weak self, weak surface] in
+                        guard let owner, let self, let surface, self.summaryInput?.id == revision,
+                            owner.exploreRoot == root,
+                            self.reviewContexts.contains(where: { $0.reader === surface && $0.selection == selection }),
+                            owner.window?.makeFirstResponder(surface.textView) == true
+                        else { return }
+                        owner.relatedPassages.show(explainSelection: true)
+                    }
+                )
+            }
+        }
+    }
+
+    func restoreExplorePassage(_ id: UUID, position: PassagePosition, earlier: Bool) -> Bool {
+        guard let source = position.selection,
+            let (surface, range) = passage(id, source: source, earlier: earlier, citation: true),
+            surface.window?.makeFirstResponder(surface.textView) == true
+        else { return false }
+        position.restore(in: surface)
+        if surface.selectedPassageRange != range {
+            surface.textView.setSelectedRange(range)
+            surface.revealRange(range)
+        }
+        followPassage(surface, range: range)
+        return true
     }
 
     private func registerRevisions(_ snapshot: GitSnapshot, before: String, current: String) {
@@ -326,12 +314,12 @@ final class DocumentReviewSession: NSViewController {
 
     func followPassage(_ surface: ReaderView, range: NSRange) {
         guard isReady, surface === previous || surface === comparison else { return }
-        let changes = surface === previous ? earlierChanges : changeList
+        let changes = surface === previous ? navigation.earlier : navigation.current
         if let index = changes.firstIndex(where: { NSIntersectionRange($0.range, range).length > 0 }),
-            index != selected, changeList.indices.contains(index)
+            index != navigation.selected, navigation.current.indices.contains(index)
         {
-            selected = index
-            updateControls()
+            navigation.selected = index
+            updateSelectedChange()
         }
         if displayMode == .sideBySide { scrollLink.synchronize(from: surface) }
     }
@@ -339,11 +327,11 @@ final class DocumentReviewSession: NSViewController {
     // Only offer the one-click action for a continuous, verifiable passage.
     // A replacement targets Current. A removal belongs exclusively to Previous.
     func commentTarget(at index: Int) -> (reader: ReaderView, range: NSRange)? {
-        guard isReady, !isCheckpoint, changeList.indices.contains(index) else { return nil }
-        let removed = changeList[index].kind == .removed
+        guard isReady, !isCheckpoint, navigation.current.indices.contains(index) else { return nil }
+        let removed = navigation.current[index].kind == .removed
         if removed && displayMode == .inline && !showsBefore { return nil }
         let useLeft = removed && displayMode == .sideBySide
-        let changes = useLeft ? earlierChanges : changeList
+        let changes = useLeft ? navigation.earlier : navigation.current
         let surface = useLeft ? previous : comparison
         guard changes.indices.contains(index) else { return nil }
         let range = changes[index].range
@@ -361,14 +349,15 @@ final class DocumentReviewSession: NSViewController {
     }
 
     func commentTitle(at index: Int? = nil) -> String? {
-        let index = index ?? selected
+        let index = index ?? navigation.selected
         guard canStartComment?() == true, commentTarget(at: index) != nil else { return nil }
         return reviewControlsString(
-            changeList[index].kind == .removed ? "reviewControls.commentPrevious" : "reviewControls.commentCurrent")
+            navigation.current[index].kind == .removed
+                ? "reviewControls.commentPrevious" : "reviewControls.commentCurrent")
     }
 
     func commentOnChange(at index: Int? = nil) {
-        let index = index ?? selected
+        let index = index ?? navigation.selected
         guard canStartComment?() == true, let target = commentTarget(at: index) else { return }
         if target.reader.selectionAnchorRect(for: target.range) == nil { select(index) }
         target.reader.window?.makeFirstResponder(target.reader.textView)
@@ -381,9 +370,11 @@ final class DocumentReviewSession: NSViewController {
     /// the reader's history, working copy and selected Git baseline.
     func showCheckpoint(
         root: URL, path: String, original: String?, current: String?, excerpt: String,
-        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode? = .raw
+        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode? = .raw,
+        layout: DocumentChangesView.DisplayMode? = nil
     ) {
         _ = view
+        if let layout { displayMode = layout }
         isActive = true
         checkpointLabels = labels ?? (sidebarString("At handoff"), sidebarString("Now"))
         let renderingLabel = reviewControlsString("reviewControls.rendering")
@@ -403,7 +394,7 @@ final class DocumentReviewSession: NSViewController {
             previousMode = rendering
             currentMode = rendering
         }
-        selected = 0
+        navigation.selected = 0
         header.showControls(true, split: !previous.isHidden)
         renderComparison(preserveViewport: false)
         if !excerpt.isEmpty {
@@ -413,11 +404,11 @@ final class DocumentReviewSession: NSViewController {
     }
 
     var displayedProperties: ReaderDocumentProperties? {
-        isActive && snapshot != nil ? afterProperties : focusedReader.documentProperties
+        isActive && snapshot != nil ? navigation.afterProperties : focusedReader.documentProperties
     }
-    var propertyBaseline: ReaderDocumentProperties? { isActive ? beforeProperties : nil }
+    var propertyBaseline: ReaderDocumentProperties? { isActive ? navigation.beforeProperties : nil }
     var hasPropertyChanges: Bool {
-        isActive && snapshot != nil && beforeProperties?.rawYAML != afterProperties?.rawYAML
+        isActive && snapshot != nil && navigation.hasPropertyChanges
     }
 
     var showsBefore: Bool { isReady && snapshot?.new == nil && snapshot?.old != nil }
@@ -516,18 +507,25 @@ final class DocumentReviewSession: NSViewController {
         nextPassage = (position, source)
     }
 
+    var isViewingBaseline: Bool {
+        guard displayMode == .sideBySide, let window = view.window else { return false }
+        return window.firstResponder === previous.textView
+            || (window as? ReaderHostWindow)?.lastFocusedReader === previous
+    }
+
+    func restoreCurrentPassage(_ position: PassagePosition) {
+        scrollLink.withoutLink { position.restore(in: comparison) }
+        followPassage(comparison, range: comparison.textView.selectedRange())
+    }
+
     func capturePassage(source: String) -> PassagePosition? {
-        guard isReady, !isCheckpoint, !revisions.isEmpty, let snapshot,
+        guard isReady, !revisions.isEmpty, let snapshot,
             MarkdownDraft.matches(snapshot.new, source: source)
         else { return nil }
         // Current already follows Previous's scroll through the change landmarks.
         // The active selection, however, may belong to a different revision.
         var position = PassagePosition.capture(comparison)
-        let host = view.window as? ReaderHostWindow
-        if displayMode == .sideBySide,
-            host?.lastFocusedReader === previous || view.window?.firstResponder === previous.textView,
-            let old = snapshot.old, let before = String(data: old, encoding: .utf8)
-        {
+        if isViewingBaseline, let old = snapshot.old, let before = String(data: old, encoding: .utf8) {
             position.selection = PassagePosition.capture(previous).selection.flatMap {
                 Self.currentRange($0, from: before, to: source)
             }
@@ -558,7 +556,10 @@ final class DocumentReviewSession: NSViewController {
     }
 
     required init?(coder: NSCoder) { nil }
-    deinit { request?.cancel() }
+    deinit {
+        request?.cancel()
+        layoutRequest?.cancel()
+    }
 
     override func loadView() {
         for surface in [comparison, previous] {
@@ -586,8 +587,8 @@ final class DocumentReviewSession: NSViewController {
             }
             refresh(for: documentURL, baseline: baseline, root: options?.root)
         }
-        changesView.onNext = { [weak self] in if let self { select(selected + 1) } }
-        changesView.onPrevious = { [weak self] in if let self { select(selected - 1) } }
+        changesView.onNext = { [weak self] in if let self { select(navigation.selected + 1) } }
+        changesView.onPrevious = { [weak self] in if let self { select(navigation.selected - 1) } }
         changesView.onSelectChange = { [weak self] in self?.select($0) }
         gutter.onSelect = { [weak self] in self?.select($0) }
         gutter.commentTitle = { [weak self] index in self?.commentTitle(at: index) }
@@ -598,14 +599,14 @@ final class DocumentReviewSession: NSViewController {
         // readers, labels and gutter mounted with a stable common coordinate
         // system, including while switching files or reflowing an inline view.
         let container = DocumentDropView()
-        let navigation = accessories?.top ?? container
+        let headerContainer = accessories?.top ?? container
         timeline.mount(in: accessories?.bottom ?? container, accessory: accessories != nil)
         timeline.bar.onWillExpand = { [weak self] in self?.keepLastLineVisible() }
         timeline.onDisplay = { [weak self] snapshot, range in
             guard let self, isReady, baseline == .workingTree else { return }
             snapshotID = UUID()
             self.snapshot = snapshot
-            selected = 0
+            navigation.selected = 0
             footer?.setComparisonContext(options, baseline: baseline, snapshot: snapshot, dates: timeline.dates)
             renderComparison(preserveViewport: false)
             if let range {
@@ -615,7 +616,7 @@ final class DocumentReviewSession: NSViewController {
             }
         }
         for surface in [reader, reviewSurface, header, guidance] {
-            let parent = surface === header || surface === guidance ? navigation : container
+            let parent = surface === header || surface === guidance ? headerContainer : container
             surface.translatesAutoresizingMaskIntoConstraints = false
             parent.addSubview(surface)
             NSLayoutConstraint.activate([
@@ -623,10 +624,10 @@ final class DocumentReviewSession: NSViewController {
                 surface.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
             ])
         }
-        header.topAnchor.constraint(equalTo: navigation.topAnchor).isActive = true
+        header.topAnchor.constraint(equalTo: headerContainer.topAnchor).isActive = true
         guidance.topAnchor.constraint(equalTo: header.bottomAnchor).isActive = true
         if accessories != nil {
-            guidance.bottomAnchor.constraint(equalTo: navigation.bottomAnchor).isActive = true
+            guidance.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor).isActive = true
         }
         for surface in [reader, reviewSurface] {
             let top = accessories == nil ? guidance.bottomAnchor : container.topAnchor
@@ -664,12 +665,12 @@ final class DocumentReviewSession: NSViewController {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             surface.bottomAnchor.constraint(equalTo: reviewSurface.bottomAnchor).isActive = true
-            let parent = accessories == nil ? reviewSurface : header
             for element in [label, choice] as [NSView] {
                 element.translatesAutoresizingMaskIntoConstraints = false
-                parent.addSubview(element)
             }
-            if accessories == nil {
+            if headerView != nil {
+                reviewSurface.addSubview(label)
+                reviewSurface.addSubview(choice)
                 NSLayoutConstraint.activate([
                     label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: ReaderChrome.inset),
                     label.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor, constant: -4),
@@ -679,12 +680,14 @@ final class DocumentReviewSession: NSViewController {
                 ])
             }
         }
-        if accessories != nil {
+        // A draft or checkpoint uses the same revision controls as the
+        // main window, even without a split-view accessory to host them.
+        if headerView == nil {
             header.installRevisions(leftLabel, leftRendering, rightLabel, rightRendering)
         }
         NSLayoutConstraint.activate([
             previous.leadingAnchor.constraint(equalTo: reviewSurface.leadingAnchor),
-            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: accessories == nil ? 36 : 0),
+            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: headerView == nil ? 0 : 36),
             previous.trailingAnchor.constraint(equalTo: gutter.leadingAnchor),
             gutter.centerXAnchor.constraint(equalTo: reviewSurface.centerXAnchor),
             gutter.widthAnchor.constraint(equalToConstant: ComparisonGutter.width),
@@ -735,17 +738,27 @@ final class DocumentReviewSession: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard footer != nil, automaticLayout, isReady else { return }
-        layoutRequest?.cancel()
-        let next: DocumentChangesView.DisplayMode = view.bounds.width < 500 ? .inline : .sideBySide
-        guard next != displayMode else { return }
+        let next: DocumentChangesView.DisplayMode = fitsSplit ? .sideBySide : .inline
+        guard next != displayMode else {
+            cancelLayoutRequest()
+            return
+        }
+        // There are only two layouts. As long as we stay across the same
+        // boundary, subsequent layout passes need no new task or delay.
+        guard layoutRequest == nil else { return }
         layoutRequest = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard let self, !Task.isCancelled, automaticLayout, isReady, displayMode != next,
-                canAdaptLayout?() != false
-            else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            layoutRequest = nil
+            guard automaticLayout, isReady, displayMode != next, canAdaptLayout?() != false else { return }
             displayMode = next
             renderComparison(preserveViewport: true)
         }
+    }
+
+    private func cancelLayoutRequest() {
+        layoutRequest?.cancel()
+        layoutRequest = nil
     }
 
     var canAdaptLayout: (() -> Bool)?
@@ -761,7 +774,7 @@ final class DocumentReviewSession: NSViewController {
         leftAbsent.isHidden = !split || snapshot?.old != nil
         rightAbsent.isHidden = !split || snapshot?.new != nil
         if !split {
-            earlierChanges = []
+            previous.unloadDocument()
             gutter.setChanges(earlier: [], current: [])
         }
     }
@@ -786,19 +799,31 @@ final class DocumentReviewSession: NSViewController {
         restore entry: ReaderHistory.Entry? = nil, root: URL? = nil
     ) {
         _ = view
-        isActive.toggle()
-        header.showControls(isActive, split: !previous.isHidden)
         if isActive {
-            refresh(for: url, restore: entry, baseline: override, root: root)
-        } else {
-            request?.cancel()
-            isLoading = false
-            pendingDestination = nil
-            nextPassage = nil
-            reset()
+            stop()
             onChangedFiles?(nil)
             onModeChanged?()
+        } else {
+            isActive = true
+            header.showControls(true, split: !previous.isHidden)
+            refresh(for: url, restore: entry, baseline: override, root: root)
         }
+    }
+
+    /// Window teardown must also stop Git and deferred history discovery.
+    /// Unlike returning to Read it must not start another status scan.
+    func stop() {
+        guard isActive else { return stopReadingHistory() }
+        isActive = false
+        request?.cancel()
+        request = nil
+        isLoading = false
+        pendingDestination = nil
+        nextPassage = nil
+        nextFocus = nil
+        header.showControls(false)
+        reset()
+        changesView.clear()
     }
 
     func updatePendingDestination(_ entry: ReaderHistory.Entry) {
@@ -866,8 +891,7 @@ final class DocumentReviewSession: NSViewController {
                 if let entryPassage, destination == nil, isReady, !revisions.isEmpty,
                     MarkdownDraft.matches(snapshot.new, source: entryPassage.source)
                 {
-                    scrollLink.withoutLink { entryPassage.position.restore(in: self.comparison) }
-                    followPassage(comparison, range: comparison.textView.selectedRange())
+                    restoreCurrentPassage(entryPassage.position)
                 } else if let passage {
                     _ = revealSource(snapshotID, range: passage, earlier: false, comment: false)
                 } else if let viewport = destination?.viewport {
@@ -910,27 +934,22 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private func reset() {
-        layoutRequest?.cancel()
+        cancelLayoutRequest()
         dismissHistory()
         timeline.reset()
         snapshotID = UUID()
         snapshot = nil
         revisions = []
-        beforeProperties = nil
-        afterProperties = nil
-        changeList = []
-        earlierChanges = []
-        selected = 0
+        navigation = ComparisonChanges()
         scrollLink.stop()
-        gutter.setChanges(earlier: [], current: [])
         let responder = view.window?.firstResponder
         reviewSurface.isHidden = true
         setSplit(false)
+        comparison.unloadDocument()
         reader.isHidden = false
         if responder === previous.textView || responder === comparison.textView {
             view.window?.makeFirstResponder(reader.textView)
         }
-        updateControls()
     }
 
     func setRenderMode(_ next: DocumentChangesView.RenderMode) {
@@ -964,6 +983,7 @@ final class DocumentReviewSession: NSViewController {
     func setDisplayMode(_ next: DocumentChangesView.DisplayMode) {
         guard isReady, displayMode != next else { return }
         guard canLeaveRevision?() != false else { return updateControls() }
+        cancelLayoutRequest()
         automaticLayout = false
         displayMode = next
         renderComparison(preserveViewport: true)
@@ -980,13 +1000,13 @@ final class DocumentReviewSession: NSViewController {
                 positions[context.side] = .capture(context.reader)
             }
         }
-        let priorChange = changeList.indices.contains(selected) ? changeList[selected] : nil
         let responder = view.window?.firstResponder
         let focusInText =
             responder === reader.textView || responder === comparison.textView || responder === previous.textView
         let prior = anchor ?? (!previous.isHidden && snapshot.new == nil ? previous : comparison)
         let fraction = ComparisonScrollLink.fraction(prior)
         let baselineURL = baselineURL(for: snapshot)
+        let restoringSplit = previous.isHidden && displayMode == .sideBySide
         scrollLink.stop()
         do {
             setSplit(displayMode == .sideBySide)
@@ -994,6 +1014,7 @@ final class DocumentReviewSession: NSViewController {
             reviewSurface.isHidden = false
             view.layoutSubtreeIfNeeded()
             let before = try markdown(snapshot.old)
+            var next = ComparisonChanges()
             let current = try markdown(snapshot.new)
             if displayMode == .sideBySide {
                 // A missing file has no independent representation. Its empty
@@ -1004,15 +1025,16 @@ final class DocumentReviewSession: NSViewController {
                 rightRendering.isEnabled = snapshot.new != nil
                 leftRendering.selectedSegment = leftRendering.isEnabled ? previousMode.rawValue : -1
                 rightRendering.selectedSegment = rightRendering.isEnabled ? currentMode.rawValue : -1
-                (earlierChanges, changeList) = try ReaderView.showComparedPair(
+                (next.earlier, next.current) = try ReaderView.showComparedPair(
                     before: before, at: baselineURL, in: previous, raw: leftRaw,
                     current: current, at: url, in: comparison, raw: rightRaw)
-                beforeProperties = previous.documentProperties
-                afterProperties = comparison.documentProperties
+                next.beforeProperties = previous.documentProperties
+                next.afterProperties = comparison.documentProperties
                 // The empty pane already shows the missing-file notice. Keep
                 // its heading short, with the full status available to VoiceOver.
                 leftLabel.stringValue = checkpointLabels?.previous ?? localized("changes.before")
                 rightLabel.stringValue = checkpointLabels?.current ?? localized("changes.current")
+                header.updateRevisionSizes()
                 let missing = " · " + localized("comparison.fileAbsent")
                 previous.setAccessibilityLabel(leftLabel.stringValue + (snapshot.old == nil ? missing : ""))
                 comparison.setAccessibilityLabel(rightLabel.stringValue + (snapshot.new == nil ? missing : ""))
@@ -1025,25 +1047,30 @@ final class DocumentReviewSession: NSViewController {
                 // Previous. Preserve its mapping in the single pane instead
                 // of inserting an entire deletion into an empty Current file.
                 comparison.setAccessibilityLabel(localized("changes.before"))
-                changeList = try comparison.showComparedSnapshot(
+                next.current = try comparison.showComparedSnapshot(
                     before, at: baselineURL, against: current, otherURL: url, isCurrent: false, raw: renderMode == .raw)
-                beforeProperties = comparison.documentProperties
-                afterProperties = nil
+                next.beforeProperties = comparison.documentProperties
+                next.afterProperties = nil
             } else {
                 if renderMode == .raw {
                     comparison.setAccessibilityLabel(DocumentChangesView.RenderMode.raw.title)
-                    changeList = try comparison.showRawComparison(current, at: url, comparedWith: before)
+                    next.current = try comparison.showRawComparison(current, at: url, comparedWith: before)
                 } else {
                     comparison.setAccessibilityLabel(DocumentChangesView.DisplayMode.inline.title)
-                    changeList = try comparison.showDocument(
+                    next.current = try comparison.showDocument(
                         current, at: url, comparedWith: before, baselineURL: baselineURL)
                 }
-                beforeProperties = ReaderDocumentProperties(markdown: before)
-                afterProperties = comparison.documentProperties
+                next.beforeProperties = ReaderDocumentProperties(markdown: before)
+                next.afterProperties = comparison.documentProperties
             }
+            let prior = navigation
+            navigation = next
             registerRevisions(snapshot, before: before, current: current)
             // Resolve the final header height before computing the scroll range.
-            if preserveViewport { restoreChangeSelection(priorChange) }
+            if preserveViewport {
+                let includeProperties = includePropertiesChange
+                navigation.restoreSelection(from: prior, includePropertiesChange: includeProperties)
+            }
             updateControls()
             if changeCount == 0, snapshot.change.status == .renamed, let oldPath = snapshot.change.oldPath {
                 changesView.setStatus(localized("comparison.renamed") + " · " + oldPath + " → " + snapshot.change.path)
@@ -1071,8 +1098,13 @@ final class DocumentReviewSession: NSViewController {
                 // first large scroll gesture to use different estimates.
                 previous.restoreScrollPosition(ComparisonScrollLink.position(previous))
                 comparison.restoreScrollPosition(ComparisonScrollLink.position(comparison))
-                scrollLink.start(earlier: earlierChanges, current: changeList)
-                gutter.setChanges(earlier: earlierChanges, current: changeList)
+                if restoringSplit {
+                    // Inline unloads Previous. TextKit can retain the first
+                    // estimated height until its viewport is laid out again.
+                    previous.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                }
+                scrollLink.start(earlier: navigation.earlier, current: navigation.current)
+                gutter.setChanges(earlier: navigation.earlier, current: navigation.current)
             }
             if preserveViewport {
                 let primary = anchor ?? focusedReader
@@ -1102,13 +1134,11 @@ final class DocumentReviewSession: NSViewController {
                 _ = try comparison.showSourceDiff(snapshot.diff, at: url)
             } catch {
                 reset()
-                changesView.showLoading()
-                changesView.setStatus(localized("comparison.unavailable"))
+                changesView.clear(message: localized("comparison.unavailable"))
                 onModeChanged?()
                 return
             }
-            earlierChanges = []
-            changeList = []
+            navigation = ComparisonChanges()
             reviewSurface.isHidden = false
             reader.isHidden = true
             if focusInText { view.window?.makeFirstResponder(comparison.textView) }
@@ -1120,7 +1150,7 @@ final class DocumentReviewSession: NSViewController {
         // against the final geometry, after the inspector has taken its space.
         if !preserveViewport && changeCount > 0 {
             view.window?.contentView?.layoutSubtreeIfNeeded()
-            select(selected, showProperties: false)
+            select(navigation.selected, showProperties: false)
         }
     }
 
@@ -1167,253 +1197,97 @@ final class DocumentReviewSession: NSViewController {
     private var includePropertiesChange: Bool {
         renderMode == .rendered && !hasMixedRendering && hasPropertyChanges
     }
-    private var changeCount: Int { changeList.count + (includePropertiesChange ? 1 : 0) }
+    private var changeCount: Int { navigation.current.count + (includePropertiesChange ? 1 : 0) }
 
-    /// Rendered edits can group several source lines, and the Properties
-    /// entry moves from the end of the list to the start in Markdown.
-    private func restoreChangeSelection(_ prior: ReaderChange?) {
-        func isProperty(_ change: ReaderChange) -> Bool {
-            let properties = change.kind == .removed ? beforeProperties : afterProperties
-            guard let line = change.sourceLine, let properties else { return false }
-            return line <= properties.sourceLineCount
-        }
-        guard let prior else {
-            // A selected Properties row has no corresponding text range.
-            if includePropertiesChange {
-                selected = changeList.count
-            } else {
-                selected = changeList.firstIndex(where: isProperty) ?? 0
-            }
-            return
-        }
-        if includePropertiesChange, isProperty(prior) {
-            selected = changeList.count
-            return
-        }
-        func score(_ index: Int) -> (Int, Int, Int) {
-            let next = changeList[index]
-            let distance: Int
-            if let a = prior.sourceLine, let b = next.sourceLine {
-                distance = abs(a - b)
-            } else {
-                distance = .max
-            }
-            let titleMatches = prior.kind == next.kind && prior.title == next.title
-            return (distance, titleMatches ? 0 : 1, abs(index - selected))
-        }
-        selected = changeList.indices.min { score($0) < score($1) } ?? 0
+    private var selectedRibbon: Int? {
+        displayMode == .sideBySide && navigation.current.indices.contains(navigation.selected)
+            ? navigation.selected : nil
+    }
+
+    private func updateSelectedChange() {
+        gutter.selectedIndex = selectedRibbon
+        changesView.select(navigation.selected)
     }
 
     private func updateControls() {
-        gutter.selectedIndex = displayMode == .sideBySide && changeList.indices.contains(selected) ? selected : nil
-        var titles = changeList.map { change in
-            let key: String
-            switch change.kind {
-            case .added: key = "comparison.added"
-            case .removed: key = "comparison.removed"
-            case .modified: key = "comparison.modified"
-            }
-            return localized(key) + " · " + change.title
-        }
-        if includePropertiesChange { titles.append(localized("comparison.propertiesChanged")) }
+        gutter.selectedIndex = selectedRibbon
+        let titles = navigation.titles(includePropertiesChange: includePropertiesChange)
+        #if !APP_STORE
+            changesView.onCheckTogether = parallelContext == nil ? nil : { [weak self] in self?.checkTogether() }
+        #endif
         changesView.update(
             renderMode: renderMode, displayMode: displayMode,
-            current: titles.isEmpty ? nil : selected, changes: titles)
+            current: titles.isEmpty ? nil : navigation.selected, changes: titles)
         header.updateLayout(for: view.bounds.width, split: !previous.isHidden)
     }
 
     private func select(_ index: Int, showProperties: Bool = true) {
         guard (0..<changeCount).contains(index) else { return }
-        selected = index
-        if index < changeList.count {
+        navigation.selected = index
+        if index < navigation.current.count {
             scrollLink.withoutLink {
-                comparison.revealRange(changeList[index].range)
-                if displayMode == .sideBySide, earlierChanges.indices.contains(index) {
-                    previous.revealRange(earlierChanges[index].range)
-                    // Align the change boundary in each pane even when its size differs.
-                    for (surface, range) in [
-                        (previous, earlierChanges[index].range), (comparison, changeList[index].range),
-                    ] {
-                        if let y = surface.verticalPosition(for: range) {
-                            surface.restoreScrollPosition(CGPoint(x: 0, y: max(0, y - 16) - surface.contentInsets.top))
-                        }
-                    }
+                comparison.revealRange(navigation.current[index].range)
+                if displayMode == .sideBySide, navigation.earlier.indices.contains(index) {
+                    previous.revealRange(navigation.earlier[index].range)
+                    let panes = [
+                        ChangePosition(in: previous, range: navigation.earlier[index].range),
+                        ChangePosition(in: comparison, range: navigation.current[index].range),
+                    ].compactMap { $0 }
+                    // Align both starts. Let the taller change limit the shared
+                    // context, and respect either pane reaching the document end.
+                    let preferred = panes.map(\.context).max() ?? 0
+                    let minimum = panes.map(\.minimum).max() ?? 0
+                    let shared = min(max(preferred, minimum), panes.map(\.maximum).min() ?? 0)
+                    for pane in panes { pane.reveal(context: shared) }
                 }
             }
         } else if showProperties {
             onShowProperties?()
         }
-        updateControls()
-    }
-}
-
-/// The comparison bar shares the breadcrumb's row when the reading pane is
-/// wide enough. Narrow windows retain a complete clickable path on its own row.
-@MainActor
-private final class ReviewHeader: NSView {
-    private let path: NSView?
-    private let controls: NSView
-    private enum Layout: Equatable {
-        case reading
-        case shared(CGFloat)
-        case stacked
-        case accessory(Bool, Bool)
-    }
-    private var revisions: [NSView] = []
-    private var layoutMode: Layout?
-    private var modeConstraints: [NSLayoutConstraint] = []
-
-    init(path: NSView?, controls content: NSView) {
-        self.path = path
-        controls = ReaderChrome.glass(around: content, radius: 16)
-        super.init(frame: .zero)
-        controls.translatesAutoresizingMaskIntoConstraints = false
-        if let path {
-            path.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(path)
-            path.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
-            path.topAnchor.constraint(equalTo: topAnchor).isActive = true
-        }
-        guard path != nil else {
-            showControls(false)
-            return
-        }
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(separator)
-        NSLayoutConstraint.activate([
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
-            separator.heightAnchor.constraint(equalToConstant: 1),
-        ])
-        showControls(false)
+        updateSelectedChange()
     }
 
-    required init?(coder: NSCoder) { nil }
+    @MainActor private struct ChangePosition {
+        let surface: ReaderView
+        let top: CGFloat
+        let minimum: CGFloat
+        let maximum: CGFloat
+        let context: CGFloat
 
-    func installRevisions(
-        _ left: NSTextField, _ first: NSSegmentedControl, _ right: NSTextField, _ second: NSSegmentedControl
-    ) {
-        // A split accessory sits over two different scroll views. The
-        // system's window edge alone can leave lines sharp between groups.
-        // Fade the in-window material to clear before the first visible line.
-        let fade = NSVisualEffectView()
-        fade.material = .contentBackground
-        fade.blendingMode = .withinWindow
-        fade.state = .active
-        fade.maskImage = NSImage(size: NSSize(width: 2, height: 44), flipped: false) { rect in
-            NSGradient(colors: [.clear, .black.withAlphaComponent(0.7), .black])?.draw(in: rect, angle: 90)
-            return true
-        }
-        fade.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(fade, positioned: .below, relativeTo: nil)
-        NSLayoutConstraint.activate([
-            fade.leadingAnchor.constraint(equalTo: leadingAnchor),
-            fade.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fade.topAnchor.constraint(equalTo: topAnchor),
-            fade.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-        for (label, choice) in [(left, first), (right, second)] {
-            let width = 12 + 6 + 2 * ReaderChrome.actionSize + 5 + ceil(label.intrinsicContentSize.width)
-            let group = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 32))
-            label.textColor = .labelColor
-            group.addSubview(label)
-            group.addSubview(choice)
-            let surface = ReaderChrome.glass(around: group, radius: 16)
-            surface.translatesAutoresizingMaskIntoConstraints = false
-            surface.isHidden = true
-            addSubview(surface)
-            revisions.append(surface)
-            // AppKit can measure the segmented control as zero while the
-            // accessory is hidden. Reserve both hit targets before showing it.
-            let preferredWidth = surface.widthAnchor.constraint(equalToConstant: width)
-            preferredWidth.priority = .init(999)
-            NSLayoutConstraint.activate([
-                preferredWidth,
-                choice.widthAnchor.constraint(equalToConstant: 2 * ReaderChrome.actionSize),
-                surface.heightAnchor.constraint(equalToConstant: 32),
-                label.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: 12),
-                label.centerYAnchor.constraint(equalTo: group.centerYAnchor),
-                choice.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
-                choice.centerYAnchor.constraint(equalTo: group.centerYAnchor),
-                choice.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -5),
-            ])
-        }
-        NSLayoutConstraint.activate([
-            revisions[0].leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            revisions[1].trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            revisions[0].centerYAnchor.constraint(equalTo: revisions[1].centerYAnchor),
-            revisions[0].trailingAnchor.constraint(lessThanOrEqualTo: revisions[1].leadingAnchor, constant: -6),
-        ])
-    }
-
-    func showControls(_ show: Bool, split: Bool = false) {
-        // Unmount the glass and its content together. Inactive controls
-        // must never draw, accept keys or reserve a row in Read or Edit.
-        if show && controls.superview == nil {
-            addSubview(controls)
-            if path != nil { controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true }
-        } else if !show {
-            controls.removeFromSuperview()
-        }
-        updateLayout(for: bounds.width, split: split)
-    }
-
-    func updateLayout(for width: CGFloat, split: Bool) {
-        // The split layout moves a segmented control to each pane. Return
-        // that space to the breadcrumb before wrapping onto a second row.
-        let controlsWidth: CGFloat = split ? 228 : 304
-        let share = path != nil && width >= 304 + controlsWidth
-        let mode: Layout
-        if controls.superview == nil {
-            mode = .reading
-        } else if !revisions.isEmpty {
-            mode = .accessory(split, split && width < 548)
-        } else {
-            mode = share ? .shared(controlsWidth) : .stacked
-        }
-        guard layoutMode != mode else { return }
-        layoutMode = mode
-        for revision in revisions { revision.isHidden = !split || controls.superview == nil }
-        NSLayoutConstraint.deactivate(modeConstraints)
-        let pathBottom = path?.bottomAnchor ?? topAnchor
-        if case .accessory(let paired, let wrap) = mode {
-            modeConstraints = [
-                heightAnchor.constraint(equalToConstant: wrap ? 76 : 44),
-                controls.centerXAnchor.constraint(equalTo: centerXAnchor),
-                controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22),
-                controls.heightAnchor.constraint(equalToConstant: 32),
-                controls.widthAnchor.constraint(equalToConstant: controlsWidth),
-                revisions[0].centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
-            ]
-            if paired && !wrap {
-                modeConstraints += [
-                    revisions[0].trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -6),
-                    revisions[1].leadingAnchor.constraint(greaterThanOrEqualTo: controls.trailingAnchor, constant: 6),
-                ]
+        init?(in surface: ReaderView, range: NSRange) {
+            let text = surface.textView.string as NSString
+            guard range.location <= text.length else { return nil }
+            let previous = text.rangeOfCharacter(
+                from: .whitespacesAndNewlines.inverted, options: .backwards,
+                range: NSRange(location: 0, length: range.location))
+            var ranges = [range]
+            if previous.location != NSNotFound {
+                let start = text.paragraphRange(for: previous).location
+                ranges.append(NSRange(location: start, length: previous.upperBound - start))
+                ranges.append(previous)
             }
-        } else if case .shared(let width) = mode, let path {
-            modeConstraints = [
-                path.trailingAnchor.constraint(equalTo: controls.leadingAnchor),
-                controls.widthAnchor.constraint(equalToConstant: width),
-                controls.centerYAnchor.constraint(equalTo: centerYAnchor),
-                controls.heightAnchor.constraint(equalToConstant: 32),
-                bottomAnchor.constraint(equalTo: pathBottom),
-            ]
-        } else if mode == .reading {
-            modeConstraints = [bottomAnchor.constraint(equalTo: pathBottom)]
-            if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
-        } else {
-            modeConstraints = [
-                controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-                controls.topAnchor.constraint(equalTo: pathBottom),
-                controls.heightAnchor.constraint(equalToConstant: 32),
-                bottomAnchor.constraint(equalTo: controls.bottomAnchor, constant: 4),
-            ]
-            if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
+            // Measure the change, wrapped heading or paragraph and nearest
+            // visual line together, after any collapsed content was opened.
+            let spans = surface.verticalSpans(for: ranges)
+            guard let change = spans[0] else { return nil }
+            self.surface = surface
+            top = change.lowerBound
+            let height = surface.contentView.bounds.height - surface.contentInsets.top - surface.contentInsets.bottom
+            minimum = max(0, top - ComparisonScrollLink.maximumOffset(surface))
+            let room = max(0, height - (change.upperBound - change.lowerBound))
+            maximum = min(top, room)
+            let inset = surface.textView.textContainerInset.height
+            let preceding = spans.dropFirst().compactMap { $0 }
+            if let prior = preceding.first(where: { change.lowerBound - $0.lowerBound <= room }) {
+                let gap = max(0, change.lowerBound - prior.upperBound)
+                context = ceil(change.lowerBound - prior.lowerBound + min(inset, gap / 2))
+            } else {
+                context = previous.location == NSNotFound ? inset : 0
+            }
         }
-        NSLayoutConstraint.activate(modeConstraints)
+
+        func reveal(context: CGFloat) {
+            surface.restoreScrollPosition(CGPoint(x: 0, y: top - context - surface.contentInsets.top))
+        }
     }
 }

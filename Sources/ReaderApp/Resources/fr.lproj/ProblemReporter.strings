@@ -1,0 +1,15 @@
+"Help" = "Aide";
+"Markdown Viewer User Guide" = "Guide d’utilisation de Markdown Viewer";
+"Report a Problem…" = "Signaler un problème…";
+"Review your report" = "Vérifiez votre rapport";
+"intro" = "Ouvrir le formulaire public de signalement sur GitHub avec ces informations ?";
+"privacy" = "Aucun fichier, chemin ou journal n’est inclus. Décrivez le problème dans votre navigateur et vérifiez l’absence d’informations privées avant d’envoyer.";
+"Open GitHub" = "Ouvrir GitHub";
+"Cancel" = "Annuler";
+"OK" = "OK";
+"browserError" = "Impossible d’ouvrir cette page. Copiez le lien et collez-le dans votre navigateur.";
+"General" = "Général";
+"Opening a document" = "Ouverture d’un document";
+"Notes" = "Notes";
+"Opening an external editor" = "Ouverture d’un éditeur externe";
+"Privacy Policy" = "Politique de confidentialité";

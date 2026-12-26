@@ -16,10 +16,18 @@ struct PullCreationDetails: Sendable, Equatable {
         }
     }
 
-    var isValid: Bool {
-        Self.validBranch(branch) && PullUpdatePreview.isValidSummary(title)
-            && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && body.utf8.count <= 65_536 && !body.utf8.contains(0)
+    /// A pushed branch already exists and can have a name that this app
+    /// would not suggest for a new one. Both paths use the same text limits.
+    static func contentIssue(title: String, body: String) -> PullUpdateError? {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missingTitle }
+        if !PullUpdatePreview.isValidSummary(title) { return .invalidTitle }
+        if body.utf8.count > 65_536 { return .descriptionTooLong }
+        if body.utf8.contains(0) { return .invalidDescription }
+        return nil
+    }
+
+    var issue: PullUpdateError? {
+        Self.validBranch(branch) ? Self.contentIssue(title: title, body: body) : .invalidBranch
     }
 }
 
@@ -111,7 +119,7 @@ extension GitHubReviewClient {
         guard PullCreationDetails.validBranch(details.branch),
             details.branch.lowercased() != preview.base.ref.lowercased()
         else { throw PullUpdateError.invalidBranch }
-        guard details.isValid else { throw PullUpdateError.invalidDetails }
+        if let issue = details.issue { throw issue }
         let summary = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard PullUpdatePreview.isValidSummary(summary) else { throw PullUpdateError.invalidSummary }
         var draft = preview
@@ -141,13 +149,15 @@ extension GitHubReviewClient {
             try local.validate(draft, commit: sha)
             let remote = try creationHead(draft)
             if remote == nil {
-                guard creationAttempt?.pushed == false else { throw PullUpdateError.creationChanged }
+                guard !draft.pushAccepted(sha) else { throw PullUpdateError.creationChanged }
                 let sent = (try? push(draft, sha)) != nil
+                if sent { draft.rememberPush(sha) }
                 let actual = try creationHead(draft)
                 guard actual == sha else { return !sent && actual == nil ? .committed(sha) : .uncertain(sha) }
             } else if remote != sha {
                 throw PullUpdateError.creationChanged
             }
+            draft.rememberPush(sha)
             creationAttempt?.pushed = true
             local.recordPush(draft, commit: sha)
             if retry != nil, let url = try existingCreation(draft, commit: sha) {

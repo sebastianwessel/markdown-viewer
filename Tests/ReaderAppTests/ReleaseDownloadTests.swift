@@ -1,4 +1,5 @@
 #if !APP_STORE
+    import AppKit
     import CryptoKit
     import XCTest
 
@@ -25,7 +26,7 @@
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: directory) }
             let env = ProcessInfo.processInfo.environment
-            let version = env["MD_RELEASE_VERSION"] ?? "1.0.0"
+            let version = env["MD_RELEASE_VERSION"] ?? "0.4.0"
             let name = ReleaseDownload.filename
             let bytes: Data
             let digest: String
@@ -143,6 +144,76 @@
                 XCTFail("Expected cancellation")
             } catch is CancellationError {}
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+        }
+
+        @MainActor
+        func testTransferCancellationClosesProgressWithoutSavingOrOpeningAnotherAlert() async throws {
+            _ = NSApplication.shared
+            let release = try XCTUnwrap(asset())
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let progress = DownloadProgress()
+            let bytes = archive
+            let result = await progress.run(release, folder: folder) {
+                try await Self.cancelTransfer(progress.alert)
+                return bytes
+            }
+            guard case .failure(let error) = result, error is CancellationError else {
+                return XCTFail("The cancelled transfer must stop before saving")
+            }
+            XCTAssertFalse(progress.alert.window.isVisible)
+            XCTAssertNil(release.completionAlert(for: result))
+            XCTAssertNil(release.completionAlert(for: .failure(URLError(.cancelled))))
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+        }
+
+        @MainActor
+        private static func cancelTransfer(_ alert: NSAlert) async throws {
+            let bar = try XCTUnwrap(alert.accessoryView as? NSProgressIndicator)
+            XCTAssertEqual(bar.accessibilityLabel(), alert.messageText)
+            XCTAssertTrue(bar.isIndeterminate)
+            let cancel = try XCTUnwrap(alert.buttons.first)
+            XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
+            XCTAssertNil(alert.window.defaultButtonCell)
+            try await captureExploreWindow(alert.window, named: "update-transfer")
+            XCTAssertTrue(cancel.sendAction(cancel.action, to: cancel.target))
+            XCTAssertFalse(cancel.isEnabled)
+        }
+
+        @MainActor
+        func testDownloadAlertsDistinguishRecoveryFromUnverifiedContent() async throws {
+            _ = NSApplication.shared
+            let release = try XCTUnwrap(asset())
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let bytes = archive
+            let saved = try await release.download(to: folder) { bytes }
+            let ready = try XCTUnwrap(release.completionAlert(for: .success(saved), pasteboard: pasteboard))
+            try await captureAlert(ready, named: "update-downloaded")
+            let command = try XCTUnwrap(ready.accessoryView as? CopyableAlertValue)
+            XCTAssertTrue(command.field.isSelectable)
+            XCTAssertEqual(command.field.stringValue, "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
+            XCTAssertGreaterThanOrEqual(command.field.bounds.width, command.field.attributedStringValue.size().width)
+            XCTAssertFalse(command.field.frame.intersects(command.button.frame))
+            XCTAssertFalse(ready.informativeText.contains(command.field.stringValue))
+            XCTAssertEqual(ready.buttons.last?.keyEquivalent, "\u{1b}")
+            let cases: [(Error, String, Bool)] = [
+                (ReleaseDownload.Failure.invalidAsset, "invalid", false),
+                (ReleaseDownload.Failure.cannotSave, "saveError", true),
+                (URLError(.notConnectedToInternet), "networkError", true),
+            ]
+            for (error, message, canRetry) in cases {
+                let alert = try XCTUnwrap(release.completionAlert(for: .failure(error), pasteboard: pasteboard))
+                try await captureAlert(alert, named: "update-" + message)
+                XCTAssertEqual(alert.alertStyle, .warning)
+                XCTAssertEqual(alert.informativeText, localized(message, table: "ReleaseDownload"))
+                XCTAssertEqual(alert.buttons.count, canRetry ? 2 : 1)
+                if canRetry { XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}") }
+            }
         }
     }
 #endif

@@ -91,7 +91,11 @@ final class AssistantMarkdownTests: XCTestCase {
         let prefix = String(repeating: "**literal**", count: 6200)
         let chat = view(prefix + " [[cite:origin]]", context: "origin")
         let text = chat.textView.attributedString()
-        XCTAssertTrue(text.string.hasSuffix(prefix + " [1]"))
-        XCTAssertNotNil(text.attribute(.link, at: text.length - 1, effectiveRange: nil))
+        XCTAssertTrue(text.string.hasSuffix(prefix + " [1]\n" + assistantString("View sources")))
+        let marker = (text.string as NSString).range(of: "[1]")
+        XCTAssertNotEqual(marker.location, NSNotFound)
+        if marker.location != NSNotFound {
+            XCTAssertNotNil(text.attribute(.link, at: marker.location, effectiveRange: nil))
+        }
     }
 }

@@ -1,0 +1,12 @@
+"download" = "ダウンロード";
+"destination" = "Markdown Viewer %@のZIPの保存先を選択してください。";
+"downloading" = "Markdown Viewer %@をダウンロードして検証中…";
+"cancel" = "キャンセル";
+"ready" = "Markdown Viewer %@をダウンロードしました";
+"install" = "ZIPはGitHubのチェックサムと一致しました。この確認では配布元の身元は検証できません。\n\nMarkdown Viewerを終了してください。GitHubから入手した場合はZIPを展開し、「アプリケーション」内のアプリを置き換えて開き直します。\n\nHomebrewでインストールした場合は、ZIPを開かずにターミナルで次のコマンドを実行します。";
+"reveal" = "Finderに表示";
+"later" = "あとで";
+"failed" = "アップデートをダウンロードできませんでした";
+"invalid" = "アーカイブがGitHubのリリースと一致しません。何も保存されませんでした。後ほどアップデートを確認してください。";
+"saveError" = "別のフォルダを選ぶか、このアップデートがすでにあるか確認してください。既存のファイルは置き換えません。";
+"networkError" = "インターネット接続を確認し、後ほどやり直してください。";

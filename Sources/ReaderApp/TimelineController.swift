@@ -46,6 +46,26 @@ final class TimelineController {
     var onStale: (() -> Void)?
     var onDisplay: ((GitSnapshot, NSRange?) -> Void)?
     var canChange: (() -> Bool)?
+    let visits: TimelineVisits
+
+    init(defaults: UserDefaults = .standard) {
+        visits = TimelineVisits(defaults: defaults)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clearVisitHistory), name: TimelineVisits.cleared, object: defaults)
+    }
+
+    @objc private func clearVisitHistory() {
+        visits.leave()
+        clearVisit()
+    }
+
+    private var visit: TimelineVisit?
+    private var previousVisit: Int?
+    private var hasVisitComparison: Bool {
+        readingURL != nil && previousVisit != nil && !focused && available
+    }
+    var canCompareVisit: Bool { hasVisitComparison && !readingPast }
+
     private var collapsed: NSLayoutConstraint!
     private var history: History?
     private var request: Task<Void, Never>?
@@ -119,6 +139,7 @@ final class TimelineController {
         tracking?.cancel()
         request?.cancel()
         request = nil
+        clearVisit()
         readingURL = nil
         selection = nil
         bar.reading = false
@@ -139,6 +160,7 @@ final class TimelineController {
         bar.update(
             items: items, selected: selectedIndex, scope: scope, focused: focused,
             partial: history.document.partial || (focused && history.passage?.partial == true))
+        updateVisitButton()
         guard bar.superview == nil else { return }
         collapsed.isActive = false
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -159,24 +181,77 @@ final class TimelineController {
         readingURL = url
         bar.reading = true
         discovery = Task { [weak self] in
-            let worker = Task.detached(priority: .utility) { () -> DocumentTimeline? in
+            let worker = Task.detached(priority: .utility) { () -> (DocumentTimeline, TimelineVisit?)? in
                 guard !Task.isCancelled, let document = try? DocumentTimeline.load(url),
-                    document.entries.count > 1, let latest = document.entries.last,
+                    let latest = document.entries.last,
                     !latest.isDeletion, latest.after.utf8.elementsEqual(source.utf8),
                     document.current.utf8.elementsEqual(source.utf8)
                 else { return nil }
-                return document
+                return (document, TimelineVisit(document: document))
             }
-            let document = await withTaskCancellationHandler {
+            let result = await withTaskCancellationHandler {
                 await worker.value
             } onCancel: {
                 worker.cancel()
             }
-            guard let self, !Task.isCancelled, readingURL == url, let document else { return }
+            guard let self, !Task.isCancelled, readingURL == url, let (document, marker) = result else { return }
+            visit = marker
+            recordVisit()
+            guard document.entries.count > 1 else { return }
             history = History(document: document, working: nil, passage: nil, question: false)
             selectedIndex = count - 1
             show()
             onAvailability?()
+        }
+    }
+
+    @objc private func clearVisit() {
+        visit = nil
+        previousVisit = nil
+        bar.onVisit = nil
+    }
+
+    func recordVisit() {
+        guard let visit, container.window?.isKeyWindow == true, !readingPast else { return }
+        previousVisit = visits.enter(visit)
+        updateVisitButton()
+    }
+
+    private func updateVisitButton() {
+        // Keep the ruler in place when a drag previews an older revision.
+        // Comparing a visit is only possible on the latest version.
+        if hasVisitComparison, bar.onVisit == nil {
+            bar.onVisit = { [weak self] in self?.compareVisit() }
+        } else if !hasVisitComparison, bar.onVisit != nil {
+            bar.onVisit = nil
+        }
+    }
+
+    func compareVisit() {
+        guard canCompareVisit, canChange?() != false, let visit, let previousVisit,
+            let document = history?.document, let parent = container.window,
+            parent.attachedSheet == nil, let discovery
+        else { return }
+        request?.cancel()
+        request = Task { [weak self, weak parent] in
+            let check = Task.detached(priority: .userInitiated) { document.isCurrent() }
+            let valid = await withTaskCancellationHandler {
+                await check.value
+            } onCancel: {
+                check.cancel()
+            }
+            guard let self, let parent, !Task.isCancelled, self.discovery == discovery,
+                canCompareVisit, canChange?() != false, parent.attachedSheet == nil
+            else { return }
+            request = nil
+            guard valid else {
+                notice("unavailable")
+                return
+            }
+            let evidence = ReviewEvidence(
+                id: UUID(), item: nil, path: visit.path, previousPath: nil, status: .changed, line: nil,
+                before: "", after: "", original: document.entries[previousVisit].after, current: document.current)
+            CheckpointComparisonSheet(root: document.root, evidence: evidence, sinceVisit: true).present(on: parent)
         }
     }
 

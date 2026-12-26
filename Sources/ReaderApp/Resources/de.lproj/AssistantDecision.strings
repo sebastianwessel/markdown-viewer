@@ -1,0 +1,13 @@
+"prepare" = "Änderungen vorbereiten";
+"request" = "Schlage anhand der zitierten Textstellen nur die nötigen Änderungen vor. Frage nach, wenn eine Entscheidung fehlt.";
+"unknown" = "Unbekannte Datei";
+"unmatched" = "Nicht zugeordnete Vorschläge (%ld) in %@. Nur die folgenden Änderungen können übernommen werden.";
+"pending" = "Bereit zum Sichern · %@";
+"save" = "Sichern und prüfen (%ld)";
+"checked" = "Gesicherte Entwürfe mit den Dateien abgeglichen · %ld";
+"skipped" = "Übersprungen · %@";
+"changed" = "Geändert oder nicht verfügbar · %@";
+"recheck" = "Gesicherte Änderungen prüfen";
+"recheckQuestion" = "Prüfe die gesicherten Texte in diesen Dateien auf Widersprüche. Belege jede relevante Stelle und nenne noch offene Entscheidungen.";
+"checkedAt" = "Zuletzt geprüft am %@";
+"return" = "Zurück zum Assistenten";

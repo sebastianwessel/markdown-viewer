@@ -1,0 +1,15 @@
+"comments" = "Kommentare";
+"status" = "Kommentarstatus";
+"open" = "Offen";
+"noMatch" = "Keine passenden Kommentare";
+"empty" = "Noch keine Kommentare";
+"commentSelection" = "Auswahl kommentieren…";
+"back" = "Zurück zur Arbeit";
+"selected" = "%ld ausgewählt";
+"reference" = "Gespeicherte Textstelle";
+"imported" = "Importiert";
+"edit" = "Dokument bearbeiten";
+"finish" = "Für mich erledigt";
+"more" = "Aktionen zum Kommentar";
+"unavailable" = "Kommentare konnten nicht geladen werden. Prüfe den Zugriff und aktualisiere die Ansicht.";
+"updateFailed" = "Kommentar konnte nicht aktualisiert werden. Prüfe den aktuellen Stand und versuche es erneut.";

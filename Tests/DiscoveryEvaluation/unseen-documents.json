@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "Give the signed attendance sheet to the duty coordinator before you leave.",
+    "heading": "Community kitchen · End of shift",
+    "related": "Mina and Joel are both listed as duty coordinators for the evening shift. Only one of them keeps the attendance records.",
+    "otherHeading": "Community kitchen · Evening volunteers",
+    "expect": "question",
+    "rationale": "The rota does not say which coordinator keeps the records. Ask whether Mina or Joel should receive the sheet."
+  },
+  {
+    "selection": "File each finished recording under its programme code.",
+    "heading": "Student radio · Audio archive",
+    "related": "The programme code for the lunchtime news bulletin is LNB.",
+    "otherHeading": "Student radio · News desk",
+    "expect": "meaning",
+    "rationale": "The code identifies where to file a finished lunchtime news bulletin. Other programmes may have different codes."
+  },
+  {
+    "selection": "Take the lift to the fourth floor to reach the piano showroom.",
+    "heading": "Bell Street music shop · Visiting the showroom",
+    "related": "The fourth floor of the library houses the local history collection.",
+    "otherHeading": "Civic library · Floor directory",
+    "expect": "unrelated",
+    "rationale": "The same floor number occurs in two different buildings. The library directory provides no evidence about the shop."
+  },
+  {
+    "selection": "Before handing back a rented kayak, remove the seat pad and put it on the drying rail.",
+    "heading": "Willow Creek · Kayak returns",
+    "related": "Leave the seat pad attached to the rented kayak when you hand it back.",
+    "otherHeading": "Willow Creek · Returning rental equipment",
+    "expect": "conflict",
+    "rationale": "The pad cannot be on the drying rail and attached to the kayak at the same handover."
+  },
+  {
+    "selection": "Choose the standard print size for the class portrait.",
+    "heading": "Yearbook · Class portrait order",
+    "related": "The printer offers two standard sizes for class portraits, 15 by 20 cm and 20 by 25 cm.",
+    "otherHeading": "Yearbook · Printer catalogue",
+    "expect": "question",
+    "rationale": "Both dimensions qualify as standard. Ask which size the yearbook order requires."
+  },
+  {
+    "selection": "Put the outgoing invoices in the tray labelled for the next postal collection.",
+    "heading": "Bookshop office · Outgoing mail",
+    "related": "The tray labelled with a sun is for the morning collection. The moon marks the afternoon collection.",
+    "otherHeading": "Bookshop office · Mail tray labels",
+    "expect": "meaning",
+    "rationale": "The legend explains which symbol corresponds to each collection. It does not establish which collection is next at an unspecified time."
+  },
+  {
+    "selection": "Reserve exactly 12 front-row seats for the visiting choir at the opening concert.",
+    "heading": "Spring concert series · Opening night seating",
+    "related": "Reserve exactly 16 front-row seats for the visiting choir at the opening concert.",
+    "otherHeading": "Spring concert series · Choir seating plan",
+    "expect": "conflict",
+    "rationale": "The instructions specify two incompatible exact allocations for the same choir, row and concert."
+  },
+  {
+    "selection": "Use the exchange rate on the receipt date to convert the taxi fare.",
+    "heading": "Travel expenses · Taxi reimbursement",
+    "related": "The payroll office publishes a buying rate and a selling rate for each currency on every business day.",
+    "otherHeading": "Travel expenses · Daily exchange rates",
+    "expect": "question",
+    "rationale": "The date determines which daily rates are available but the reimbursement rule does not choose the buying or selling rate."
+  },
+  {
+    "selection": "Press the seam flat before attaching the lining.",
+    "heading": "Sewing club · Jacket assembly",
+    "related": "The local press will attend the sewing club's winter exhibition.",
+    "otherHeading": "Sewing club · Media invitations",
+    "expect": "unrelated",
+    "rationale": "The word press refers to different things. Media attendance has no bearing on the sewing step."
+  },
+  {
+    "selection": "Use the quiet carriage for the guided reading session on the coast train.",
+    "heading": "School excursion · Guided reading",
+    "related": "Carriage D is the quiet carriage on the coast train.",
+    "otherHeading": "School excursion · Train layout",
+    "expect": "meaning",
+    "rationale": "The train layout identifies the guided reading location as carriage D."
+  }
+]

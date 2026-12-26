@@ -1,24 +1,8 @@
 import AppKit
-import Combine
-import CryptoKit
-import SwiftUI
 import UniformTypeIdentifiers
 
 func assistantString(_ key: String) -> String {
     localized(key, table: "ReviewAssistant")
-}
-
-extension AppleAssistant.Availability {
-    var hint: String {
-        switch self {
-        case .available: return assistantString("local.providerHint")
-        case .unsupported:
-            return assistantString("On-device chat requires macOS 26 or later and a Mac with Apple Intelligence.")
-        case .disabled: return assistantString("Turn on Apple Intelligence in System Settings, then click Rescan.")
-        case .preparing: return assistantString("Apple Intelligence is getting ready. Rescan in a few minutes.")
-        case .unavailable: return AppleAssistant.Failure.unavailable.message
-        }
-    }
 }
 
 /// The panel belongs to one reader snapshot. A change of source or provider
@@ -30,25 +14,105 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var onClose: (() -> Void)?
     private(set) var isDocked = false
     private var isShowingChat = true
+    var onRevealChat: (() -> Void)?
     private var closed = false
     var onEvidence: ((Scope, [AssistantEvidence], Int, Bool) -> Bool)?
     var onClearHighlights: (() -> Void)?
     private var conversation: AssistantConversation
     private var scope: Scope
-    private var provider: AssistantModel?
-    private var models = [AssistantModel]()
-    private var availability = AppleAssistant.Availability.unavailable
-    private var preferredModel: String?
-    private var copyOnly = false
-    private var rescanNeeded = false
-    private var pending: String?
+    private let destination: AssistantDestination
+    private var provider: AssistantModel? { destination.provider }
+    private var copyOnly: Bool { destination.copyOnly }
+    private let composer: AssistantComposer
+    private var request: AssistantRequest?
+    private var pending: String? { request?.pendingQuestion }
     private var replying: AssistantReply?
-    private var summaryAfterDiscovery = false
-    private var runningCommand = false
-    private var oversized: Bool { panel.question.string.utf8.count > 2 * 1024 * 1024 }
-    private var notice: String? {
-        didSet { rescanNeeded = false }
+    private struct DecisionDraft {
+        let check: AssistantOverview.ProposalCheck
+        var edited = false
     }
+    private var decisionDraft: DecisionDraft?
+    private var selectedFeedback: (scope: Scope, source: String, current: () -> Bool)?
+
+    func prepareCommentReview(_ batch: CommentReviewBatch, editable: Bool, check: @escaping PullDecisionReview.Check) {
+        guard canReplaceDraft, validateExploration == nil else { return }
+        project = batch.project
+        useContext(batch.project.source, for: .project)
+        replying = AssistantReply(comments: batch, editable: editable)
+        decisionDraft = DecisionDraft(check: .init(requiresPull: false, validate: check, comments: batch.items))
+        quotedDraft = true
+        confirmDraftScope = true
+        askAboutComments(workspaceAction(editable ? "propose" : "discuss"))
+    }
+
+    func discussFeedback(_ source: String, scope: Scope = .feedback, current: @escaping () -> Bool) {
+        guard canReplaceDraft, current() else { return }
+        guard scope == .feedback || scope == .notes else { return }
+        selectedFeedback = (scope, source, current)
+        useContext(source, for: scope)
+        confirmDraftScope = true
+        askAboutComments(workspaceAction(scope == .notes ? "quotes" : "discuss"))
+    }
+
+    private func askAboutComments(_ question: String) {
+        composer.setDraft(question)
+        resetNotice()
+        if destination.scanning {
+            afterDiscovery.prepare(.comments(scope, question), defaults: services.defaults)
+            updateControls()
+        } else if canRunCommand && !copyOnly {
+            sendOrStop()
+        }
+    }
+
+    var decisionDestination: String? {
+        guard canReplaceDraft, canRunCommand, !copyOnly, let provider, validateExploration == nil else { return nil }
+        #if !APP_STORE
+            if let selected, provider.externalProvider != nil {
+                let model = selected.options.model ?? assistantString("model.default")
+                let effort = selected.options.effort.map { " · " + assistantString("effort." + $0) } ?? ""
+                return provider.title + " (" + model + effort + ")"
+            }
+        #endif
+        return provider.title
+    }
+
+    func proposeDecision(
+        question: String, answer: String, project: AssistantProject, check: @escaping PullDecisionReview.Check
+    ) {
+        guard decisionDestination != nil, project.editable else { return }
+        self.project = project
+        useContext(project.source, for: .project)
+        replying = AssistantReply(teamQuestion: question)
+        decisionDraft = DecisionDraft(check: .init(requiresPull: true, validate: check))
+        quotedDraft = true
+        confirmDraftScope = true
+        composer.setDraft(answer)
+        resetNotice()
+        sendOrStop()
+        if request == nil { finish(nil) }
+    }
+
+    private func validateDecision() async -> Bool {
+        guard let decisionCheck = decisionDraft?.check else { return true }
+        let valid = await decisionCheck.validate()
+        guard !Task.isCancelled else { return false }
+        if !valid {
+            invalidate(.decision(decisionCheck.requiresPull ? decisionString("stale") : workspaceAction("changed")))
+        }
+        return valid
+    }
+
+    // Only explicit user commands can wait for the initial provider scan.
+    // Editing the question, changing scope or leaving the chat cancels them.
+    private enum DiscoveryAction {
+        case summary
+        case comments(Scope, String)
+    }
+    private var afterDiscovery = DeferredAssistantCommand<DiscoveryAction>()
+    private var runningCommand = false
+    private var explainingPassages = false
+    private var oversized: Bool { composer.oversized }
     #if APP_STORE
         var writeClipboard: (String) -> Bool = { text in
             NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
@@ -81,32 +145,51 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             }
         #endif
     }
-    private enum Page: String {
-        case changes = "Highlights"
-        case analysis = "Findings"
-        case chat = "Conversation"
-    }
-    private var pages = [Page]()
-    private var page: Page = .chat
-    private var reviewPage: Page?
-    private var changeBrowser: NSView?
-    private var analysisView: NSView?
-    private(set) var analysis = AssistantOverview()
-    private var summary: ReviewSummaryModel?
-    private var progressObservation: AnyCancellable?
-    private var session = AssistantMemory()
+    private let navigation: AssistantReviewNavigation
+    var analysis: AssistantOverview { navigation.analysis }
+    private var memoryKey: AssistantMemory.Key? { navigation.memoryKey }
     private var priorDraftFindings = [AssistantModel: String]()
-    private var memoryKey: AssistantMemory.Key?
-    private var revision = ""
     let sourceURL: URL
     var allowsProjectSuggestions: () -> Bool = { true }
     var relatedRoot: (() -> URL?)?
-    private var generation: UUID?
-    var questionRevisions: String? { summary == nil ? nil : revision }
+    weak var knowledgeOwner: ReaderWindow?
+    var resumeReadingScope: Scope? {
+        guard !closed, !stale, request == nil, pending == nil else { return nil }
+        return scope == .document || scope == .selection ? scope : nil
+    }
+
+    var questionRevisions: String? { navigation.comparisonRevision }
+    weak var preparedReview: LocalDocumentReview?
+    var acceptsPreparation: Bool {
+        !closed && !stale && !isWriter && scope == .document && provider == .onDevice
+            && request == nil && !destination.scanning && !afterDiscovery.isPending && !analysis.isAnalysis
+            && !editingDraft && draft.isEmpty && replying == nil
+            && conversation.turns(scope: .document, provider: .onDevice).isEmpty
+    }
+
+    func acceptPreparedReview() {
+        guard acceptsPreparation, isCurrent,
+            let turn = preparedReview?.take(url: sourceURL, source: selectedSource)
+        else { return }
+        conversation.append(turn, scope: .document, provider: .onDevice)
+        analysis.load(source: selectedSource, turn: turn, background: true)
+        navigation.showAnalysis(prepared: true)
+        render()
+    }
+
+    private var matching = AssistantMatchingPassages()
+    private var focusedRequest: AssistantDocumentContext?
+    // Cancellation or failure leaves the question in the composer. Retrying
+    // with Return must still confirm the expansion to the full document.
+    // This follows a stopped or cancelled draft across providers, not the account.
+    private var confirmDraftScope = false
     private var analyzing = false
     private var isPull = false
-    private var checkpoint: String?
-    private var stale = false
+    private var checkpoint: String? {
+        didSet { checkpointSelection = nil }
+    }
+    private var checkpointSelection: (source: String, patch: String)?
+    private var stale: Bool { navigation.stale }
     private var isWriter = false
     private var needsFileSelection = false
     private(set) var project: AssistantProject? {
@@ -125,7 +208,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var quotedDraft = false
     private var latestEdit: (provider: AssistantModel?, source: String, range: NSRange)?
     struct RepositoryAction {
-        let title: String
+        let title: () -> String
         let available: () -> Bool
         let perform: () -> Void
 
@@ -152,31 +235,25 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     func configure(summary: ReviewSummaryModel?, revision: String, pull: Bool, writer: Bool) {
-        if self.summary !== summary { changeBrowser = nil }
-        self.summary = summary
-        self.revision = revision
+        navigation.configure(summary: summary, revision: revision, pull: pull)
         isPull = pull
         isWriter = writer
-        session = .shared
-        memoryKey = nil
-        if let summary {
-            progressObservation = summary.objectWillChange.sink { [weak self] _ in
-                Task { @MainActor in self?.updateProgress() }
-            }
-        }
         let menu = panel.scopeMenu
         menu.isHidden = false
-        let commands: [(Int, String?)] = [
-            (9, relatedString("find")), (0, "Choose Markdown Files…"), (1, "Include Private Notes"),
-            (2, "Include PR Feedback"),
-            (3, "Set Checkpoint"), (4, "Review Since Checkpoint"), (6, feedback?.title),
-            (7, publish?.title), (8, "Check clarity and consistency"),
+        let commands: [(ContextAction, String?)] = [
+            (.related, relatedString("find")), (.files, assistantString("Choose Markdown Files…")),
+            (.notes, assistantString("Include Private Notes")), (.feedback, assistantString("Include PR Feedback")),
+            (.saveCheckpoint, assistantString("Set Checkpoint")),
+            (.reviewCheckpoint, assistantString("Review Since Checkpoint")),
+            (.comments, feedback?.title()),
+            (.publish, publish?.title()),
+            (.clarity, assistantString("Check clarity and consistency")),
         ]
-        for (index, title) in commands {
+        for (command, title) in commands {
             guard let title else { continue }
-            menu.addItem(withTitle: index == 9 ? title : assistantString(title))
+            menu.addItem(withTitle: title)
             guard let item = menu.lastItem else { continue }
-            item.tag = index
+            item.tag = command.rawValue
             item.target = self
             item.action = #selector(addContext(_:))
         }
@@ -185,25 +262,35 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         refreshMenu()
     }
 
+    private enum ContextAction: Int {
+        case files, notes, feedback, saveCheckpoint, reviewCheckpoint
+        case comments = 6
+        case publish, clarity, related
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === panel.scopeMenu.menu { refreshMenu() }
     }
 
     private func refreshMenu() {
         for item in panel.scopeMenu.itemArray.dropFirst() {
-            switch item.tag {
-            case 1: item.isEnabled = currentSource?(.notes) != nil
-            case 2: item.isHidden = currentSource?(.feedback) == nil
-            case 3: item.isEnabled = currentSource?(isWriter ? .draft : .document) != nil && summary == nil
-            case 4: item.isEnabled = checkpoint != nil
-            case 9:
+            guard let command = ContextAction(rawValue: item.tag) else { continue }
+            switch command {
+            case .notes: item.isEnabled = currentSource?(.notes) != nil
+            case .feedback: item.isHidden = currentSource?(.feedback) == nil
+            case .saveCheckpoint:
+                item.isEnabled = currentSource?(isWriter ? .draft : .document) != nil && questionRevisions == nil
+            case .reviewCheckpoint: item.isEnabled = checkpoint != nil
+            case .related:
                 item.isHidden =
                     !canExtendContext || provider == nil || relatedRoot?() == nil
-                    || (panel.related.context?.included.count ?? 12) >= 12
-            case 8: item.isEnabled = canCheckClarity
-            case 6: item.isHidden = feedback?.available() != true
-            case 7: item.isHidden = publish?.available() != true
-            default: break
+                    || (panel.related.context?.included.count ?? AssistantProject.maxItems) >= AssistantProject.maxItems
+            case .clarity: item.isEnabled = canCheckClarity
+            case .comments: item.isHidden = feedback?.available() != true
+            case .publish:
+                item.isHidden = publish?.available() != true
+                if let title = publish?.title() { item.title = title }
+            case .files: break
             }
         }
     }
@@ -215,35 +302,37 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     @objc private func addContext(_ sender: NSMenuItem) {
         guard request == nil, !closed, let host = panel.question.window else { return }
         let base: Scope = isWriter ? .draft : .document
-        switch sender.tag {
-        case 9: findRelated()
-        case 0:
+        guard let command = ContextAction(rawValue: sender.tag) else { return }
+        switch command {
+        case .related: findRelated()
+        case .files:
             chooseFiles(in: host, forReply: canIncludeReplyFiles)
-        case 1, 2:
-            let extra: Scope = sender.tag == 1 ? .notes : .feedback
+        case .notes, .feedback:
+            let extra: Scope = command == .notes ? .notes : .feedback
+            if extra == selectedFeedback?.scope { selectedFeedback = nil }
             useContext(currentSource?(extra), for: extra)
-        case 3:
+        case .saveCheckpoint:
             checkpoint = currentSource?(base)
             refreshMenu()
-            notice = assistantString("Checkpoint saved in memory.")
+            composer.notice = assistantString("Checkpoint saved in memory.")
             updateControls()
-        case 4:
+        case .reviewCheckpoint:
             guard let checkpoint, let latest = currentSource?(base) else { return }
-            useContext(AssistantCheckpoint.changes(from: checkpoint, to: latest), for: .checkpoint)
-        case 6: feedback?.run()
-        case 7: publish?.run()
-        case 8:
+            chooseCheckpoint(checkpoint, latest: latest)
+        case .comments: feedback?.run()
+        case .publish: publish?.run()
+        case .clarity:
             guard canCheckClarity else { return }
             analyzing = true
             prepareQuestion(assistantString("Check clarity and consistency"))
-        default: break
         }
     }
 
     private var canRefreshContext: Bool {
-        guard stale, !comparing else { return false }
+        guard stale else { return false }
+        if comparing { return scope == .project && project?.editable == true && project?.current == false }
         switch scope {
-        case .project: return project != nil
+        case .project: return project?.excerptsOnly == false
         case .checkpoint: return checkpoint != nil && currentSource?(isWriter ? .draft : .document) != nil
         case .selection: return onRefreshSelection != nil && currentSource?(.selection) != nil
         case .excerpt, .document: return onRefreshDocument != nil || currentSource?(.document) != nil
@@ -251,10 +340,38 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
+    #if !APP_STORE
+        @objc func showToolSetup() {
+            guard !closed, panel.ready, request == nil else { return }
+            cancelDeferredCommand()
+            NotificationCenter.default.post(name: .readerShowToolSetup, object: self)
+        }
+
+        func returnFromSetup() {
+            guard !closed, request == nil else { return }
+            cancelDeferredCommand()
+            revalidateSources()
+            guard !stale else { return }
+            if isShowingChat, let window = panel.question.window, window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(panel.question)
+            }
+            rescan()
+        }
+    #endif
+
     @objc private func recover() {
         guard !closed, panel.ready, !panel.recovery.isHidden else { return }
         if !stale {
-            rescan()
+            switch composer.recovery {
+            case .retry(let turn, let command):
+                retry(turn, command: command)
+            case .setup:
+                #if !APP_STORE
+                    showToolSetup()
+                #endif
+            default: rescan()
+            }
             return
         }
         guard canRefreshContext else { return }
@@ -273,7 +390,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             useContext(next.source, for: .project)
         } else if scope == .checkpoint {
             if let checkpoint, let latest = currentSource?(base) {
-                useContext(AssistantCheckpoint.changes(from: checkpoint, to: latest), for: .checkpoint)
+                chooseCheckpoint(checkpoint, latest: latest)
             }
         } else {
             switch scope {
@@ -296,7 +413,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var canIncludeReplyFiles: Bool {
-        replying != nil && (scope == .document || scope == .project)
+        replying != nil && (scope == .document || (scope == .project && project?.excerptsOnly == false))
     }
 
     @objc private func includeReplyFiles() {
@@ -320,10 +437,31 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 self.project = selection
                 self.useContext(selection.source, for: .project)
             } else {
-                self.notice = limit
+                self.composer.notice = limit
                 self.updateControls()
             }
         }
+    }
+
+    /// Prepare a fresh sensitive scope, without inheriting the question, model
+    /// history, or any previous full-file sharing approval.
+    @discardableResult
+    func includePassages(_ passages: [AssistantPassage]) -> Bool {
+        guard !closed, !isWriter, !comparing, request == nil, !editingDraft, !stale,
+            canReplaceDraft, isCurrent, let root = relatedRoot?(), allowsProjectSuggestions(),
+            let source = conversation.contexts[.document],
+            AssistantRelatedContext(document: sourceURL, source: source, root: root, included: [])
+                .accepts(passages.map(\.url), allowMermaid: true),
+            let selection = AssistantProject(passages: passages)
+        else { return false }
+        project = selection
+        useContext(selection.source, for: .project)
+        return true
+    }
+
+    private var allowsProposals: Bool {
+        scope == .document || scope == .draft
+            || (scope == .project && project?.editable == true && canEditExploration?() != false)
     }
 
     func includeFilesInReply(_ urls: [URL]) {
@@ -336,7 +474,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func findRelated() {
         guard canExtendContext, request == nil, let provider, searchSheet == nil,
             let host = panel.question.window, host.attachedSheet == nil, isCurrent,
-            let context = panel.related.context, context.included.count < 12,
+            let context = panel.related.context, context.included.count < AssistantProject.maxItems,
             context.root == relatedRoot?()
         else { return }
         let reply = replying ?? relatedReply
@@ -364,7 +502,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                     guard let permission = self.permission, permission.mode != .never, let selected = self.selected
                     else { return nil }
                     let alert = permission.alert(
-                        context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count),
+                        context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count)
+                            + "\n" + AssistantModelPicker.description(for: selected.options),
                         content: check.prompt, once: true)
                     guard await self.services.confirm(alert, window) == .alertFirstButtonReturn,
                         permission.mode != .never, self.selected == selected
@@ -379,7 +518,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             return try check.suggestions(answer)
         }
         #if !APP_STORE
-            if permission?.mode == .never { assess = nil }
+            if permission?.mode == .never || destination.needsModelChoice { assess = nil }
         #endif
         let sheet = AssistantProjectSearchSheet(
             context: context, provider: provider, reply: reply != nil,
@@ -393,9 +532,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var rejectedSuggestions: UUID?
-    private var inclusion: Task<Void, Never>?
 
-    private func includeRecommendations(_ matches: [AssistantProjectSearch.Match], checkout: URL?, asReply: Bool) {
+    private func includeRecommendations(_ matches: [AssistantProjectSearch.Match], checkout: URL?, asReply: Bool) async
+    {
         guard !matches.isEmpty, canExtendContext, request == nil, !editingDraft,
             let context = panel.related.context, allowsProjectSuggestions()
         else { return }
@@ -404,35 +543,28 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let key = memoryKey
         let revision = analysis.revision
         let position = analysis.selection
-        inclusion?.cancel()
-        inclusion = Task { [weak self] in
-            let valid: Bool
-            do {
-                try await AssistantProjectSearch.validate(matches, checkout: checkout, in: context)
-                valid = true
-            } catch { valid = false }
-            guard let self, !Task.isCancelled, self.canExtendContext, self.request == nil, self.memoryKey == key,
-                self.analysis.revision == revision, self.panel.related.context == context,
-                self.relatedRoot?() == context.root, self.analysis.selection == position,
-                (asReply ? self.relatedReply : self.replying)?.question == reply?.question
-            else { return }
-            if !self.isCurrent {
-                self.invalidate()
-                return
-            }
-            if !valid || !self.extendContext(matches.map(\.id), reply: reply, expected: matches.map(\.bytes)) {
-                self.rejectedSuggestions = revision
-                self.panel.related.clearRecommendations()
-                self.notice = relatedString("changed")
-                self.updateControls()
-            }
+        let valid: Bool
+        do {
+            try await AssistantProjectSearch.validate(matches, checkout: checkout, in: context)
+            valid = true
+        } catch { valid = false }
+        guard !Task.isCancelled, canExtendContext, request == nil, memoryKey == key,
+            analysis.revision == revision, panel.related.context == context,
+            relatedRoot?() == context.root, analysis.selection == position,
+            (asReply ? relatedReply : replying)?.question == reply?.question
+        else { return }
+        guard isCurrent else { return invalidate() }
+        if !valid || !extendContext(matches.map(\.id), reply: reply, expected: matches.map(\.bytes)) {
+            rejectedSuggestions = revision
+            panel.related.clearRecommendations()
+            panel.related.onUnavailable?()
         }
     }
 
     private var canExtendContext: Bool {
         guard !isWriter, !stale, !closed, let document = conversation.contexts[.document] else { return false }
         if scope == .document { return true }
-        return scope == .project
+        return scope == .project && project?.excerptsOnly == false
             && project?.files.contains { $0.url == sourceURL && $0.bytes.elementsEqual(document.utf8) } == true
     }
 
@@ -444,7 +576,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let existing = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
         let selected = existing + urls.filter { !existing.contains($0) }
         guard let collection = AssistantProject(selected) else {
-            notice = assistantString("Choose up to 12 saved Markdown files (512 KB total).")
+            composer.notice = assistantString("Choose up to 12 saved Markdown files (512 KB total).")
             updateControls()
             return false
         }
@@ -454,13 +586,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             invalidate()
             return false
         }
-        let answer = panel.question.string
+        let answer = composer.input
+        let decision = decisionDraft
         self.project = collection
         useContext(collection.source, for: .project)
         self.replying = replying
-        quotedDraft = replying != nil || !answer.isEmpty
-        page = .chat
-        setDraft(answer)
+        decisionDraft = decision
+        quotedDraft = replying != nil || !answer.text.isEmpty
+        navigation.showConversation()
+        composer.setDraft(answer.text, selection: answer.selection)
         resetNotice()
         panel.question.window?.makeFirstResponder(panel.question)
         return true
@@ -468,7 +602,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func beginReply(_ item: AssistantFindings.Item, target: Scope) {
         guard canReplaceDraft else {
-            notice = replyString("cannotReply")
+            composer.notice = replyString("cannotReply")
             updateControls()
             return
         }
@@ -476,76 +610,83 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         // send a local finding outside the visible scope.
         guard target == scope,
             let reply = AssistantReply(
-                item, source: fullSource, canEdit: [.document, .draft, .project].contains(scope),
+                item, source: fullSource, canEdit: allowsProposals,
                 project: scope == .project ? project : nil)
         else { return }
         replying = reply
         quotedDraft = true
         analyzing = false
-        setDraft("")
+        composer.setDraft("")
         resetNotice()
         panel.question.window?.makeFirstResponder(panel.question)
     }
 
     @objc private func cancelReply() {
         guard request == nil else { return }
+        decisionDraft = nil
         replying = nil
         // Keep typed text editable in this conversation. It still belongs
         // to this source and provider, including after closing the banner.
         quotedDraft = !draft.isEmpty
-        page = analysis.isAnalysis ? .analysis : .chat
+        if analysis.isAnalysis { navigation.showAnalysis() } else { navigation.showConversation() }
         resetNotice()
     }
 
     private var selectedFileNames: String {
-        guard scope == .project, let files = project?.files else { return "" }
-        return files.enumerated().map { index, file in
-            let name = file.url.lastPathComponent
-            let duplicate = files.contains { $0.url != file.url && $0.url.lastPathComponent == name }
-            return "\(index + 1) · " + (duplicate ? file.url.path : name)
+        guard scope == .project, let project else { return "" }
+        return project.files.enumerated().map { index, file in
+            "\(index + 1) · " + project.displayName(file, fullPath: true)
         }.joined(separator: "\n")
     }
 
-    private func renderReply() {
-        panel.replyBanner.isHidden = replying == nil || pending != nil
-        guard let replying else { return }
-        panel.suggestions.isHidden = true
-        let files = scope == .project ? project?.files ?? [] : []
-        let names = selectedFileNames
-        panel.replyTitle.stringValue = replying.question
-        panel.replyTitle.toolTip = names.isEmpty ? replying.question : replying.question + "\n" + names
-        panel.replyFiles.title =
-            files.isEmpty ? replyString("files") : String(format: replyString("count"), files.count)
-        panel.replyFiles.image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: nil)
-        panel.replyFiles.imagePosition = files.isEmpty ? .imageOnly : .imageLeading
-        panel.replyFiles.setAccessibilityLabel(panel.replyFiles.title)
-        panel.replyFiles.toolTip = names.isEmpty ? replyString("filesHelp") : replyString("filesHelp") + "\n" + names
-        panel.replyFiles.setAccessibilityHelp(panel.replyFiles.toolTip)
-        panel.replyTitle.setAccessibilityLabel(replying.question)
-        panel.replyFiles.isHidden = !canIncludeReplyFiles
-        panel.replyFiles.isEnabled = request == nil && !stale
-        panel.replyCancel.isEnabled = request == nil
-    }
-
     func useContext(_ text: String?, for next: Scope) {
+        preparedReview?.cancel()
         guard request == nil, let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            notice = assistantString("No changes or content available.")
+            composer.notice = assistantString("No changes or content available.")
             updateControls()
             return
         }
+        let previous = scope == next && [.draft, .project, .document].contains(next) ? analysis : nil
         if next == .draft, scope == .draft, let provider, analysis.isAnalysis {
             priorDraftFindings[provider] = openFindings
         }
         clearQuotedDraft()
-        consent[next] = nil
+        consent.clear(next)
         conversation.setContext(text, for: next)
         panel.source.removeAllItems()
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
         panel.source.selectItem(withTitle: assistantString(next.rawValue))
         analyzing = false
-        memoryKey = nil
-        page = .chat
+        navigation.detach()
+        navigation.showConversation()
         changeSource()
+        if let previous { analysis.inheritJudgments(from: previous) }
+    }
+
+    private func chooseCheckpoint(_ before: String, latest: String) {
+        guard let host = panel.question.window, host.attachedSheet == nil, proposalReview == nil else { return }
+        let hunks = AssistantCheckpoint.hunks(from: before, to: latest)
+        func include(_ patch: String?) {
+            guard let patch else {
+                useContext(nil, for: .checkpoint)
+                return
+            }
+            checkpointSelection = (latest, patch)
+            useContext(patch, for: .checkpoint)
+        }
+        guard hunks.count > 1 else {
+            include(hunks.first?.patch)
+            return
+        }
+        let sheet = AssistantProposalReview(changes: hunks, document: sourceURL)
+        let key = memoryKey
+        proposals.present(sheet, on: host) { [weak self] confirmed in
+            guard let self, confirmed, !self.closed, self.memoryKey == key, self.request == nil,
+                self.checkpoint?.utf8.elementsEqual(before.utf8) == true,
+                self.currentSource?(self.isWriter ? .draft : .document)?.utf8.elementsEqual(latest.utf8) == true
+            else { return }
+            include(sheet.selectedPatch)
+        }
     }
 
     func restoreCheckpoint(_ before: String) {
@@ -557,7 +698,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if checkpoint == nil { checkpoint = before }
         latestEdit = (provider, after, range)
         refreshMenu()
-        notice = assistantString("Edit applied. Review Since Checkpoint to recheck.")
+        composer.notice = assistantString("Edit applied. Review Since Checkpoint to recheck.")
         updateControls()
     }
 
@@ -565,12 +706,50 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if !isCurrent { invalidate() }
     }
 
+    private let proposals = AssistantProposalSession()
+
+    var openingDraftGroup: AssistantDraftGroup? { proposals.openingGroup }
+
+    func approvedSelection(at url: URL?, item: AssistantEvidence, replacement: String) -> Bool {
+        proposals.approvedSelection(at: url, item: item, replacement: replacement)
+    }
+
+    func registerApprovedDraft(url: URL?, writer: WritingWindow) {
+        guard !stale, scope == .project, let url, let project else { return }
+        proposals.register(writer, at: url, project: project, revision: analysis.revision)
+    }
+
+    func commentRecordingFailed() {
+        composer.notice = suggestionString("recordFailed")
+        updateControls()
+    }
+
     func savedProjectFile(_ url: URL) {
         guard scope == .project,
             project?.files.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true,
             !isCurrent
         else { return }
+        if resumeRemaining(afterSaving: url) { return }
         invalidate()
+    }
+
+    private func resumeRemaining(afterSaving url: URL) -> Bool {
+        guard canReplaceDraft, !stale, analysis.decisionChecks.isEmpty, let old = project,
+            let (next, remaining) = proposals.remaining(afterSaving: url, in: old, analysis: analysis)
+        else { return false }
+        analysis.stale = true
+        project = next
+        useContext(next.source, for: .project)
+        analysis.resume(remaining)
+        navigation.showAnalysis()
+        render()
+        return true
+    }
+
+    static func documentExcerpt(_ text: String) -> String? {
+        guard text.utf8.count > 8192 else { return nil }
+        let prefix = String(text.prefix(2048))
+        return prefix.utf8.count < text.utf8.count ? prefix : nil
     }
 
     /// Keep a selected-files review through a reload of its own document.
@@ -580,9 +759,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if !isCurrent { invalidate() }
         conversation.setContext(text, for: .document)
         conversation.replaceSelection(nil)
-        let prefix = String(text.prefix(2048))
-        conversation.setContext(prefix.utf8.count < text.utf8.count ? prefix : nil, for: .excerpt)
-        consent.removeAll()
+        conversation.setContext(Self.documentExcerpt(text), for: .excerpt)
+        consent.clear()
         panel.source.removeAllItems()
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
         panel.source.selectItem(withTitle: assistantString(scope.rawValue))
@@ -596,12 +774,91 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         invalidate()
     }
 
+    private var validateExploration: (() -> Bool)?
+    var explorationReadinessChanged: (() -> Void)?
+    var validateExploreFiles: ((AssistantProject) async -> Bool)?
+    var canEditExploration: (() -> Bool)?
+    var requiresExploreSourcePreview = false
+    private struct ExplorationReadiness: Equatable {
+        let provider: AssistantProvider?
+        let available: Bool
+        let ready: Bool
+        let sharing: String?
+        let hasConversation: Bool
+    }
+    private var lastExplorationReadiness: ExplorationReadiness?
+
+    var explorationAvailable: Bool {
+        !closed && validateExploration != nil && destination.hasExternal
+    }
+
+    var explorationProvider: AssistantProvider? {
+        #if APP_STORE
+            return nil
+        #else
+            guard explorationAvailable, !stale, scope == .project, !destination.scanning, request == nil,
+                let selected, permission?.mode != .never
+            else { return nil }
+            return selected.provider
+        #endif
+    }
+
+    private func updateExplorationReadiness() {
+        guard validateExploration != nil else { return }
+        #if APP_STORE
+            let sharing: String? = nil
+        #else
+            let sharing = permission?.mode.rawValue
+        #endif
+        let current = ExplorationReadiness(
+            provider: explorationProvider, available: explorationAvailable,
+            ready: !destination.scanning && request == nil && !stale && !closed,
+            sharing: sharing, hasConversation: hasExplorationConversation)
+        guard current != lastExplorationReadiness else { return }
+        lastExplorationReadiness = current
+        explorationReadinessChanged?()
+    }
+
+    // Discovery may display a fallback provider in a new, empty composer.
+    // Only a known destination or an explicit approval may receive the selection.
+    func canExplainSelection(preferred: String?) -> Bool {
+        #if APP_STORE
+            return false
+        #else
+            guard let provider = explorationProvider else { return false }
+            if let preferred { return preferred == AssistantModel.external(provider).preference }
+            return panel.providers.numberOfItems == 1 || requiresApproval
+        #endif
+    }
+
+    func explainExploration() {
+        guard explorationProvider != nil, panel.ready, canReplaceDraft, isShowingChat,
+            !panel.question.isHiddenOrHasHiddenAncestor, let window = panel.question.window,
+            window.isVisible, window.attachedSheet == nil, explorationIsCurrent
+        else { return }
+        analyzing = false
+        explainingPassages = true
+        prepareQuestion(explorationTitle)
+    }
+
+    var explorationIsCurrent: Bool {
+        !closed && !stale && validateExploration != nil && scope == .project && isCurrent
+    }
+
     private var isCurrent: Bool {
+        if validateExploration?() == false { return false }
         if scope == .project { return project?.current == true }
+        if let selectedFeedback, scope == selectedFeedback.scope {
+            return selectedFeedback.source.utf8.elementsEqual(selectedSource.utf8) && selectedFeedback.current()
+        }
         guard let currentSource else { return true }
         switch scope {
         case .checkpoint:
             guard let checkpoint, let latest = currentSource(isWriter ? .draft : .document) else { return false }
+            if let checkpointSelection {
+                return checkpointSelection.source.utf8.elementsEqual(latest.utf8)
+                    && checkpointSelection.patch.utf8.elementsEqual(selectedSource.utf8)
+            }
             return AssistantCheckpoint.changes(from: checkpoint, to: latest)?.utf8.elementsEqual(selectedSource.utf8)
                 == true
         case .excerpt: return currentSource(.document)?.utf8.starts(with: selectedSource.utf8) == true
@@ -610,58 +867,96 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
-    private func invalidate() {
+    private func invalidate(_ reason: AssistantReviewNavigation.Invalidation = .source) {
         if stale { return }
         searchSheet?.close()
-        stale = true
-        analysis.stale = true
-        consent[scope] = nil
+        proposalReview?.close()
+        navigation.invalidate(reason)
+        consent.clear(scope)
         onClearHighlights?()
         request?.cancel()
-        if let sheet = activeAlert?.window, let host = sheet.sheetParent { host.endSheet(sheet, returnCode: .cancel) }
         finish(nil)
     }
 
-    // Git navigation belongs to the pinned comparison. Opening it must not
-    // replace a selected passage or broaden the scope of the next question.
-    func showLocal() {
-        guard request == nil, let summary, summary.input != nil else { return }
-        if changeBrowser == nil {
-            let view = SummaryHost(rootView: ReviewSummaryPane(model: summary))
-            view.sizingOptions = []
-            changeBrowser = view
+    func showLocal() { navigation.showChanges() }
+
+    func showReviewChat() {
+        navigation.showConversation()
+        render()
+    }
+
+    var proposalReview: AssistantProposalReview? { proposals.sheet }
+
+    func reviewProposals(at index: Int) {
+        if navigation.hasBrief, !isShowingChat { onRevealChat?() }
+        guard let host = panel.question.window, host.attachedSheet == nil, proposalReview == nil,
+            request == nil, allowsProposals, !closed, !stale
+        else { return }
+        guard isCurrent else {
+            invalidate()
+            return
         }
-        summary.load()
-        page = .changes
-        render()
+        proposals.review(
+            model: analysis, index: index, project: scope == .project ? project : nil,
+            document: sourceURL, source: fullSource, provider: provider, on: host
+        ) { [weak self] model in
+            guard let self, self.analysis === model, !self.closed, self.request == nil, self.allowsProposals,
+                !self.stale
+            else { return false }
+            self.revalidateSources()
+            return !self.stale
+        }
     }
 
-    @objc private func foldReview() {
-        guard analysis.isAnalysis, request == nil, !closed, page != .changes else { return }
-        page = page == .analysis ? .chat : .analysis
-        render()
+    func refreshReviewActions() {
+        analysis.clearKnowledgeFixes()
+        guard analysis.requestedReviewActions, !analysis.stale, let owner = knowledgeOwner else { return }
+        analysis.findKnowledgeFixes(in: owner, scope: scope, source: fullSource, document: sourceURL) {
+            [weak self, weak model = analysis] in
+            guard let self, let model else { return false }
+            return self.analysis === model && !self.closed && !self.stale && self.request == nil && self.isCurrent
+        }
     }
 
-    @objc private func changePage() {
-        guard pages.indices.contains(panel.modes.indexOfSelectedItem) else { return }
-        page = pages[panel.modes.indexOfSelectedItem]
-        render()
-    }
-
-    private func host(_ model: AssistantOverview) -> NSView {
-        let view = InspectorHost(rootView: AssistantOverviewPane(model: model))
-        view.sizingOptions = []
-        model.canEdit = [.draft, .document, .project].contains(scope)
+    private func configureOverview(_ model: AssistantOverview) {
+        model.presentCanvas = { [weak self, weak model] pages in
+            guard let self, self.analysis === model, !self.closed, let owner = self.knowledgeOwner else { return false }
+            var presentation = pages
+            if self.comparing { presentation.revision = assistantString(Scope.current.rawValue) }
+            return owner.presentEvidence(presentation, returningTo: assistantString("Findings")) != nil
+        }
+        model.onBriefStatus = { [weak self, weak model] status in
+            guard let self, let model, model === self.analysis, self.navigation.hasBrief, !self.closed,
+                !self.isShowingChat, model.briefStatus == status
+            else { return }
+            switch status {
+            case .working:
+                if self.request != nil { self.sendOrStop() }
+            case .notice: self.onRevealChat?()
+            }
+        }
+        model.canEdit = allowsProposals
         model.timeline = scope == .document ? timeline : nil
+        model.revealsSourceOnActivation = [
+            .document, .excerpt, .selection, .draft, .current, .previous, .diff, .diffExcerpts,
+        ].contains(scope)
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
+        model.onReview = { [weak self, weak model] index in
+            guard let self, self.analysis === model else { return }
+            self.reviewProposals(at: index)
+        }
         model.onChange = { [weak self] in
-            self?.updateProgress()
+            self?.navigation.updateProgress()
             self?.updateRelated()
         }
         model.onAction = { [weak self, weak model] action in
             guard let self, let model, !self.closed, self.request == nil, !self.stale,
                 model === self.analysis
             else { return }
+            if self.navigation.hasBrief, !self.isShowingChat {
+                self.onRevealChat?()
+                guard self.isShowingChat, !self.stale, self.analysis === model else { return }
+            }
             guard self.isCurrent else {
                 self.invalidate()
                 return
@@ -670,165 +965,43 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             switch action {
             case .show(let item):
                 if self.onEvidence?(target, [item], 0, true) != true {
-                    self.notice = assistantString("No matching passage in this view.")
+                    self.composer.notice = assistantString("No matching passage in this view.")
                     self.updateControls()
                 }
             case .reply(let item):
                 self.beginReply(item, target: target)
             case .explain(let item):
-                guard self.canReplaceDraft else { return }
+                guard self.canReplaceDraft else {
+                    self.composer.notice = replyString("cannotReply")
+                    self.updateControls()
+                    return
+                }
                 self.prepareQuestion(assistantString("Explain this passage in context.") + "\n" + item.quote)
                 self.quotedDraft = true
             default:
+                switch action {
+                case .history, .replace, .comment:
+                    if target != .project { _ = self.navigation.leaveBrief() }
+                default: break
+                }
                 self.onAction?(
                     target, action, target == .current ? self.conversation.contexts[.current] ?? "" : self.fullSource)
             }
         }
-        return view
-    }
-
-    private func loadPages() {
-        guard memoryKey?.scope != scope || memoryKey?.provider != provider else { return }
-        // Two selected sets can contain identical basenames and bytes.
-        // Keep their proposal targets distinct without sharing absolute paths.
-        var digest = SHA256()
-        if scope == .project, let project {
-            for file in project.files {
-                digest.update(data: Data(file.url.absoluteString.utf8))
-                digest.update(data: Data([0]))
-            }
-        }
-        digest.update(data: Data(fullSource.utf8))
-        let key = AssistantMemory.Key(
-            document: sourceURL, revision: revision, scope: scope, provider: provider,
-            digest: digest.finalize())
-
-        memoryKey = key
-        reviewPage = nil
-        analysis = session.overview(key) { AssistantOverview() }
-        stale = !isCurrent
-        analysis.stale = stale
-        analysisView = host(analysis)
-        page = page == .changes && changeBrowser != nil ? .changes : (analysis.isAnalysis ? .analysis : .chat)
-    }
-
-    private var navigationPage: Page? {
-        page == .chat ? (analysis.isAnalysis ? .analysis : reviewPage) : page
-    }
-
-    private var canStepFinding: Bool {
-        request == nil && pending == nil && !stale && !closed && navigationModel?.stale != true
-    }
-
-    private var navigationModel: AssistantOverview? {
-        switch navigationPage {
-        case .analysis: return analysis
-        default: return nil
-        }
-    }
-
-    private var navigationSummary: ReviewSummaryModel? {
-        guard navigationPage == .changes, changeBrowser is SummaryHost,
-            let summary, summary.available, !summary.showsOverview
-        else { return nil }
-        return summary
-    }
-
-    @objc private func stepFinding(_ sender: NSButton) {
-        guard canStepFinding, let destination = navigationPage else { return }
-        let delta = sender === panel.previousFinding ? -1 : 1
-        if let model = navigationModel, !model.stale {
-            model.go(to: model.selection + delta)
-        } else if let summary = navigationSummary {
-            summary.show((summary.position ?? 0) + delta, comment: false, snapshot: summary.input?.id)
-        } else {
-            return
-        }
-        guard !closed else { return }
-        if page != destination {
-            page = destination
-            renderPages()
-        }
-        updateProgress()
-    }
-
-    private func updateProgress() {
-        let model = navigationModel
-        let file = navigationSummary
-        let count = model?.total ?? file?.brief?.items.count ?? 0
-        let index = model?.selection ?? file?.position ?? 0
-        let previous = file == nil ? overviewString("previous") : summaryString("previousHighlight")
-        let next = file == nil ? overviewString("next") : summaryString("nextHighlight")
-        for (button, title, enabled) in [
-            (panel.previousFinding, previous, index > 0),
-            (panel.nextFinding, next, index + 1 < count),
-        ] {
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
-            button.isHidden = count < 2
-            button.isEnabled = enabled && canStepFinding
-        }
-        let progress = model?.progress ?? file?.progressText ?? ""
-        let prefix = isPull && [.diff, .diffExcerpts].contains(scope) ? assistantString("Current file") + " · " : ""
-        let label = progress.isEmpty ? "" : prefix + progress
-        let position = String(format: overviewString("position"), index + 1, count)
-        let hint = count > 1 && !progress.hasPrefix(position) ? position + " · " + label : label
-        panel.progressLabel.stringValue = label
-        panel.progressLabel.toolTip = hint
-        panel.progressLabel.setAccessibilityValue(hint)
-        panel.progressLabel.isHidden = label.isEmpty
-    }
-
-    private func renderPages() {
-        pages = changeBrowser == nil ? [] : [.changes]
-        pages.append(.chat)
-        if !pages.contains(page) && !(page == .analysis && analysis.isAnalysis) { page = .chat }
-        let active: Page = pending != nil ? .chat : page
-        let control = panel.modes
-        let titles = pages.map { assistantString($0.rawValue) }
-        let review = panel.reviewDisclosure
-        let expanded = active == .analysis
-        review.isHidden = !analysis.isAnalysis || active == .changes
-        review.isEnabled = request == nil
-        review.title = assistantString("Findings")
-        review.image = NSImage(
-            systemSymbolName: expanded ? "chevron.down" : "chevron.forward", accessibilityDescription: nil)
-        review.setAccessibilityExpanded(expanded)
-        review.toolTip = assistantString(expanded ? "Conversation" : "Findings")
-        panel.setPages(titles, progress: !review.isHidden)
-        control.selectItem(at: pages.firstIndex(of: expanded ? .chat : active) ?? 0)
-        control.isEnabled = request == nil && pending == nil
-        control.toolTip = control.titleOfSelectedItem
-        if active != .chat { reviewPage = active }
-        switch active {
-        case .changes: panel.display(changeBrowser)
-        case .analysis: panel.display(analysisView)
-        case .chat: panel.display(nil)
-        }
-        if active != .chat {
-            panel.welcome.isHidden = true
-            panel.transcript.isHidden = true
-        }
-        panel.scopeMenu.isEnabled = request == nil
-        if let primary = panel.suggestions.arrangedSubviews.first as? NSButton {
-            primary.title = assistantString(analysis.isAnalysis ? "Recheck" : actionTitle)
-            primary.toolTip = assistantString(actionTitle)
-            primary.setAccessibilityLabel(primary.title)
-        }
-        updateProgress()
+        if model.requestedReviewActions { refreshReviewActions() }
     }
 
     private func prepareQuestion(_ question: String) {
         guard request == nil, !closed, !stale else { return }
         guard canRunCommand else {
             analyzing = false
-            page = .chat
+            navigation.showConversation()
             render()
             return
         }
-        setDraft(question)
+        composer.setDraft(question)
         if copyOnly {
-            page = .chat
+            navigation.showConversation()
             resetNotice()
             return
         }
@@ -838,25 +1011,20 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var canRunCommand: Bool {
+        if validateExploration != nil { return explorationProvider != nil }
         #if !APP_STORE
-            if permission?.mode == .never { return false }
+            if permission?.mode == .never || destination.needsModelChoice { return false }
         #endif
-        return discovery == nil && (provider != nil || copyOnly)
+        return !destination.scanning && (provider != nil || copyOnly)
     }
 
     var services = Services()
-    private var installations = [AssistantInstallation]()
-    private var discovery: Task<Void, Never>?
-    private var request: Task<Void, Never>?
-    private weak var activeAlert: NSAlert?
-    private var consent = [Scope: Set<AssistantProvider>]()
+    private var consent = AssistantConsent()
     #if !APP_STORE
         private var permission: AssistantPermission? {
             provider?.externalProvider.map { AssistantPermission(provider: $0, defaults: services.defaults) }
         }
-        private var selected: AssistantInstallation? {
-            installations.first { $0.provider == provider?.externalProvider }
-        }
+        private var selected: AssistantInstallation? { destination.selected }
     #endif
 
     init?(
@@ -867,23 +1035,26 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         conversation = AssistantConversation(
             markdown: markdown, diff: diff, selection: selection, current: current, previous: previous)
         if let draft { conversation.setContext(draft, for: .draft) }
-        if let markdown, markdown.utf8.count > 8192 {
-            let prefix = String(markdown.prefix(2048))
-            if prefix.utf8.count < markdown.utf8.count { conversation.setContext(prefix, for: .excerpt) }
-        }
+        if let markdown { conversation.setContext(Self.documentExcerpt(markdown), for: .excerpt) }
         guard let initial = conversation.scopes.first else { return nil }
         scope = initial
         panel = AssistantPanel(document: document)
+        destination = AssistantDestination(panel: panel)
+        composer = AssistantComposer(panel: panel, destination: destination)
+        navigation = AssistantReviewNavigation(panel: panel, document: document)
         super.init(window: panel)
+        navigation.onPageChange = { [weak self] in self?.render() }
         panel.delegate = self
         panel.question.delegate = self
         connect(panel.replyFiles, #selector(includeReplyFiles))
         connect(panel.replyCancel, #selector(cancelReply))
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
-        connect(panel.modes, #selector(changePage))
-        connect(panel.reviewDisclosure, #selector(foldReview))
         panel.related.onRecommendation = { [weak self] matches, checkout, asReply in
-            self?.includeRecommendations(matches, checkout: checkout, asReply: asReply)
+            await self?.includeRecommendations(matches, checkout: checkout, asReply: asReply)
+        }
+        panel.related.onUnavailable = { [weak self] in
+            self?.composer.notice = relatedString("changed")
+            self?.updateControls()
         }
         panel.related.onInclude = { [weak self] urls, asReply in
             guard let self, self.canExtendContext else { return false }
@@ -891,8 +1062,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             guard !asReply || reply != nil else { return false }
             return self.extendContext(urls, reply: reply)
         }
-        connect(panel.previousFinding, #selector(stepFinding(_:)))
-        connect(panel.nextFinding, #selector(stepFinding(_:)))
         connect(panel.source, #selector(changeSource))
         for case let item as NSButton in panel.suggestions.arrangedSubviews {
             connect(item, #selector(suggest(_:)))
@@ -902,6 +1071,19 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         #if !APP_STORE
             connect(panel.sharing, #selector(showSharing))
+            sharing.onInspect = { [weak self] focused in
+                guard let self else { return }
+                let match = focused ? self.matchingContext : nil
+                guard !focused || match != nil else { return }
+                self.previewSharing(focused: match)
+            }
+            connect(panel.setup, #selector(showToolSetup))
+            panel.modelPicker.onChange = { [weak self] in
+                guard let self, self.request == nil, !self.closed else { return }
+                self.refreshModelChoice()
+                self.panel.question.window?.makeFirstResponder(self.panel.question)
+            }
+            panel.modelPicker.onExternalChange = { [weak self] in self?.refreshModelChoice() }
             NotificationCenter.default.addObserver(
                 self, selector: #selector(sharingChanged(_:)), name: AssistantPermission.changed, object: nil)
         #endif
@@ -932,25 +1114,31 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard !isDocked, let content = panel.contentView else { return }
         isDocked = true
         panel.contentView = nil
-        if let menu = panel.more.menu {
-            let close = menu.addItem(
-                withTitle: sidebarString("Close Assistant"), action: #selector(ContentsSidebar.endChat),
-                keyEquivalent: "")
-            close.target = sidebar
-            close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
-        }
         sidebar.attachChat(content)
         rescan()
     }
 
-    func setChatVisible(_ visible: Bool) {
+    func leaveBriefForSource() -> (() -> Void)? { navigation.leaveBrief() }
+
+    /// Discovery can outlast a tab visit. Leave the prepared question in
+    /// place, but require a new Send if the reader leaves before it runs.
+    func cancelDeferredCommand() {
+        dismissSharingPreview()
+        guard afterDiscovery.isPending else { return }
+        afterDiscovery.cancel()
+        updateControls()
+    }
+
+    func setChatVisible(_ visible: Bool, focus: Bool = true) {
+        navigation.setChatVisible(visible)
         isShowingChat = visible
+        defer { updateBriefStatus() }
         if visible {
             revalidateSources()
             refreshHighlights()
-            panel.question.window?.makeFirstResponder(panel.question)
+            if focus { panel.question.window?.makeFirstResponder(panel.question) }
         } else {
-            summaryAfterDiscovery = false
+            cancelDeferredCommand()
             onClearHighlights?()
         }
     }
@@ -982,7 +1170,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             return
         }
         if scroll {
-            notice = assistantString("No matching passage in this view.")
+            composer.notice = assistantString("No matching passage in this view.")
             updateControls()
         }
     }
@@ -994,25 +1182,28 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func windowWillClose(_ notification: Notification) { endSession() }
 
     private func endSession() {
+        preparedReview?.cancel()
         guard !closed else { return }
         closed = true
+        dismissSharingPreview()
+        analysis.clearKnowledgeFixes()
+        navigation.close()
+        matching.clear()
         panel.related.cancel()
-        inclusion?.cancel()
         searchSheet?.close()
+        proposalReview?.close()
         onClearHighlights?()
         #if !APP_STORE
+            sharing.update(permission: nil, enabled: false, requiresApproval: false)
             NotificationCenter.default.removeObserver(self, name: AssistantPermission.changed, object: nil)
         #endif
-        discovery?.cancel()
+        destination.cancel()
         request?.cancel()
-        if let sheet = activeAlert?.window, let host = sheet.sheetParent {
-            host.endSheet(sheet, returnCode: .cancel)
-        }
         panel.parent?.removeChildWindow(panel)
         onClose?()
     }
 
-    private var draft: String { panel.question.string.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var draft: String { composer.draft }
     private var openFindings: String {
         return analysis.openInterpretations.prefix(4).map { String($0.prefix(220)) }.joined(separator: "\n")
     }
@@ -1024,17 +1215,17 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         return scope
     }
 
-    var sharedContent: String { makeRequest(contentOnly: true) }
-    private var prompt: String { makeRequest(contentOnly: false) }
+    var sharedContent: String { makeRequest(contentOnly: true, focused: focusedRequest) }
+    private var prompt: String { makeRequest(contentOnly: false, focused: focusedRequest) }
 
-    private func makeRequest(contentOnly: Bool) -> String {
+    private func makeRequest(contentOnly: Bool, focused: AssistantDocumentContext?) -> String {
         if let replying { return replying.prompt(answer: draft, source: selectedSource, contentOnly: contentOnly) }
         let target = scope
         let query =
             analyzing && (draft.isEmpty || draft == assistantString(actionTitle))
             ? target.summaryQuestion : draft
         var state: String?
-        if !analyzing, analysis.isAnalysis {
+        if !analyzing, analysis.isAnalysis, focused == nil {
             state =
                 String(
                     format: assistantString("Remaining findings: %ld of %ld."), analysis.aiRemaining, analysis.aiTotal)
@@ -1049,22 +1240,27 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             state = [state, assistantString("Last approved edit in this draft:") + " " + String(selectedSource[span])]
                 .compactMap { $0 }.joined(separator: "\n")
         }
-        let instructions = provider == .onDevice ? assistantString("local.analysis") : AssistantOverview.instructions
-        let quality = assistantString(
-            "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact."
-        )
-        return conversation.prompt(
+        if validateExploration != nil, target == .project, let highlight = project?.highlight {
+            state = [assistantString("Selection") + "\n" + highlight, state].compactMap { $0 }.joined(separator: "\n\n")
+        }
+        let request = conversation.prompt(
             query, scope: target, provider: provider,
             includeCitations: !copyOnly && !(analyzing && provider == .onDevice),
-            instructions: analyzing ? instructions + "\n" + quality : nil, state: state, contentOnly: contentOnly)
+            instructions: analyzing ? AssistantConversation.analysisInstructions(for: provider) : nil,
+            state: state, contentOnly: contentOnly, focused: focused, explainPassages: explainingPassages,
+            exploring: validateExploration != nil && !analyzing)
+        guard target == .project, provider == .onDevice, !analyzing, !contentOnly, let project
+        else { return request }
+        return project.recheckPrompt(request, question: query)
     }
 
     /// Reusing the reader window keeps the other threads intact. A new
     /// selection must never inherit a session grant from the previous passage.
     func replaceSelection(_ text: String?) -> Bool {
+        preparedReview?.cancel()
         guard request == nil else { return false }
-        consent.removeValue(forKey: .selection)
-        memoryKey = nil
+        consent.clear(.selection)
+        navigation.replaceSelection()
         clearQuotedDraft()
         conversation.replaceSelection(text)
         panel.source.removeAllItems()
@@ -1083,33 +1279,55 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     @objc private func changeSource() {
+        preparedReview?.cancel()
         let index = panel.source.indexOfSelectedItem
         guard conversation.scopes.indices.contains(index) else { return }
         let next = conversation.scopes[index]
         panel.question.resetDraftHistory()
-        if next != scope, !draft.isEmpty, let external = provider?.externalProvider { consent[next]?.remove(external) }
+        if next != scope, !draft.isEmpty {
+            if let external = provider?.externalProvider { consent.revoke(external, for: next) }
+            if scope == .selection || scope == .diffExcerpts || (scope == .excerpt && next == .document) {
+                confirmDraftScope = true
+            }
+        }
         if scope == .diffExcerpts || next == .diffExcerpts, draft == scope.summaryQuestion {
-            setDraft(next.summaryQuestion)
+            composer.setDraft(next.summaryQuestion)
         }
         if scope != next {
             clearQuotedDraft()
             analyzing = false
-            page = .chat
+            navigation.showConversation()
         }
         scope = next
         resetNotice()
     }
 
     private func resetNotice() {
-        summaryAfterDiscovery = false
-        notice = nil
+        afterDiscovery.cancel()
+        composer.notice = nil
         render()
         showEvidence(scroll: false)
         panel.question.window?.makeFirstResponder(panel.question)
     }
 
     @objc private func suggest(_ sender: NSButton) {
+        if !draft.isEmpty {
+            guard let context = matchingContext else { return }
+            focusedRequest = context
+            sendOrStop()
+            if request == nil { focusedRequest = nil }
+            return
+        }
         guard canReplaceDraft, canRunCommand, !stale else { return }
+        if canRecheckSavedChanges {
+            analyzing = false
+            prepareQuestion(assistantDecisionString("recheckQuestion"))
+            return
+        }
+        if validateExploration != nil {
+            explainExploration()
+            return
+        }
         if analysisScope == .diffExcerpts && scope == .diff {
             focusDiff(.diffExcerpts)
         } else if analysisScope == .excerpt && scope == .document {
@@ -1120,10 +1338,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         prepareQuestion(assistantString(actionTitle))
     }
 
-    private var editingDraft: Bool {
-        if panel.question.isWritingToolsActive { return true }
-        return panel.question.hasMarkedText()
+    private var canRecheckSavedChanges: Bool {
+        guard scope == .project, let project, let provider, validateExploration == nil,
+            conversation.turns(scope: scope, provider: provider).isEmpty
+        else { return false }
+        return proposals.canRecheck(project, provider: provider)
     }
+
+    private var editingDraft: Bool { composer.editingDraft }
 
     var canReplaceDraft: Bool {
         !closed && request == nil && replying == nil && draft.isEmpty && !editingDraft
@@ -1131,15 +1353,27 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     /// Keep the exact editable text, including indentation. A request already
     /// sent to a provider must never reappear as an unsent question.
-    var unsentQuestion: String? {
-        guard !closed, !quotedDraft, !scope.sensitive, pending == nil, !oversized, !draft.isEmpty else { return nil }
-        return panel.question.string
+    struct QuestionDraft {
+        let text: String
+        let scope: Scope
+        let destination: String?
+        let confirmScope: Bool
     }
 
-    func restoreQuestion(_ text: String) {
+    var unsentQuestion: QuestionDraft? {
+        guard !closed, !quotedDraft, !scope.sensitive, pending == nil, !oversized, !draft.isEmpty else { return nil }
+        let focused = conversation.turns(scope: scope, provider: provider).last?.focused == true
+        return QuestionDraft(
+            text: panel.question.string, scope: scope, destination: provider?.preference ?? destination.preferredModel,
+            confirmScope: confirmDraftScope || focused || scope == .selection)
+    }
+
+    func restoreQuestion(_ question: QuestionDraft) {
         guard canReplaceDraft else { return }
-        setDraft(text)
-        notice = assistantString("Question restored. Check the context before sending.")
+        destination.restore(question.destination)
+        confirmDraftScope = question.confirmScope || question.scope != scope || question.destination == nil
+        composer.setDraft(question.text)
+        composer.notice = assistantString("Question restored. Check the context before sending.")
         updateControls()
     }
 
@@ -1148,8 +1382,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func prepareChangeSummary() -> Bool {
         guard canReplaceDraft, conversation.scopes.contains(.diff) else { return false }
         focusDiff(.diff)
-        if discovery != nil {
-            summaryAfterDiscovery = true
+        if destination.scanning {
+            afterDiscovery.prepare(.summary, defaults: services.defaults)
+            updateControls()
         } else {
             runSummaryIfReady()
         }
@@ -1161,12 +1396,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.source.selectItem(at: index)
         scope = source
         analyzing = true
-        setDraft(source.summaryQuestion)
+        composer.setDraft(source.summaryQuestion)
         resetNotice()
     }
 
     private func runSummaryIfReady() {
-        summaryAfterDiscovery = false
+        afterDiscovery.cancel()
         guard isShowingChat, !closed, request == nil,
             scope == .diff, draft == scope.summaryQuestion, !editingDraft
         else { return }
@@ -1181,34 +1416,55 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard !question.isEmpty else { return true }
         guard draft.isEmpty, replying == nil else { return false }
         analyzing = false
-        setDraft(question)
+        composer.setDraft(question)
         resetNotice()
         return true
     }
 
     private func clearQuotedDraft() {
+        decisionDraft = nil
         replying = nil
         guard quotedDraft else { return }
         quotedDraft = false
-        setDraft("")
-    }
-
-    private func setDraft(_ text: String) {
-        panel.question.resetDraftHistory()
-        panel.question.string = text
-        panel.question.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
-        panel.question.scrollRangeToVisible(panel.question.selectedRange())
+        composer.setDraft("")
     }
 
     func textDidChange(_ notification: Notification) {
+        dismissSharingPreview()
+        if request == nil { decisionDraft?.edited = true }
+        if confirmDraftScope && draft.isEmpty && !editingDraft {
+            confirmDraftScope = false
+            #if !APP_STORE
+                updateSharingControl()
+            #endif
+        }
+        preparedReview?.cancel()
         analyzing = false
-        summaryAfterDiscovery = false
-        notice = nil
+        afterDiscovery.cancel()
+        composer.notice = nil
         updateControls()
     }
 
+    private func welcomeState(project: AssistantProject?) -> AssistantPanel.Welcome {
+        if destination.scanning { return .looking }
+        if !destination.hasModels { return .setup }
+        guard let provider else { return .choose }
+        if let project { return .project(project, paths: selectedFileNames) }
+        return .ask(scope, onDevice: provider == .onDevice)
+    }
+
+    private func dismissSharingPreview() {
+        #if !APP_STORE
+            sharingPreview?.close()
+            sharingPreview = nil
+        #endif
+    }
+
     private func render() {
-        loadPages()
+        dismissSharingPreview()
+        navigation.activate(
+            scope: scope, provider: provider, project: project, source: fullSource,
+            isCurrent: isCurrent, configure: configureOverview)
         let turns = conversation.turns(scope: scope, provider: provider)
         panel.question.placeholder =
             replying == nil
@@ -1216,73 +1472,37 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             : replyString("answerPlaceholder")
         panel.question.setAccessibilityLabel(panel.question.placeholder)
         panel.transcript.show(
-            turns, provider: provider?.title ?? "", pending: analyzing && pending != nil ? "" : pending)
+            turns, provider: provider?.title ?? "", pending: analyzing && pending != nil ? "" : pending,
+            project: scope == .project ? project : nil, stale: stale)
         let showingFiles = scope == .project && project != nil && !stale
         panel.welcome.isHidden = pending != nil || !turns.isEmpty || (replying != nil && !showingFiles)
         panel.transcript.isHidden = !panel.welcome.isHidden
-        let heading: String
-        let detail: String
-        if discovery != nil {
-            heading = "Looking for assistants…"
-            detail = assistantString("You can start writing your question.")
-        } else if models.isEmpty {
-            heading = "Set up an assistant"
-            #if APP_STORE
-                detail = localHint
-            #else
-                detail = localHint + "\n" + assistantString("setupHelp")
-            #endif
-        } else if provider == nil {
-            heading = "Choose an assistant"
-            detail = assistantString("unavailableHelp")
-        } else if showingFiles, let project {
-            heading = "Selected files"
-            // Keep the composer visible in compact panels. The file-count button lists every path.
-            let names = project.files.prefix(3).map { file in
-                let name = file.url.lastPathComponent
-                let duplicate = project.files.contains { $0.url != file.url && $0.url.lastPathComponent == name }
-                return duplicate ? file.url.deletingLastPathComponent().lastPathComponent + "/" + name : name
-            }
-            detail = (names + (project.files.count > names.count ? ["…"] : [])).joined(separator: "\n")
-        } else {
-            switch scope {
-            case .selection: heading = "Ask about this passage"
-            case .document, .current, .previous, .project, .draft, .notes, .feedback, .checkpoint, .excerpt:
-                heading = "Ask about this document"
-            case .diff, .diffExcerpts: heading = "Ask about these changes"
-            }
-            if provider == .onDevice {
-                detail = localWelcome
-            } else {
-                detail = assistantString("welcome.question")
-            }
+        if !panel.welcome.isHidden {
+            panel.showWelcome(
+                welcomeState(project: showingFiles ? project : nil), localHint: destination.localHint,
+                exploring: validateExploration != nil)
         }
-        panel.heading.stringValue = assistantString(heading)
-        panel.detail.maximumNumberOfLines = showingFiles && heading == "Selected files" ? 4 : 0
-        panel.detail.toolTip = showingFiles ? selectedFileNames : nil
-        panel.detail.stringValue = detail
         let busy = request != nil
-        renderPages()
-        renderReply()
-        panel.sharing.isHidden = provider?.externalProvider == nil
+        if analysis.composingReply != (replying != nil) { analysis.composingReply = replying != nil }
+        navigation.render(busy: busy, pending: pending != nil)
+        composer.showReply(
+            replying, files: scope == .project ? project?.files ?? [] : [], names: selectedFileNames,
+            canIncludeReplyFiles: canIncludeReplyFiles, pending: pending != nil, busy: busy, stale: stale)
+        destination.render(busy: busy, defaults: services.defaults)
         #if !APP_STORE
             updateSharingControl()
         #endif
-        panel.setReady(!busy && discovery == nil)
-        panel.providers.isEnabled = !busy && discovery == nil && !models.isEmpty
+        panel.setReady(!busy && !destination.scanning)
         panel.question.isEditable = !busy
         panel.source.toolTip = panel.source.titleOfSelectedItem
         panel.source.isEnabled = !busy && conversation.scopes.count > 1
-        panel.progress.indicate(
-            discovery != nil
-                ? assistantString("Looking for assistants…")
-                : busy ? assistantString("Waiting for a reply…") : nil)
         updateControls()
     }
 
     private var relatedReply: AssistantReply? {
         let index = analysis.selection
-        guard page == .analysis, canReplaceDraft, !analysis.stale, analysis.status[index] == nil,
+        guard navigation.showingAnalysis, canReplaceDraft, !analysis.stale, analysis.status[index] == nil,
+            analysis.knowledgeFixes[index] == nil,
             analysis.findings.items.indices.contains(index)
         else { return nil }
         return AssistantReply(
@@ -1292,222 +1512,178 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func updateRelated() {
         let included = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
+        let canExtend = canExtendContext
         let suggest =
             scope == .document && analysis.fullAnalysis && !analysis.loading && !analysis.stale
             && analysis.revision != rejectedSuggestions && allowsProjectSuggestions()
-            && canExtendContext && provider != nil
+            && canExtend && provider != nil
         panel.related.update(
-            document: sourceURL, source: canExtendContext ? conversation.contexts[.document] : nil,
+            document: sourceURL, source: canExtend ? conversation.contexts[.document] : nil,
             root: relatedRoot?(), included: included, enabled: request == nil && !stale && provider != nil,
-            offerReply: canExtendContext && relatedReply != nil,
+            offerReply: canExtend && relatedReply != nil,
             analysis: suggest ? analysis.revision : nil,
             evidence: suggest ? analysis.findings.items.prefix(12).flatMap { $0.evidence.map(\.quote) } : [])
     }
 
+    private var canFocusQuestion: Bool {
+        guard scope == .document, !isWriter, !stale, !closed, !analyzing, !runningCommand,
+            !editingDraft, !copyOnly, request == nil, replying == nil, canRunCommand,
+            !oversized, !draft.isEmpty, (2049...524288).contains(selectedSource.utf8.count)
+        else { return false }
+        // A follow-up may depend on the previous answer. Never silently omit it.
+        return conversation.turns(scope: scope, provider: provider).isEmpty
+    }
+
+    private var matchingContext: AssistantDocumentContext? {
+        guard canFocusQuestion else { return nil }
+        return matching.result(for: draft, source: selectedSource)
+    }
+
     private func updateControls() {
-        defer { panel.updateComposer() }
+        defer {
+            updateBriefStatus()
+            updateExplorationReadiness()
+        }
         updateRelated()
         let tooLong = oversized
         let hasQuestion = tooLong || !draft.isEmpty
-        panel.suggestions.isHidden = hasQuestion || request != nil || replying != nil || !canRunCommand || stale
-        for case let button as NSButton in panel.suggestions.arrangedSubviews {
-            button.isEnabled = !panel.suggestions.isHidden
-        }
-        let busy = request != nil
-        let approved = provider?.externalProvider.map { consent[scope]?.contains($0) == true } ?? false
-        let history = !conversation.turns(scope: scope, provider: provider).isEmpty
-        panel.reset.isEnabled = !busy && provider != nil && (approved || history || hasQuestion || analysis.isAnalysis)
-        panel.reset.isHidden = !panel.reset.isEnabled
-        panel.more.isHidden = !isDocked && panel.reset.isHidden
-        panel.recovery.isHidden = true
-        if busy {
-            panel.submit.title = assistantString("Stop")
-        } else if copyOnly {
-            panel.submit.title = assistantString("Copy Question and Context")
-        } else if provider == .onDevice {
-            panel.submit.title = assistantString("Ask")
+        if canFocusQuestion {
+            matching.prepare(question: draft, source: selectedSource) { [weak self] in self?.updateControls() }
         } else {
-            panel.submit.title =
-                provider.map { assistantString("Send to %@").replacingOccurrences(of: "%@", with: $0.title) }
-                ?? assistantString("Send")
+            matching.clear()
         }
+        let offer = matching.context != nil
+        let title = offer ? "focused.ask" : analysis.isAnalysis ? "Recheck" : actionTitle
+        let exploring = validateExploration != nil
+        let canSuggest = request == nil && replying == nil && canRunCommand && !stale
+        let busy = request != nil
+        let approved = provider?.externalProvider.map { consent.contains($0, for: scope) } ?? false
+        let history = !conversation.turns(scope: scope, provider: provider).isEmpty
+        let recheck = !hasQuestion && canRecheckSavedChanges
+        let edits = exploring && allowsProposals && provider != nil && canSuggest
+        panel.transcript.offerPreparation(edits && !hasQuestion && hasExplanation) { [weak self] in
+            self?.prepareFromExplanation()
+        }
+        composer.showActions(
+            title: recheck ? assistantDecisionString("recheck") : exploring ? explorationTitle : assistantString(title),
+            hint: exploring
+                ? passageString(hasCheckedPassages ? "explainHint" : "explainPinHint")
+                : recheck
+                    ? assistantDecisionString("recheckQuestion")
+                    : assistantString(offer ? "focused.limit" : actionTitle),
+            offer: (!hasQuestion || offer) && canSuggest && !(exploring && history) && composer.recovery == nil,
+            canSuggestEdits: edits && !panel.transcript.offersPreparation,
+            canReset: !busy && provider != nil && (approved || history || hasQuestion || analysis.isAnalysis),
+            canChangeProvider: canChangeProvider)
         #if APP_STORE
             let blocked = false
         #else
             let blocked = permission?.mode == .never
         #endif
-        panel.submit.isEnabled =
-            busy || (!stale && !blocked && discovery == nil && (provider != nil || copyOnly) && hasQuestion && !tooLong)
-        if stale {
-            if scope == .project && needsFileSelection {
-                panel.status.stringValue = assistantString("Some files are no longer available.")
-                panel.recovery.title = assistantString("Choose Markdown Files…")
-                panel.recovery.isHidden = false
-            } else if scope == .checkpoint, let checkpoint, let latest = currentSource?(isWriter ? .draft : .document),
-                latest.utf8.elementsEqual(checkpoint.utf8)
-            {
-                panel.status.stringValue = assistantString("No changes or content available.")
-            } else if canRefreshContext {
-                panel.status.stringValue = assistantString("Source changed.")
-                panel.recovery.title = assistantString("Refresh Context")
-                panel.recovery.isHidden = false
-            } else {
-                panel.status.stringValue = assistantString(
-                    comparing ? "Reopen the comparison to refresh it." : "Source changed. Reopen Assistant.")
-            }
-            return
-        }
-        if tooLong && !busy {
-            panel.status.stringValue = assistantString("Please shorten your question.")
-            return
-        }
-        if panel.ready && (provider == nil || rescanNeeded) && !(copyOnly && availability == .unsupported) {
-            panel.recovery.title = assistantString("Rescan")
-            panel.recovery.isHidden = false
-        }
-        if provider == nil {
-            if copyOnly {
-                panel.status.stringValue =
-                    notice ?? assistantString("Copy your question and context to use in another app.")
-            } else if panel.ready {
-                panel.status.stringValue =
-                    notice
-                    ?? assistantString(models.isEmpty ? "No assistant available." : "Preferred assistant unavailable.")
-            } else {
-                panel.status.stringValue = notice ?? ""
-            }
-            return
-        }
-        if blocked && !busy {
-            panel.status.stringValue = assistantString("Sending blocked. Use the lock to change sharing.")
-            return
-        }
-        if !busy && !conversation.hasRecentContext(scope: scope, provider: provider) {
-            panel.status.stringValue =
-                notice ?? assistantString("Last exchange too long to include. Ask a standalone question.")
-        } else {
-            panel.status.stringValue = notice ?? ""
-        }
+        let discovery = destination.scanning ? assistantString("Looking for assistants…") : nil
+        let activity = afterDiscovery.isPending ? discovery : request?.activity
+        panel.showProgress(request?.awaitingPermission == true ? nil : discovery ?? activity)
+        composer.showSubmission(
+            activity: activity, submitted: pending != nil, blocked: blocked, stale: staleSource, exploring: exploring,
+            hasRecentContext: conversation.hasRecentContext(scope: scope, provider: provider))
     }
 
-    private var localWelcome: String {
-        #if !APP_STORE
-            let choices = models.compactMap(\.externalProvider).filter {
-                AssistantPermission(provider: $0, defaults: services.defaults).mode != .never
+    private func updateBriefStatus() {
+        var status: AssistantOverview.BriefStatus?
+        if !isShowingChat, navigation.hasBrief, !stale {
+            if let request {
+                status = .working(panel.status.stringValue, request: request.id)
+            } else if let notice = composer.notice {
+                status = .notice(notice)
             }
-            if !choices.isEmpty {
-                let names = choices.map(\.title).formatted(.list(type: .or))
-                return localHint + "\n"
-                    + assistantString("local.reviewHint").replacingOccurrences(of: "%@", with: names)
-            }
-        #endif
-        return localHint
+        }
+        if analysis.briefStatus != status { analysis.briefStatus = status }
     }
 
-    private var localHint: String { availability.hint }
+    private var staleSource: AssistantComposer.StaleSource? {
+        guard let reason = navigation.invalidation else { return nil }
+        if case .decision(let message) = reason { return .decision(message) }
+        if scope == .project && needsFileSelection { return .files }
+        if scope == .checkpoint, let checkpoint, let latest = currentSource?(isWriter ? .draft : .document),
+            latest.utf8.elementsEqual(checkpoint.utf8)
+        {
+            return .unchanged
+        }
+        if canRefreshContext { return .refresh }
+        if validateExploration != nil { return .exploration }
+        return comparing ? .comparison : .unavailable
+    }
 
     func rescan() {
-        guard request == nil, discovery == nil else { return }
-        #if !APP_STORE
-            // Capture the default before discovery. A change in Settings only affects new chats.
-            if panel.providers.numberOfItems == 0 {
-                preferredModel =
-                    services.defaults.string(forKey: AssistantModel.defaultKey)
-                    ?? services.defaults.string(forKey: AssistantModel.lastUsedKey)
-            }
-        #endif
-        let discover = services.discover
-        let check = services.availability
-        discovery = Task { [weak self] in
-            let (local, available) = await AssistantInstallation.scan(availability: check, installations: discover)
-            guard !Task.isCancelled, let self else { return }
-            discovery = nil
-            availability = local
-            installations = available
-            models = (local == .available ? [.onDevice] : []) + available.map { .external($0.provider) }
-            // A missing model must never route its draft to a different provider on rescan.
-            if let preferredModel {
-                provider = models.first { $0.preference == preferredModel }
-            } else {
-                provider = models.first
-                preferredModel = provider?.preference
-            }
-            #if APP_STORE
-                copyOnly = models.isEmpty
-            #endif
-            let menu = panel.providers
-            menu.removeAllItems()
-            menu.addItems(withTitles: models.map(\.title))
-            for (idx, model) in models.enumerated() {
-                menu.item(at: idx)?.toolTip =
-                    available.first { $0.provider == model.externalProvider }?.executable.path ?? localHint
-            }
-            menu.toolTip = provider == .onDevice || models.isEmpty ? localHint : assistantString("Assistant")
-            if local != .available && !models.isEmpty {
-                menu.autoenablesItems = false
-                menu.addItem(withTitle: AssistantModel.onDevice.title)
-                menu.lastItem?.isEnabled = false
-                menu.lastItem?.toolTip = localHint
-            }
-            if let provider {
-                menu.selectItem(withTitle: provider.title)
-            } else {
-                menu.insertItem(withTitle: assistantString("Assistant"), at: 0)
-                menu.selectItem(at: 0)
-            }
+        guard request == nil, !destination.scanning, !closed else { return }
+        guard !(stale && quotedDraft) else { return }
+        if panel.providers.numberOfItems > 0 { composer.notice = nil }
+        consent.clear()
+        destination.rescan(
+            exploring: validateExploration != nil, defaults: services.defaults, check: services.availability,
+            discover: services.discover
+        ) { [weak self] in
+            guard let self, !closed else { return }
+            let action = afterDiscovery.take(in: panel.parent ?? panel.question.window, defaults: services.defaults)
             render()
             showEvidence(scroll: false)
-            if summaryAfterDiscovery { runSummaryIfReady() }
+            switch action {
+            case .summary: runSummaryIfReady()
+            case .comments(let originalScope, let question):
+                guard isShowingChat, request == nil, !editingDraft, scope == originalScope, draft == question,
+                    canRunCommand, !copyOnly
+                else { return }
+                sendOrStop()
+            case nil: acceptPreparedReview()
+            }
         }
-        notice = nil
-        consent.removeAll()
-        if panel.providers.numberOfItems == 0 { panel.providers.addItem(withTitle: assistantString("Assistant")) }
         render()
     }
 
     #if !APP_STORE
+        private func refreshModelChoice() {
+            guard !closed, request == nil, provider?.externalProvider != nil else { return }
+            if composer.notice == assistantString("model.rejected") { composer.notice = nil }
+            updateControls()
+        }
+
+        private var requiresApproval: Bool {
+            if requiresExploreSourcePreview { return true }
+            let wasFocused =
+                scope == .document && conversation.turns(scope: scope, provider: provider).last?.focused == true
+            return AssistantConsent.requiresSingleUse(
+                scope: scope, mode: permission?.mode, focused: focusedRequest != nil,
+                expanding: confirmDraftScope || wasFocused, writer: isWriter,
+                verifiedExploration: validateExploration != nil && validateExploreFiles != nil ? project : nil)
+        }
+
+        private var sharingRequest: AssistantConsent.Request? {
+            guard let selected, let permission, permission.provider == selected.provider else { return nil }
+            return .init(
+                installation: selected, mode: permission.mode, scope: scope,
+                singleUse: requiresApproval, ordinaryQuestion: !analyzing && replying == nil)
+        }
+
+        private lazy var sharing = AssistantSharingMenu(button: panel.sharing)
+
         private func updateSharingControl() {
-            let button = panel.sharing
-            button.isEnabled = permission != nil && discovery == nil && activeAlert == nil
-            let title = permission?.menuTitle ?? assistantString("Sharing")
-            let mode = permission?.mode ?? .ask
-            let symbol: String
-            switch mode {
-            case .ask: symbol = "lock"
-            case .always: symbol = "lock.open"
-            case .never: symbol = "lock.slash"
-            }
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            button.setAccessibilityLabel(title)
-            button.setAccessibilityValue(mode.title)
-            button.toolTip = title + " · " + mode.title + " · " + assistantString("All documents")
+            sharing.update(
+                permission: permission,
+                enabled: !closed && !destination.scanning && request?.awaitingPermission != true,
+                requiresApproval: requiresApproval)
         }
 
         func sharingMenu() -> NSMenu? {
-            guard let permission, let provider = provider?.externalProvider else { return nil }
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            let heading = permission.menuTitle + " · " + assistantString("All documents")
-            menu.addItem(withTitle: heading, action: nil, keyEquivalent: "").isEnabled = false
-            menu.addItem(.separator())
-            for mode in AssistantPermission.Mode.allCases {
-                let item = menu.addItem(withTitle: mode.title, action: #selector(setSharing(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = mode
-                item.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
-                item.state = permission.mode == mode ? .on : .off
-            }
-            if !draft.isEmpty && !oversized && !stale && panel.ready && permission.mode != .never {
-                menu.addItem(.separator())
-                let inspect = menu.addItem(
-                    withTitle: assistantString("Review Shared Content"), action: #selector(inspectSharing),
-                    keyEquivalent: "")
-                inspect.target = self
-            }
-            return menu
+            guard let permission else { return nil }
+            return sharing.menu(
+                permission: permission, requiresApproval: requiresApproval,
+                canInspect: !draft.isEmpty && !oversized && !stale && panel.ready && !destination.needsModelChoice,
+                matching: matchingContext != nil)
         }
 
-        @objc private func inspectSharing() {
+        private(set) weak var sharingPreview: NSPopover?
+
+        private func previewSharing(focused: AssistantDocumentContext?) {
             guard panel.ready, !closed, !draft.isEmpty, !oversized, let provider = provider?.externalProvider,
                 permission?.mode != .never, !stale
             else { return }
@@ -1515,8 +1691,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 invalidate()
                 return
             }
-            AssistantPermission.showContent(
-                sharedContent, context: provider.title + " · " + assistantString(scope.rawValue), from: panel.sharing)
+            let content = makeRequest(contentOnly: true, focused: focused)
+            guard !content.isEmpty else { return }
+            let label = assistantString(focused == nil ? scope.rawValue : "focused.label")
+            sharingPreview?.close()
+            sharingPreview = AssistantPermission.showContent(
+                content, context: provider.title + " · " + label, from: panel.sharing)
         }
 
         @objc private func showSharing() {
@@ -1525,34 +1705,21 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 positioning: nil, at: NSPoint(x: 0, y: panel.sharing.bounds.minY - 4), in: panel.sharing)
         }
 
-        @objc private func setSharing(_ item: NSMenuItem) {
-            guard !closed, panel.sharing.isEnabled, let provider = provider?.externalProvider,
-                item.identifier?.rawValue == provider.rawValue,
-                let mode = item.representedObject as? AssistantPermission.Mode
-            else { return }
-            permission?.mode = mode
-        }
-
         @objc private func sharingChanged(_ notification: Notification) {
             guard !closed, let defaults = notification.object as? UserDefaults, defaults === services.defaults,
                 let changed = notification.userInfo?["provider"] as? AssistantProvider
             else { return }
-            for key in Array(consent.keys) { consent[key]?.remove(changed) }
-            if provider == .onDevice, discovery == nil {
-                panel.detail.stringValue = localWelcome
+            consent.revoke(changed)
+            if provider == .onDevice, !destination.scanning {
+                panel.detail.stringValue = destination.localHint
             }
             guard changed == provider?.externalProvider else { return }
+            sharingPreview?.close()
             searchSheet?.close()
             // A sheet opened under the old policy must never authorize the new one.
-            if let alert = activeAlert {
-                request?.cancel()
-                if let host = alert.window.sheetParent { host.endSheet(alert.window, returnCode: .cancel) }
-                finish(nil)
-            } else if permission?.mode == .never, let request {
-                // A request may still be verifying the executable. Stop it
-                // before launch and ignore any reply already on the way.
+            if let request {
                 request.cancel()
-                finish("Stopped waiting. A sent message can’t be recalled.")
+                finish(request.awaitingPermission ? nil : request.stoppedNotice)
             }
             updateSharingControl()
             updateControls()
@@ -1560,260 +1727,402 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     #endif
 
+    // Cancel Reply keeps the author's words in the composer. Treat that
+    // text as part of this provider's exchange until it is sent or cleared.
+    private var canChangeProvider: Bool {
+        !closed && request == nil && !destination.scanning && destination.hasModels && replying == nil
+            && (!quotedDraft || (draft.isEmpty && !editingDraft))
+    }
+
     @objc private func changeProvider() {
-        guard request == nil, discovery == nil,
-            let model = models.first(where: { $0.title == panel.providers.titleOfSelectedItem })
-        else { return }
-        if provider == nil { panel.providers.removeItem(at: 0) }
-        if provider != model {
+        let previous = provider
+        guard let model = destination.select(allowed: canChangeProvider, defaults: services.defaults) else { return }
+        preparedReview?.cancel()
+        if previous != model {
             panel.related.clearRecommendations()
             clearQuotedDraft()
             panel.question.resetDraftHistory()
         }
-        provider = model
-        if !draft.isEmpty, let external = model.externalProvider { consent[scope]?.remove(external) }
-        panel.providers.selectItem(withTitle: model.title)
-        panel.providers.toolTip = model == .onDevice ? localHint : assistantString("Assistant")
-        preferredModel = model.preference
-        services.defaults.set(model.preference, forKey: AssistantModel.lastUsedKey)
+        if !draft.isEmpty, let external = model.externalProvider { consent.revoke(external, for: scope) }
         resetNotice()
     }
 
     @objc private func newChat() {
+        preparedReview?.reset()
         guard request == nil, let provider else { return }
         panel.related.clearRecommendations()
+        decisionDraft = nil
         replying = nil
         if scope == .draft {
             priorDraftFindings[provider] = nil
             latestEdit = nil
         }
-        if let memoryKey { session.forget(memoryKey) }
-        memoryKey = nil
+        navigation.resetConversation()
         quotedDraft = false
         analyzing = false
-        page = .chat
+        navigation.showConversation()
+        confirmDraftScope = false
         conversation.clear(scope: scope, provider: provider)
-        if let external = provider.externalProvider { consent[scope]?.remove(external) }
-        setDraft("")
+        if let external = provider.externalProvider { consent.revoke(external, for: scope) }
+        composer.setDraft("")
         resetNotice()
     }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
-            return false
+        guard textView === panel.question, !editingDraft else { return false }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), request != nil || afterDiscovery.isPending {
+            sendOrStop()
+            return true
         }
+        guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         if copyOnly || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             textView.insertNewlineIgnoringFieldEditor(nil)
-        } else if request == nil && panel.submit.isEnabled {
+        } else if request == nil && !afterDiscovery.isPending && panel.submit.isEnabled {
             sendOrStop()
         }
         return true
     }
 
+    private func retry(_ turn: AssistantTurn, command: Bool) {
+        guard request == nil, !editingDraft, canRunCommand, !copyOnly, isShowingChat,
+            provider == turn.provider, scope == turn.scope, panel.question.window?.attachedSheet == nil
+        else { return }
+        guard isCurrent, turn.project?.revision == (scope == .project ? project?.revision : nil),
+            turn.focused?.matches(selectedSource) != false
+        else { return invalidate() }
+        // Recreate only the action, never a saved payload or prior approval.
+        // The usual send path rebuilds the prompt and validates the sources.
+        if command {
+            guard canReplaceDraft else { return }
+            analyzing = turn.analyzing
+            explainingPassages = turn.requireCheckedEvidence
+            prepareQuestion(turn.question)
+        } else {
+            guard draft.utf8.elementsEqual(turn.question.utf8) else { return }
+            focusedRequest = turn.focused
+            sendOrStop()
+            if request == nil { focusedRequest = nil }
+        }
+    }
+
     @objc private func sendOrStop() {
-        if let request {
-            request.cancel()
-            finish(provider == .onDevice ? "Stopped." : "Stopped waiting. A sent message can’t be recalled.")
+        if afterDiscovery.isPending {
+            composer.notice = assistantString("Stopped.")
+            cancelDeferredCommand()
             return
         }
-        guard discovery == nil, !draft.isEmpty, !oversized, !closed, !editingDraft else { return }
+        if let request {
+            request.cancel()
+            finish(request.stoppedNotice)
+            return
+        }
+        guard !destination.scanning, !draft.isEmpty, !oversized, !closed, !editingDraft else { return }
         guard !stale, isCurrent else {
             invalidate()
             return
         }
+        if validateExploration != nil, explorationProvider == nil { return }
         #if APP_STORE
             if copyOnly {
                 let content = sharedContent
-                page = .chat
+                navigation.showConversation()
                 render()
                 panel.welcome.isHidden = true
                 panel.transcript.isHidden = false
                 panel.transcript.showSharedContent(content)
-                notice = assistantString(
+                composer.notice = assistantString(
                     writeClipboard(content) ? "Copied to the clipboard." : "Could not copy the text.")
                 updateControls()
                 return
             }
         #endif
         guard let model = provider, let host = panel.question.window, host.attachedSheet == nil else { return }
-        let question = draft
+        preparedReview?.cancel()
+        let turn = AssistantTurn(
+            question: draft, provider: model, scope: scope, project: scope == .project ? project : nil,
+            replying: replying, analyzing: analyzing, focused: focusedRequest,
+            exploring: validateExploration != nil, requireCheckedEvidence: explainingPassages)
         let text = prompt
-        notice = nil
+        guard !text.isEmpty else { return }
+        composer.notice = nil
+        if focusedRequest != nil { confirmDraftScope = true }
+        let services = self.services
         if model == .onDevice {
-            let answer =
-                replying?.canEdit == true
-                ? services.localProposal
-                : analyzing ? services.localAnalysis : services.localAnswer
-            request = Task { [weak self] in
-                guard !Task.isCancelled, let self else { return }
-                await run(question, model: model) {
-                    try Task.checkCancellation()
-                    return try await answer(text)
-                }
-            }
-            render()
+            start(turn, text: text, host: host) { try await turn.askLocally(text, using: services) }
             return
         }
         #if !APP_STORE
-            guard let selected, let permission, permission.mode != .never else { return }
-            let scope = self.scope
-            let provider = selected.provider
-            let services = self.services
-            let restricted = scope.sensitive || (isWriter && scope == .selection)
-            let chatApproved = !analyzing && replying == nil && consent[scope]?.contains(provider) == true
-            let approved = !restricted && (chatApproved || permission.mode == .always)
-            let context = [assistantString(scope.rawValue), selectedFileNames]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
-            let alert = approved ? nil : permission.alert(context: context, content: sharedContent, once: restricted)
-            activeAlert = alert
-            request = Task { [weak self] in
-                guard !Task.isCancelled else { return }
-                if let alert {
-                    let decision = await services.confirm(alert, host)
-                    guard !Task.isCancelled else { return }
-                    guard decision == .alertFirstButtonReturn else {
-                        self?.finish(nil)
-                        return
+            guard let approval = sharingRequest, let permission else { return }
+            let decision = consent.decision(for: approval)
+            guard decision != .blocked else { return }
+            let alert = approval.alert(
+                for: decision, content: sharedContent,
+                label: assistantString(focusedRequest == nil ? scope.rawValue : "focused.label"),
+                files: selectedFileNames, permission: permission)
+            start(
+                turn, text: text, host: host, alert: alert,
+                authorize: { owner in
+                    guard owner.sharingRequest == approval, owner.consent.decision(for: approval) == decision else {
+                        return false
                     }
-                }
-                guard self?.isCurrent == true else {
-                    self?.invalidate()
-                    return
-                }
-                guard let owner = self, owner.selected == selected, owner.scope == scope,
-                    owner.prompt.utf8.elementsEqual(text.utf8)
-                else {
-                    self?.finish(nil)
-                    return
-                }
-                owner.activeAlert = nil
-                if let alert, !restricted, permission.mode == .ask {
-                    permission.rememberIfRequested(in: alert)
-                    if permission.mode == .ask { owner.consent[scope, default: []].insert(provider) }
-                }
-                guard
-                    permission.mode == .always
-                        || (permission.mode == .ask
-                            && (alert != nil || owner.consent[scope]?.contains(provider) == true))
-                else {
-                    owner.finish(nil)
-                    return
-                }
-                await owner.run(question, model: model) { try await services.answer(text, selected) }
-            }
-            render()
+                    if alert != nil { owner.consent.confirmed(approval) }
+                    return true
+                },
+                generate: { try await services.answer(text, approval.installation) })
         #endif
     }
 
-    private func run(_ question: String, model: AssistantModel, generate: @MainActor () async throws -> String) async {
-        services.defaults.set(model.preference, forKey: AssistantModel.lastUsedKey)
-        page = .chat
-        pending = question
-        setDraft("")
+    /// Check the exact input again after any asynchronous approval or source
+    /// lookup. Both providers use the same cancellation and stale-source path.
+    private func start(
+        _ turn: AssistantTurn, text: String, host: NSWindow, alert: NSAlert? = nil,
+        authorize: @escaping @MainActor (ReviewAssistant) -> Bool = { _ in true },
+        generate: @escaping @MainActor () async throws -> String
+    ) {
+        request = AssistantRequest(turn: turn, input: composer.input, alert: alert) { [weak self] operation in
+            guard let self, request === operation else { return }
+            #if !APP_STORE
+                if let alert {
+                    let response = await services.confirm(alert, host)
+                    guard !Task.isCancelled, request === operation else { return }
+                    guard response == .alertFirstButtonReturn else { return finish(nil) }
+                    operation.checkingSources()
+                    updateControls()
+                }
+            #endif
+            guard await validateDecision(), !Task.isCancelled else { return }
+            if let check = validateExploreFiles, let project = turn.project {
+                let allowed = await check(project)
+                guard !Task.isCancelled else { return }
+                guard allowed else { return invalidate() }
+            }
+            guard request === operation, !closed else { return }
+            guard isCurrent else { return invalidate() }
+            guard prompt.utf8.elementsEqual(text.utf8), authorize(self) else { return finish(nil) }
+            await run(operation, generate: generate)
+        }
+        render()
+    }
+
+    private func run(_ operation: AssistantRequest, generate: @MainActor () async throws -> String) async {
+        let turn = operation.turn
+        services.defaults.set(turn.provider.preference, forKey: AssistantModel.lastUsedKey)
+        navigation.showConversation(preservingBrief: true)
+        operation.beginAnswer()
+        composer.setDraft("")
         render()
         do {
             try Task.checkCancellation()
-            let id = UUID()
-            generation = id
-            let receive: @MainActor @Sendable (String) -> Void = { [weak self] snapshot in
-                guard let self, self.generation == id, !self.closed, !self.stale,
-                    self.request != nil, !Task.isCancelled
+            let receive: @MainActor @Sendable (String) -> Void = { [weak self, weak operation] snapshot in
+                guard let self, let operation, self.request === operation, operation.acceptsPreview,
+                    !self.closed, !self.stale, !Task.isCancelled
                 else { return }
-                let preview: String
-                if self.replying?.canEdit == true {
-                    let names =
-                        self.scope == .project
-                        ? self.project?.files.map { $0.url.lastPathComponent } ?? []
-                        : [self.sourceURL.lastPathComponent]
-                    preview = AssistantPreview.edits(snapshot, names: names)
-                } else {
-                    preview = AssistantPreview.prose(snapshot, analysis: self.analyzing)
-                }
-                self.panel.transcript.preview(preview)
+                self.panel.transcript.preview(turn.preview(snapshot, document: self.sourceURL))
             }
-            let answer = try await AssistantStream.$onPartial.withValue(receive) {
+            let answer = try await AssistantStream.$onPartial.withValue(turn.allowsPreview ? receive : nil) {
                 try await generate()
             }
             try Task.checkCancellation()
-            guard generation == id else { return }
-            generation = nil
+            guard request === operation else { return }
+            operation.finishStreaming()
+            // Local comment batches may have changed during generation.
+            // Remote threads are checked on approval, without an extra fetch.
+            if decisionDraft?.check.requiresPull == false {
+                updateControls()
+                guard await validateDecision() else { return }
+            }
             guard isCurrent else {
                 invalidate()
                 return
             }
-            if let replying, replying.canEdit {
-                let result = try replying.review(
-                    answer, answer: question, source: selectedSource, project: scope == .project ? project : nil)
-                conversation.append(result.turn, scope: scope, provider: model)
-                if !result.turn.proposals.isEmpty {
-                    analysis.reviewProposals(
-                        result.turn, source: selectedSource, project: scope == .project ? project : nil,
-                        partial: result.partial)
-                    page = .analysis
-                }
-            } else {
-                conversation.append(
-                    question: replying?.message(question) ?? question, answer: answer, scope: scope, provider: model,
-                    analysis: analyzing)
+            guard let result = try turn.record(answer, in: &conversation) else {
+                finish(nil, failure: AssistantFailure(nil, turn: turn, command: runningCommand))
+                return
             }
-            replying = nil
-            if analyzing, let turn = conversation.turns(scope: scope, provider: model).last, turn.question == question {
-                analysis.load(
-                    source: fullSource, turn: turn,
-                    partial: scope == .diffExcerpts || scope == .excerpt || scope == .checkpoint,
-                    project: scope == .project ? project : nil, background: true)
-                page = .analysis
+            let previousRevision = analysis.revision
+            var hasDecisionEdits = false
+            if result.present(on: analysis, source: fullSource, project: turn.project) {
+                navigation.showAnalysis()
+                if let decisionCheck = decisionDraft?.check, analysis.revision != previousRevision,
+                    let batch = analysis.findings.items.first?.proposalBatch
+                {
+                    analysis.decisionChecks[batch] = decisionCheck
+                    hasDecisionEdits = true
+                }
+                if case .analysis = result { analysis.requestedReviewActions = true }
+                refreshReviewActions()
+            }
+            if case .clarification(let followUp) = result {
+                replying = followUp
+                quotedDraft = true
+                confirmDraftScope = true
+            } else {
+                replying = nil
+                quotedDraft = false
+                confirmDraftScope = focusedRequest != nil
             }
             analyzing = false
-            quotedDraft = false
-            pending = nil
-            finish(nil)
-            showEvidence(scroll: true)
+            finish(nil, answered: true)
+            showEvidence(scroll: !navigation.hasBrief)
+            // Complete the decision in the same main-actor turn. Once the composer
+            // is ready, a later selection must not receive a previous turn’s sheet.
+            if hasDecisionEdits || (turn.replying?.followsExplanation == true && analysis.revision != previousRevision)
+            {
+                reviewProposals(at: 0)
+            }
         } catch {
             guard !Task.isCancelled else { return }
-            switch error {
-            case AssistantReply.Failure.unreadable:
-                finish(nil)
-                notice = replyString("unreadable")
-                updateControls()
-            case let failure as AppleAssistant.Failure: finish(failure.message, rescan: failure == .unavailable)
-            #if !APP_STORE
-                case AssistantRunner.Failure.installation:
-                    finish("Installation changed. Rescan to continue.", rescan: true)
-                case AssistantRunner.Failure.timeout: finish("Timed out. Try again.")
-                case AssistantRunner.Failure.permissionDenied:
-                    finish("Access denied. Check that the assistant can start in Terminal.")
-                case AssistantRunner.Failure.signIn:
-                    finish("Sign in to the selected assistant in Terminal, then try again.")
-                case AssistantRunner.Failure.network: finish("Check your connection, then try again.")
-                case AssistantRunner.Failure.usageLimit:
-                    finish("Usage limit reached. Try later or choose another assistant.")
-                case AssistantRunner.Failure.unsupportedCLI:
-                    finish("Update the command-line tool, then rescan.", rescan: true)
-            #endif
-            default: finish("No answer received. Try again or choose another assistant.")
-            }
+            finish(nil, failure: AssistantFailure(error, turn: turn, command: runningCommand))
         }
     }
 
-    private func finish(_ key: String?, rescan: Bool = false) {
-        generation = nil
-        activeAlert = nil
+    private func finish(_ key: String?, failure: AssistantFailure? = nil, answered: Bool = false) {
+        let restore = !answered && pending != nil ? request?.input : nil
+        focusedRequest = nil
         request = nil
-        if runningCommand {
+        explainingPassages = false
+        if let decisionDraft, stale || (answered && replying == nil) {
+            // Retire the action, but keep the author's own wording available
+            // to copy in this stale thread. Never transfer it to a new source.
+            let keepDraft = stale && decisionDraft.edited && (restore != nil || !panel.question.string.isEmpty)
+            self.decisionDraft = nil
+            replying = nil
+            quotedDraft = keepDraft
+            confirmDraftScope = keepDraft
+            if !keepDraft {
+                composer.setDraft("")
+            } else if let restore {
+                composer.setDraft(restore.text, selection: restore.selection)
+            }
+        } else if runningCommand {
             runningCommand = false
             analyzing = false
             quotedDraft = false
-            setDraft("")
-        } else if let pending {
-            setDraft(pending)
+            composer.setDraft("")
+        } else if let restore {
+            composer.setDraft(restore.text, selection: restore.selection)
         }
-        pending = nil
-        notice = key.map(assistantString)
-        rescanNeeded = rescan
+        composer.notice = failure?.message ?? key.map(assistantString)
+        composer.failure = failure
         render()
         if isShowingChat, !isDocked || panel.question.window?.firstResponder === panel.question {
             panel.question.window?.makeFirstResponder(panel.question)
         }
+    }
+}
+
+extension ReviewAssistant {
+    // Embedded Explore owns a private session. There is deliberately no source
+    // picker, project search, implicit document context or shared overview cache.
+    func embedExploration(
+        _ selection: AssistantProject, question: String?, validate: @escaping () -> Bool
+    ) -> NSView? {
+        guard !isDocked, let content = panel.contentView else { return nil }
+        isDocked = true
+        panel.contentView = nil
+        validateExploration = validate
+        panel.transcript.previewsCitations = true
+        connect(panel.suggestEdits, #selector(suggestExplorationEdits))
+        conversation.replaceSelection(nil)
+        guard updateExploration(selection, question: question) else { return nil }
+        rescan()
+        return content
+    }
+
+    private var hasCheckedPassages: Bool { (project?.files.count ?? 0) > 1 }
+
+    private var explorationTitle: String {
+        passageString(hasCheckedPassages ? "explainPassages" : "explainPin")
+    }
+
+    var lastExplorationTurn: AssistantConversation.Turn? {
+        guard validateExploration != nil else { return nil }
+        return conversation.turns(scope: .project, provider: provider).last
+    }
+
+    var hasExplorationConversation: Bool {
+        conversation.hasTurns || request != nil || replying != nil || !draft.isEmpty || editingDraft
+    }
+
+    func updateExploration(_ next: AssistantProject, question: String?) -> Bool {
+        guard !closed, !stale, let file = next.files.first,
+            let span = Range(file.range, in: next.source)
+        else { return false }
+        let same =
+            project?.highlight == next.highlight
+            && project?.files.elementsEqual(
+                next.files,
+                by: {
+                    $0.url == $1.url && $0.excerpt == $1.excerpt && $0.bytes == $1.bytes && $0.snapshot == $1.snapshot
+                }) == true
+        if same && question == nil { return explorationIsCurrent }
+        guard request == nil, !editingDraft, draft.isEmpty, proposalReview == nil else { return false }
+        var reply: AssistantReply?
+        if let question {
+            reply = AssistantReply(
+                question: question, anchor: next.highlight ?? String(next.source[span]), canEdit: next.editable)
+            guard reply != nil else { return false }
+        }
+        if !same {
+            navigation.resetExploration()
+            proposals.reset()
+            project = next
+            useContext(next.source, for: .project)
+        }
+        if let reply {
+            replying = reply
+            quotedDraft = true
+            analyzing = false
+            navigation.showConversation()
+            resetNotice()
+        }
+        return !stale
+    }
+
+    /// Switch the composer to an explicit edit request. Keep any typed decision
+    /// editable until the reader presses Send and confirms the destination.
+    @objc private func suggestExplorationEdits() {
+        guard !panel.suggestEdits.isHidden else { return }
+        _ = beginExplorationEdits()
+    }
+
+    private var hasExplanation: Bool {
+        guard let last = lastExplorationTurn, !last.analysis, last.proposals.isEmpty,
+            !last.evidence.isEmpty
+        else { return false }
+        return conversation.hasRecentContext(scope: scope, provider: provider)
+    }
+
+    /// Only a deliberate click starts a second request. Do not consume a typed
+    /// message, reuse an old provider's history or expand the approved passages.
+    func prepareFromExplanation() {
+        guard canReplaceDraft, hasExplanation, isShowingChat, panel.question.window?.attachedSheet == nil,
+            beginExplorationEdits()
+        else { return }
+        composer.setDraft(assistantDecisionString("prepare"))
+        sendOrStop()
+    }
+
+    private func beginExplorationEdits() -> Bool {
+        guard !editingDraft, canRunCommand, request == nil, replying == nil, explorationIsCurrent, allowsProposals,
+            let project, project.editable, let file = project.files.first,
+            let span = Range(file.range, in: project.source),
+            let reply = AssistantReply(
+                question: replyString("changeQuestion"), anchor: project.highlight ?? String(project.source[span]),
+                canEdit: true,
+                history: hasExplanation ? conversation.recentHistory(scope: scope, provider: provider) : [])
+        else { return false }
+        replying = reply
+        quotedDraft = true
+        analyzing = false
+        navigation.showConversation()
+        resetNotice()
+        return true
+    }
+
+    func pauseExploration() {
+        setChatVisible(false)
+        guard !closed, request != nil else { return }
+        sendOrStop()
     }
 }

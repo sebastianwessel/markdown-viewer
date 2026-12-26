@@ -1,0 +1,13 @@
+"prepare" = "Prepare changes";
+"request" = "Use the cited passages to suggest the smallest changes needed. Ask me if a decision is missing.";
+"unknown" = "unknown file";
+"unmatched" = "Couldn’t match %ld proposed edits in %@. Only the changes shown below can be applied.";
+"pending" = "Ready to save · %@";
+"save" = "Save and check (%ld)";
+"checked" = "Saved drafts checked against disk · %ld";
+"skipped" = "Skipped · %@";
+"changed" = "Files changed or unavailable · %@";
+"recheck" = "Recheck saved changes";
+"recheckQuestion" = "Check the saved wording in these files for inconsistencies. Cite each relevant passage and point out any remaining decisions.";
+"checkedAt" = "Last checked %@";
+"return" = "Back to Assistant";

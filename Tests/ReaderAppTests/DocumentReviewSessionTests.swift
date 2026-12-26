@@ -6,6 +6,49 @@ import XCTest
 
 @MainActor
 final class DocumentReviewSessionTests: XCTestCase {
+    func testSplitNavigationKeepsWrappedContextAndBothEndsInView() async throws {
+        _ = NSApplication.shared
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 390))
+        let heading = "When the customer cannot collect the parcel"
+        let middle = (1...14).map { "Inspect the label on box \($0)." }.joined(separator: "\n\n")
+        let before = "Print the label.\n\n\(middle)\n\n## \(heading)\n\nWait.\n\n\(middle)\n\nClose the counter."
+        let first = "Print the label and confirm the address with the sender."
+        let second = "Ask the customer to select a new delivery date."
+        let after = before.replacingOccurrences(of: "Print the label.", with: first)
+            .replacingOccurrences(of: "Wait.", with: second)
+            .replacingOccurrences(of: "Close the counter.", with: "Secure the parcels.")
+        session.showCheckpoint(
+            root: FileManager.default.temporaryDirectory, path: "Service.md", original: before, current: after,
+            excerpt: "", rendering: .rendered, layout: .sideBySide)
+        let buttons = descendants(session.view).compactMap { $0 as? NSButton }
+        let next = try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.next") })
+        let previous = try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.previous") })
+        let panes = session.reviewContexts.map(\.reader)
+        XCTAssertEqual(panes.count, 2)
+        func check(_ quotes: [String]) throws {
+            for (pane, quote) in zip(panes, quotes) {
+                let range = (pane.textView.string as NSString).range(of: quote)
+                let span = try XCTUnwrap(pane.verticalSpans(for: [range])[0])
+                let viewport = pane.contentView.bounds
+                XCTAssertGreaterThanOrEqual(span.lowerBound, viewport.minY + pane.contentInsets.top)
+                XCTAssertLessThanOrEqual(span.upperBound, viewport.maxY - pane.contentInsets.bottom)
+            }
+        }
+        try check(["Print the label.", first])
+        next.performClick(nil)
+        try check([heading, heading])
+        try check(["Wait.", second])
+        try await captureExploreWindow(window, named: "compare-wrapped-context")
+        next.performClick(nil)
+        try check(["Close the counter.", "Secure the parcels."])
+        XCTAssertFalse(next.isEnabled)
+        previous.performClick(nil)
+        try check([heading, heading])
+    }
+
     func testAssistantHighlightsFollowEachDiffSideAndRejectReplacedSnapshots() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()
@@ -250,23 +293,30 @@ final class DocumentReviewSessionTests: XCTestCase {
                 XCTAssertEqual(panes.count, 2)
                 let left = try XCTUnwrap(panes.first)
                 let right = try XCTUnwrap(panes.last)
+                let mirrored = view.userInterfaceLayoutDirection == .rightToLeft
+                let previous = mirrored ? right : left
+                let current = mirrored ? left : right
                 let name = url.deletingPathExtension().lastPathComponent
-                XCTAssertTrue(left.textView.string.contains("Previous \(name)"))
-                XCTAssertTrue(right.textView.string.contains("Current \(name)"))
+                XCTAssertTrue(previous.textView.string.contains("Previous \(name)"))
+                XCTAssertTrue(current.textView.string.contains("Current \(name)"))
                 XCTAssertEqual(left.frame.width, right.frame.width, accuracy: 1)
-                XCTAssertGreaterThan(left.frame.height, 350)
+                XCTAssertFalse(previous.documentVisibleRect.isEmpty)
+                XCTAssertFalse(current.documentVisibleRect.isEmpty)
+                XCTAssertEqual(left.frame.height, right.frame.height, accuracy: 1)
                 XCTAssertEqual(left.frame.minY, right.frame.minY, accuracy: 1)
                 let gutter = try XCTUnwrap(mounted.compactMap { $0 as? ComparisonGutter }.first)
                 XCTAssertEqual(left.frame.maxX, gutter.frame.minX, accuracy: 1)
                 XCTAssertEqual(right.frame.minX, gutter.frame.maxX, accuracy: 1)
-                XCTAssertFalse(gutter.visibleRibbons().isEmpty)
+                let ribbons = gutter.visibleRibbons()
+                XCTAssertFalse(ribbons.isEmpty)
+                XCTAssertTrue(ribbons.allSatisfy { $0.earlierOnRight == mirrored })
                 if let path = ProcessInfo.processInfo.environment["MD_SESSION_PROBE"], width == 705 {
                     let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                     view.cacheDisplay(in: view.bounds, to: rep)
                     try rep.representation(using: .png, properties: [:])?.write(
                         to: URL(fileURLWithPath: path + "-\(index).png"))
                 }
-                for (pane, key) in [(left, "changes.before"), (right, "changes.current")] {
+                for (pane, key) in [(previous, "changes.before"), (current, "changes.current")] {
                     XCTAssertTrue(pane.window === window)
                     XCTAssertFalse(pane.visibleRect.isEmpty)
                     let label = try XCTUnwrap(
@@ -275,9 +325,14 @@ final class DocumentReviewSessionTests: XCTestCase {
                     let body = view.convert(pane.bounds, from: pane)
                     let rendering = try revisionChoice(key, in: view)
                     let choiceFrame = view.convert(rendering.bounds, from: rendering)
-                    XCTAssertGreaterThanOrEqual(labelFrame.minX, body.minX)
-                    XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
-                    XCTAssertLessThanOrEqual(choiceFrame.maxX, body.maxX)
+                    let group = labelFrame.union(choiceFrame)
+                    XCTAssertGreaterThanOrEqual(group.minX, body.minX)
+                    XCTAssertLessThanOrEqual(group.maxX, body.maxX)
+                    if mirrored {
+                        XCTAssertLessThan(choiceFrame.maxX, labelFrame.minX)
+                    } else {
+                        XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
+                    }
                     XCTAssertEqual(choiceFrame.midY, labelFrame.midY, accuracy: 2)
                     XCTAssertEqual(labelFrame.midY, body.maxY + 18, accuracy: 1)
                     XCTAssertLessThanOrEqual(labelFrame.maxY, view.convert(gutter.bounds, from: gutter).maxY)
@@ -345,7 +400,7 @@ final class DocumentReviewSessionTests: XCTestCase {
         session.view.layoutSubtreeIfNeeded()
         let message = try XCTUnwrap(visibleLabel("comparison.branchUnavailable", in: session.view))
         XCTAssertTrue(session.view.bounds.contains(session.view.convert(message.bounds, from: message)))
-        XCTAssertGreaterThan(message.frame.height, 12)
+        XCTAssertGreaterThanOrEqual(message.frame.height, try XCTUnwrap(message.font).pointSize)
         session.refresh(for: first, baseline: .workingTree, root: root)
         session.refresh(for: removed, root: root)
         try await waitForLoad(session)
@@ -402,8 +457,10 @@ final class DocumentReviewSessionTests: XCTestCase {
         let previous = try XCTUnwrap(
             descendants(session.view).compactMap { $0 as? ReaderView }
                 .first { $0 !== current && !$0.isHiddenOrHasHiddenAncestor })
-        XCTAssertGreaterThan(current.contentView.bounds.minY, 500)
-        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        for pane in [current, previous] {
+            let y = try XCTUnwrap(pane.verticalPosition(forHeading: "finish"))
+            XCTAssertTrue(pane.documentVisibleRect.minY...pane.documentVisibleRect.maxY ~= y)
+        }
         window.setContentSize(NSSize(width: 580, height: 480))
         session.view.layoutSubtreeIfNeeded()
         session.setTextSize(.large)
@@ -460,7 +517,12 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(session.capturePassage(source: source)?.selection, position.selection)
         XCTAssertNil(session.capturePassage(source: "External edit\n" + source))
         let previous = try XCTUnwrap(session.reviewContexts.first?.reader)
-        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        let otherOccurrence = (previous.textView.string as NSString).range(of: quote, options: .backwards)
+        let previousY = try XCTUnwrap(previous.verticalPosition(for: otherOccurrence))
+        XCTAssertTrue(
+            previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= previousY,
+            "Expected the earlier occurrence at \(previousY) in \(previous.documentVisibleRect), "
+                + "linked to \(current.documentVisibleRect)")
         XCTAssertTrue(window.makeFirstResponder(previous.textView))
         let old = previous.textView.string as NSString
         previous.textView.setSelectedRange(old.range(of: "Finish"))
@@ -514,7 +576,8 @@ final class DocumentReviewSessionTests: XCTestCase {
             descendants(session.view).compactMap { $0 as? ReaderView }
                 .first { $0 !== current && !$0.isHiddenOrHasHiddenAncestor })
         let stationary = previous.contentView.bounds.minY
-        XCTAssertGreaterThan(stationary, 500)
+        let finish = try XCTUnwrap(previous.verticalPosition(forHeading: "finish"))
+        XCTAssertTrue(previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= finish)
         XCTAssertTrue(window.makeFirstResponder(previous.textView))
         let right = try revisionChoice("changes.current", in: session.view)
         right.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue

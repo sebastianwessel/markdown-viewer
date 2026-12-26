@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -13,7 +14,7 @@ final class RepositoryNavigationTests: XCTestCase {
         base: .init(ref: "main", sha: "def", repo: .init(name: "org/docs")))
 
     @MainActor
-    private func mount() throws -> (RepoFilesSidebar, NSOutlineView) {
+    private func mount(in directory: URL? = nil) throws -> (RepoFilesSidebar, NSOutlineView) {
         _ = NSApplication.shared
         let files = RepoFilesSidebar()
         let navigation = files.repositoryNavigation
@@ -26,6 +27,7 @@ final class RepositoryNavigationTests: XCTestCase {
             XCTFail("Unrequested GitHub lookup")
             return []
         }
+        let root = directory ?? self.root
         let file = root.appendingPathComponent("Guide.md")
         files.setRoot(root, changes: [file.path: .modified], changedOnly: true)
         files.view.frame = NSRect(x: 0, y: 0, width: 205, height: 360)
@@ -208,27 +210,54 @@ final class RepositoryNavigationTests: XCTestCase {
 
     @MainActor
     func testRetryAfterFailureIsExplicitAndLongListsShareTheFileScroller() async throws {
-        let (files, outline) = try mount()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try "# Guide".write(to: directory.appendingPathComponent("Guide.md"), atomically: true, encoding: .utf8)
+        let (files, outline) = try mount(in: directory)
         defer { withExtendedLifetime(files) {} }
         let navigation = files.repositoryNavigation
         var attempts = 0
+        var setupRequests = 0
+        navigation.onSetup = { setupRequests += 1 }
         let fixture = pull
         navigation.readPulls = { _, _ in
             attempts += 1
             if attempts == 1 { throw GitHubReviewError.signIn }
             return Array(repeating: fixture, count: 30)
         }
-        let section = try XCTUnwrap(outline.item(atRow: 1))
+        let section = try XCTUnwrap(outline.item(atRow: 1) as? RepositoryNavigation.Item)
         outline.expandItem(section)
-        for _ in 0..<100 where attempts == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        let reason = try XCTUnwrap(outline.view(atColumn: 0, row: 3, makeIfNecessary: true) as? NSTextField)
-        XCTAssertEqual(reason.stringValue, GitHubReviewError.signIn.message)
-        XCTAssertGreaterThan(outline.rect(ofRow: 3).height, 28)
-        let retry = try button(4, in: outline)
+        await section.task?.value
+        for width: CGFloat in [205, 400, 205] {
+            files.view.frame.size.width = width
+            files.view.layoutSubtreeIfNeeded()
+            let reason = try XCTUnwrap(outline.view(atColumn: 0, row: 3, makeIfNecessary: true) as? NSTextField)
+            XCTAssertEqual(reason.stringValue, GitHubReviewError.signIn.message)
+            let messageSize = try XCTUnwrap(reason.cell).cellSize(
+                forBounds: NSRect(x: 0, y: 0, width: reason.bounds.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(
+                reason.bounds.height, max(ReaderChrome.actionSize, ceil(messageSize.height)), accuracy: 1,
+                "\(reason.frame) at \(width)")
+            XCTAssertLessThanOrEqual(outline.rect(ofRow: 3).maxY, outline.rect(ofRow: 4).minY)
+        }
+        let setup = try button(4, in: outline)
+        let retry = try button(5, in: outline)
+        let window = NSWindow(contentViewController: files)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 205, height: 360))
+        try await captureExploreWindow(window, named: "files-sign-in-required")
         XCTAssertEqual(retry.toolTip, GitHubReviewError.signIn.message)
+        XCTAssertEqual(setup.accessibilityLabel(), assistantString("setup.open"))
+        XCTAssertEqual(setupRequests, 0)
+        setup.performClick(nil)
+        XCTAssertEqual(setupRequests, 1)
         XCTAssertEqual(attempts, 1)
         retry.performClick(nil)
-        try await waitForRows(35, in: outline)
+        await section.task?.value
+        XCTAssertEqual(outline.numberOfRows, 35)
+        setup.performClick(nil)
+        XCTAssertEqual(setupRequests, 1, "Expired setup actions must not affect the current list.")
         retry.performClick(nil)
         await Task.yield()
         XCTAssertEqual(attempts, 2)
@@ -236,8 +265,26 @@ final class RepositoryNavigationTests: XCTestCase {
         outline.collapseItem(section)
         XCTAssertEqual(outline.numberOfRows, 4)
         outline.expandItem(section)
-        try await waitForRows(35, in: outline)
+        await section.task?.value
+        XCTAssertEqual(outline.numberOfRows, 35)
         XCTAssertEqual(attempts, 3)
+    }
+
+    @MainActor
+    func testOfflinePullRequestsOfferRetryWithoutSendingUsersToSetup() async throws {
+        let (files, outline) = try mount()
+        let navigation = files.repositoryNavigation
+        navigation.onSetup = { XCTFail("An outage does not require credentials.") }
+        navigation.readPulls = { _, _ in throw GitHubReviewError.offline }
+        let section = try XCTUnwrap(outline.item(atRow: 1) as? RepositoryNavigation.Item)
+        outline.expandItem(section)
+        await section.task?.value
+        let actions = section.children.compactMap { item -> NSButton? in
+            let row = outline.row(forItem: item)
+            return outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSButton
+        }
+        XCTAssertFalse(actions.contains { $0.title == assistantString("setup.open") })
+        XCTAssertTrue(actions.contains { $0.toolTip == GitHubReviewError.offline.message })
     }
 
     @MainActor
@@ -304,7 +351,7 @@ extension RepositoryNavigationTests {
         XCTAssertEqual(stored.values.first as? Int, pull.number)
         XCTAssertFalse(stored.description.contains("org/docs"))
         XCTAssertFalse(stored.description.contains(root.path))
-        XCTAssertTrue(ReviewSidebar.hasRecents(defaults: defaults))
+        XCTAssertTrue(WorkspaceFiles.hasRecents(defaults: defaults))
 
         func fresh(_ number: Int, _ repo: String = "org/docs") -> GitHubReviewClient.Pull {
             .init(
@@ -343,8 +390,8 @@ extension RepositoryNavigationTests {
         navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: 42)
         XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
         navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
-        ReviewSidebar.clearRecents(defaults: defaults)
-        XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+        WorkspaceFiles.clearRecents(defaults: defaults)
+        XCTAssertFalse(WorkspaceFiles.hasRecents(defaults: defaults))
         XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
         let cleared = try await show([fresh(3), updated])
         XCTAssertTrue(cleared.title.hasPrefix("#3"))

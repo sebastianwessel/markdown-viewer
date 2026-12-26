@@ -1,0 +1,17 @@
+"proposals" = "Modifications proposées";
+"conflicts" = "Contradictions";
+"questions" = "Questions ouvertes";
+"risks" = "Risques";
+"tasks" = "Tâches";
+"updates" = "Ce qui a changé";
+"decisions" = "Décisions et précisions";
+"facts" = "Faits clés et contexte";
+"close" = "Fermer la synthèse";
+"open" = "Ouvrir la synthèse";
+"pull" = "Pull request · Fichier actuel";
+"answer" = "Répondre dans le chat";
+"clarify" = "Préciser dans le chat";
+"ask" = "Expliquer dans le chat";
+"openCount" = "%ld en attente";
+"nextOpen" = "Prochain point en attente";
+"finished" = "Aucun point en attente dans cette analyse. Vérifiez à nouveau le texte après modification.";

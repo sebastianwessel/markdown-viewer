@@ -72,7 +72,7 @@
                             return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
                         case "repos/editor/docs/pulls/42":
                             let pull = """
-                                {"number":\(number),"title":"Changes","state":"\(state)",
+                                {"number":\(number),"title":"Changes","state":"\(state)","user":{"login":"alice"},
                                 "head":{"ref":"\(name)","sha":"\(head)","repo":{"full_name":"\(repo)"}},
                                 "base":{"ref":"main","sha":"\(base)","repo":{"full_name":"editor/docs"}}}
                                 """
@@ -248,6 +248,44 @@
             try await blocked(.checkoutBusy) { _ = try await client.prepareCheckout(api.pull) }
         }
 
+        func testInspectMissingRevisionsWithStagedAndUnstagedWorkKeepsBranchAndIndex() async throws {
+            try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: false)
+            try git("init", "-b", "main", "-q", in: remote)
+            let file = remote.appendingPathComponent("Page.md")
+            try Data("Earlier".utf8).write(to: file)
+            try git("add", ".", in: remote)
+            try git("commit", "-qm", "Base", in: remote)
+            let baseSHA = try git("rev-parse", "HEAD", in: remote)
+            try git("switch", "-c", branch, in: remote)
+            try Data("Recent".utf8).write(to: file)
+            try git("commit", "-qam", "Tip", in: remote)
+            let sha = try git("rev-parse", "HEAD", in: remote)
+            let api = GitHub(baseSHA, sha)
+            let client = api.client(root)
+            try Data("Staged".utf8).write(to: page)
+            try git("add", ".")
+            try Data("Writing".utf8).write(to: page)
+            let destination = remote
+            try await client.downloadForComparison(api.pull) { download in
+                try PullCheckoutGit.fetchObjects(download, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
+                    process in
+                    var args = try XCTUnwrap(process.arguments)
+                    let index = try XCTUnwrap(args.firstIndex(of: "https://github.com/editor/docs.git"))
+                    args[index] = destination.path
+                    process.arguments = args
+                    process.environment?["GIT_ALLOW_PROTOCOL"] = "file"
+                    _ = try GitInspection().runBounded(process)
+                }
+            }
+            try await client.requireRevisions(api.pull)
+            XCTAssertEqual(try git("show", sha + ":Page.md"), "Recent")
+            XCTAssertEqual(try git("branch", "--show-current"), "main")
+            XCTAssertEqual(try git("rev-parse", "HEAD"), base)
+            XCTAssertEqual(try git("show", ":Read me.md"), "Staged")
+            XCTAssertEqual(try Data(contentsOf: page), Data("Writing".utf8))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".git/FETCH_HEAD").path))
+        }
+
         func testMissingObjectsFetchOnlyConfirmedRemoteAndVerifyAgain() async throws {
             try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: false)
             try git("init", "-b", "main", "-q", in: remote)
@@ -271,7 +309,8 @@
             let destination = remote
             try await blocked(.checkoutChanged) {
                 try await client.checkOut(preview) { draft in
-                    try PullCheckoutGit.fetchObjects(draft, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
+                    try PullCheckoutGit.fetchObjects(draft.download, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh"))
+                    {
                         process in
                         var args = try XCTUnwrap(process.arguments)
                         let index = try XCTUnwrap(args.firstIndex(of: "https://github.com/editor/docs.git"))

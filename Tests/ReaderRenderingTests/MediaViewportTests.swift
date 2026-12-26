@@ -3,6 +3,53 @@ import XCTest
 @testable import ReaderRendering
 
 final class MediaViewportTests: XCTestCase {
+    private final class CursorWindow: NSWindow {
+        var invalidated = Set<ObjectIdentifier>()
+
+        override func invalidateCursorRects(for view: NSView) {
+            invalidated.insert(ObjectIdentifier(view))
+            super.invalidateCursorRects(for: view)
+        }
+    }
+
+    @MainActor
+    func testAppearanceChangeUpdatesZoomAndPanCursorWithoutResizing() throws {
+        _ = NSApplication.shared
+        let large = NSImage(size: NSSize(width: 400, height: 300))
+        let small = NSImage(size: NSSize(width: 8, height: 6))
+        let media = ReaderMedia(title: "Plan", image: large, appearanceImages: [false: large, true: small])
+        let viewport = MediaViewport(media: media, openWindow: {}, toggleFullScreen: {})
+        let window = CursorWindow(
+            contentRect: NSRect(origin: .zero, size: large.size), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = viewport
+        viewport.layoutSubtreeIfNeeded()
+        viewport.setAccessibilityFocused(true)
+        let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
+        let zoomOut = try XCTUnwrap(
+            viewport.accessibilityChildren()?.compactMap { $0 as? NSButton }.first {
+                $0.action == NSSelectorFromString("zoomOut")
+            })
+        let item = try XCTUnwrap(canvas.menu?.items.first { $0.action == zoomOut.action })
+        canvas.zoom(by: 2)
+        let size = canvas.bounds.size
+        XCTAssertTrue(viewport.framing.canPan)
+        XCTAssertTrue(zoomOut.isEnabled)
+        for dark in [true, false] {
+            window.invalidated.removeAll()
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            canvas.viewDidChangeEffectiveAppearance()
+            XCTAssertEqual(canvas.bounds.size, size)
+            XCTAssertEqual(viewport.framing.imageSize, dark ? small.size : large.size)
+            XCTAssertEqual(viewport.framing.manualScale, 2)
+            XCTAssertEqual(viewport.framing.canPan, !dark)
+            XCTAssertEqual(zoomOut.isEnabled, !dark)
+            XCTAssertEqual(item.isEnabled, !dark)
+            XCTAssertTrue(window.invalidated.contains(ObjectIdentifier(canvas)))
+        }
+    }
+
     @MainActor
     func testDetachedDiagramHasStableMarginsWithoutChangingInlineFraming() throws {
         _ = NSApplication.shared
@@ -53,6 +100,29 @@ final class MediaViewportTests: XCTestCase {
         framing.fit()
         XCTAssertEqual(framing.scale, 1.6)
         XCTAssertEqual(framing.imageRect, CGRect(x: 0, y: 140, width: 800, height: 320))
+    }
+
+    func testZoomNeverReversesDirectionWhenResizingAtALimit() {
+        var framing = MediaFraming(imageSize: CGSize(width: 400, height: 300))
+        framing.resize(framing.imageSize)
+        framing.zoom(by: 1, around: .zero)
+        XCTAssertNil(framing.manualScale)
+        framing.zoom(by: .greatestFiniteMagnitude, around: .zero)
+        let maximum = framing.scale
+        framing.resize(CGSize(width: 200, height: 150))
+        XCTAssertFalse(framing.canZoomIn)
+        framing.zoom(by: 1.25, around: .zero)
+        XCTAssertEqual(framing.scale, maximum)
+        framing.zoom(by: 0.8, around: .zero)
+        XCTAssertEqual(framing.scale, maximum * 0.8)
+        framing.zoom(by: 0, around: .zero)
+        let minimum = framing.scale
+        framing.resize(framing.imageSize)
+        XCTAssertFalse(framing.canZoomOut)
+        framing.zoom(by: 0.8, around: .zero)
+        XCTAssertEqual(framing.scale, minimum)
+        framing.zoom(by: 1.25, around: .zero)
+        XCTAssertEqual(framing.scale, minimum * 1.25)
     }
 
     @MainActor
@@ -108,6 +178,8 @@ final class MediaViewportTests: XCTestCase {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let view = ReaderView()
+        view.onMedia = { _ in }
+        view.onFullScreenMedia = { _ in }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
@@ -126,15 +198,21 @@ final class MediaViewportTests: XCTestCase {
         for group in groups {
             XCTAssertFalse(group.accessibilityLabel()?.isEmpty ?? true)
             XCTAssertTrue(group.accessibilityParent() as AnyObject === view)
-            XCTAssertEqual(group.accessibilityCustomActions()?.count, 5)
             group.setAccessibilityFocused(true)
             let buttons = tree(group).compactMap { $0 as? NSButton }
             XCTAssertEqual(buttons.count, 5)
             let zoom = try XCTUnwrap(buttons.first { $0.action == NSSelectorFromString("zoomIn") })
+            let fit = try XCTUnwrap(buttons.first { $0.action == NSSelectorFromString("fit") })
+            XCTAssertFalse(fit.isEnabled)
+            XCTAssertFalse(
+                try XCTUnwrap(group.accessibilityCustomActions()).contains { $0.name == fit.accessibilityLabel() })
             XCTAssertFalse(zoom.accessibilityLabel()?.isEmpty ?? true)
             let original = group.framing.scale
             _ = zoom.accessibilityPerformPress()
             XCTAssertGreaterThan(group.framing.scale, original)
+            XCTAssertTrue(fit.isEnabled)
+            XCTAssertTrue(
+                try XCTUnwrap(group.accessibilityCustomActions()).contains { $0.name == fit.accessibilityLabel() })
             group.setAccessibilityFocused(false)
         }
     }
@@ -176,12 +254,25 @@ final class MediaViewportTests: XCTestCase {
         XCTAssertEqual(canvas.framing.imageRect, initialFit)
         zoom.performClick(nil)
         let manualRect = canvas.framing.imageRect
+        XCTAssertTrue(window.firstResponder === canvas)
+        XCTAssertTrue(viewport.hitTest(center) === zoom)
+        let scale = try XCTUnwrap(zoom.superview?.subviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertFalse(scale.isHidden)
+        XCTAssertEqual(scale.stringValue, canvas.accessibilityValue() as? String)
+        XCTAssertFalse(scale.frame.intersects(zoom.frame))
         XCTAssertGreaterThan(manualRect.width, initialFit.width)
         viewport.mouseExited(with: try tracking(.mouseExited))
         XCTAssertTrue(tray.isHidden)
         XCTAssertTrue(viewport.hitTest(center) === canvas)
         XCTAssertEqual(canvas.framing.imageRect, manualRect)
-        window.makeFirstResponder(canvas)
+        let down = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{f701}",
+                charactersIgnoringModifiers: "\u{f701}", isARepeat: false, keyCode: 125))
+        window.firstResponder?.keyDown(with: down)
+        XCTAssertGreaterThan(canvas.framing.imageRect.minY, manualRect.minY)
+        XCTAssertFalse(tray.isHidden)
         let plus = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                                   windowNumber: window.windowNumber, context: nil, characters: "+",
                                                   charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 24))
@@ -194,7 +285,17 @@ final class MediaViewportTests: XCTestCase {
         let buttons = try XCTUnwrap(viewport.accessibilityChildren()).compactMap { $0 as? NSButton }
         XCTAssertEqual(buttons.count, 1)
         XCTAssertEqual(buttons.first?.action, NSSelectorFromString("showMenu"))
-        XCTAssertEqual(viewport.accessibilityCustomActions()?.count, 5)
+        XCTAssertTrue(scale.isHidden)
+        let menu = try XCTUnwrap(canvas.menu)
+        canvas.zoom(by: .greatestFiniteMagnitude)
+        let item = try XCTUnwrap(menu.items.first { $0.action == zoom.action })
+        XCTAssertFalse(item.isEnabled)
+        XCTAssertFalse(zoom.isEnabled)
+        let actions = try XCTUnwrap(viewport.accessibilityCustomActions())
+        XCTAssertEqual(actions.map(\.name), menu.items.filter { !$0.isSeparatorItem && $0.isEnabled }.map(\.title))
+        canvas.fit()
+        XCTAssertTrue(item.isEnabled)
+        XCTAssertTrue(zoom.isEnabled)
     }
 
     @MainActor

@@ -1,0 +1,3 @@
+"chooseRepository" = "Elegir repositorio";
+"repositoryHint" = "Elige la carpeta local del repositorio de GitHub.";
+"authorizeFolder" = "Elige «%@» para explorar sus archivos Markdown o selecciona otra carpeta.";

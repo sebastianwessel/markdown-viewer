@@ -1,0 +1,13 @@
+"check" = "Un archivo enlazado define la unidad. Comprueba si se aplica aquí.";
+"unavailable" = "Los archivos han cambiado o se están editando. Vuelve a comprobar ambos archivos guardados.";
+"comment" = "Preparar sugerencia";
+"suggest" = "¿Podríamos indicar la unidad aquí?";
+"ask" = "Preparar pregunta";
+"edit" = "Editar pasaje";
+"unsaved" = "Cambios sin guardar. Revisa el texto o deshaz el cambio.";
+"verified" = "Guardado. El cambio coincide con la definición enlazada.";
+"recheck" = "Guardado. Vuelve a comprobar la definición enlazada.";
+"saved" = "Guardado. Revisa los cambios antes de actualizar la solicitud de incorporación.";
+"dismiss" = "Ocultar aviso";
+"preparing" = "Preparando el resumen en este Mac…";
+"checking" = "Comprobando los pasajes originales…";

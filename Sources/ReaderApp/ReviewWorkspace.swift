@@ -21,9 +21,7 @@ private final class ReviewBackground: NSView {
 final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private let prefersGitHub: Bool
     var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
-    var onReturnFeedback: ((String) throws -> Void)? {
-        didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
-    }
+    var onReturnFeedback: ((String) throws -> Void)?
     var onCompare: ((NSWindow, ReviewCheckpoint, ReviewEvidence) -> Void)?
     var onDecision: ((ReviewItem, ReviewDecision) throws -> Void)?
     var onClose: (() -> Void)?
@@ -56,18 +54,26 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private var payload: String { following ? text.string : selection.markdown }
     private let profiles = NSPopUpButton()
     private let dates = NSPopUpButton()
+    private let handoffDate = NSTextField(wrappingLabelWithString: "")
     private let list = ReviewWorkspaceList()
     private var aboveDecisions: NSLayoutConstraint!
     private var fullDetail: NSLayoutConstraint!
     private let titleField = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    private let destination = NSTextField(labelWithString: sidebarString("Agent waiting"))
     private let text = NSTextView()
     private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(wrappingLabelWithString: "")
     private lazy var all = button("Select All", #selector(selectAllRequests))
     private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
     private lazy var responses = button("Import Responses…", #selector(importFile), symbol: "square.and.arrow.down")
-    private lazy var trash = button("Delete Review…", #selector(confirmDeletion), symbol: "trash")
+    private lazy var trash = button("Delete Review…", #selector(confirmDeletion), symbol: "trash", destructive: true)
+    private lazy var sourceMenu: NSButton = {
+        let title = reviewSourceString("sources")
+        let button = ReaderActionButton(title: title, target: self, action: #selector(sourceActions))
+        ReviewSheetLayout.symbol(button, title: title, image: "link")
+        return button
+    }()
     private lazy var compare = button("Compare File", #selector(compareFile), symbol: "rectangle.split.2x1")
     private lazy var keep = button("Keep Open", #selector(keepOpen))
     private lazy var resolve = button("Resolve", #selector(accept))
@@ -133,11 +139,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         return window?.attachedSheet == nil && text.allowsFindAction(item)
     }
 
-    private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
+    private func button(
+        _ key: String, _ action: Selector, symbol: String? = nil, destructive: Bool = false
+    ) -> NSButton {
         let title = workspaceString(key)
         guard let symbol else { return NSButton(title: title, target: self, action: action) }
         let button = ReaderActionButton(title: title, target: self, action: action)
-        ReviewSheetLayout.symbol(button, title: title, image: symbol)
+        ReviewSheetLayout.symbol(button, title: title, image: symbol, destructive: destructive)
         return button
     }
 
@@ -163,6 +171,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         profiles.action = #selector(changeProfile)
         profiles.toolTip = workspaceString("Add a focus to the Markdown instructions")
         profiles.setAccessibilityLabel(profiles.toolTip)
+        dates.controlSize = .small
+        dates.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
         dates.target = self
         dates.action = #selector(selectDate)
         dates.setAccessibilityLabel(workspaceString("Review history"))
@@ -220,7 +230,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         previewMode.selectedSegment = 0
         previewMode.setAccessibilityLabel(workspaceString("Review preview"))
         previewMode.setToolTip(workspaceString("See the exact text to copy, export or return."), forSegment: 1)
-        let heading = NSStackView(views: [titleField, NSView(), previewMode])
+        let heading = NSStackView(views: [titleField, NSView(), previewMode, sourceMenu])
         status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
         status.maximumNumberOfLines = 2
@@ -229,6 +239,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         done.keyEquivalent = "\u{1b}"
+        send.bezelColor = .controlAccentColor
+        send.image = NSImage(systemSymbolName: "paperplane.fill", accessibilityDescription: nil)
+        send.imagePosition = .imageLeading
+        send.setContentCompressionResistancePriority(.required, for: .horizontal)
+        export.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        export.toolTip = export.title + " (⌘S)"
+        export.setAccessibilityLabel(export.title)
 
         export.keyEquivalent = "s"
         export.keyEquivalentModifierMask = [.command]
@@ -241,7 +258,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         keep.keyEquivalentModifierMask = [.command, .shift]
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
-        let header = NSStackView(views: [mode, NSView(), profiles, refresh, responses, trash])
+        destination.isHidden = true
+        destination.font = ReviewSheetLayout.headingFont
+        let header = NSStackView(views: [mode, destination, NSView(), profiles, refresh, responses, trash])
         header.spacing = ReaderChrome.gap
         let host = NSView()
         let bar = ReaderChrome.glass(around: host, radius: 20)
@@ -256,9 +275,11 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         bottom.boxType = .separator
         // Keep room for the review date even at the minimum width in German.
         // The folder and its handoff history occupy the same sidebar slot.
-        let sidebarHeading = NSStackView(views: [folder, dates])
+        handoffDate.font = .preferredFont(forTextStyle: .callout)
+        handoffDate.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let sidebarHeading = NSStackView(views: [folder, handoffDate, dates])
         sidebarHeading.orientation = .vertical
-        sidebarHeading.alignment = .width
+        sidebarHeading.alignment = .leading
         sidebarHeading.spacing = 0
         let sidebarColumn = NSStackView(views: [sidebarHeading, scroll, all])
         sidebarColumn.orientation = .vertical
@@ -350,6 +371,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     @objc private func changeReviewMode() {
         loading?.cancel()
         progress.indicate(nil)
+        let returning = onReturnFeedback != nil
+        if returning { mode.selectedSegment = 0 }
+        mode.isHidden = returning
+        destination.isHidden = !returning
+        done.title = workspaceString(returning ? "Back" : "Done")
+        export.imagePosition = returning ? .imageOnly : .noImage
         folder.stringValue =
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
         refresh.isHidden = !checking
@@ -378,6 +405,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private func actions(preview: Bool, ready: Bool) {
         previewMode.isHidden = checking || !ready
         decisions.isHidden = preview || !ready
+        sourceMenu.isHidden = true
         if decisions.isHidden {
             aboveDecisions.isActive = false
             fullDetail.isActive = true
@@ -387,12 +415,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         }
         let empty = !checking && selection.drafts.isEmpty
         profiles.isHidden = checking || empty
-        all.isHidden = checking || empty
+        all.isHidden = checking || selection.drafts.count < 2
         copy.isHidden = !preview || empty
         export.isHidden = !preview || empty
         send.isHidden = checking || onReturnFeedback == nil
         github.isHidden = checking || empty || onGitHub == nil || onReturnFeedback != nil
-        next.isHidden = preview || !ready
+        next.isHidden = preview || !ready || evidence.count < 2
         follow.isHidden = !checking || !ready
         follow.title = workspaceString(following ? "Back" : "Follow-up")
         copy.title = workspaceString(following ? "Copy Follow-up" : "Copy Markdown")
@@ -575,7 +603,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     try store.delete(saved)
                     throw error
                 }
-                message(success + " " + workspaceString("Choose Check Changes to compare with this snapshot."))
+                let hint =
+                    mode.isHidden ? "" : " " + workspaceString("Choose Check Changes to compare with this snapshot.")
+                message(success + hint)
                 if close { dismiss() }
             } catch {
                 selection.removeStaleRequests()
@@ -585,17 +615,30 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         }
     }
 
-    @objc private func recheck() { loadHistory(preferred: checkpoint?.id) }
+    @objc private func recheck() {
+        let request = current.flatMap { evidence.indices.contains($0) ? evidence[$0].id : nil }
+        loadHistory(preferred: checkpoint?.id, request: request)
+    }
 
     @objc private func selectDate() { loadHistory(preferred: checkpoint?.id) }
 
     private func updateHistoryControls(available: Bool) {
-        folder.isHidden = available
-        for view in [dates, responses, trash] { view.isHidden = !available }
+        // Agent previews already identify their one file in the request list.
+        folder.isHidden = available || onReturnFeedback != nil
+        for view in [responses, trash] { view.isHidden = !available }
+        dates.isHidden = !available || history.count < 2
         dates.toolTip = available ? dates.selectedItem?.toolTip : nil
+        handoffDate.isHidden = !available || history.count != 1
+        if !handoffDate.isHidden, let checkpoint {
+            handoffDate.stringValue = checkpoint.created.formatted(date: .numeric, time: .shortened)
+            handoffDate.alignment = handoffDate.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+            handoffDate.toolTip = dates.toolTip
+            handoffDate.setAccessibilityLabel(workspaceString("Review history"))
+            handoffDate.setAccessibilityValue(dates.toolTip)
+        }
     }
 
-    private func loadHistory(preferred: UUID?) {
+    private func loadHistory(preferred: UUID?, request: UUID? = nil) {
         loading?.cancel()
         followUp = nil
         evidence = []
@@ -624,6 +667,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             do {
                 let (saved, index, rows, unreadable) = try result.get()
                 for row in rows {
+                    for source in row.sources.sources {
+                        reviewedFiles.insert(selection.root.appendingPathComponent(source.path))
+                    }
                     reviewedFiles.insert(selection.root.appendingPathComponent(row.path))
                     if let previous = row.previousPath {
                         reviewedFiles.insert(selection.root.appendingPathComponent(previous))
@@ -638,16 +684,20 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     return
                 }
                 for entry in saved {
-                    let date = entry.created.formatted(date: .numeric, time: .standard)
+                    // Keep the entire timestamp on the button. Put the file in
+                    // the menu so reviews made close together remain distinct.
+                    let date = entry.created.formatted(
+                        .dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits).hour().minute().second())
                     let name = entry.items.first?.path ?? ""
-                    let item = NSMenuItem(title: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    let item = NSMenuItem(title: date, action: nil, keyEquivalent: "")
+                    item.subtitle = name
                     item.toolTip = entry.created.formatted(date: .abbreviated, time: .standard) + " · " + name
                     dates.menu?.addItem(item)
                 }
                 dates.selectItem(at: index)
                 updateHistoryControls(available: true)
                 for control in [dates, responses, trash] { control.isEnabled = true }
-                showChange(unchecked ?? 0)
+                showChange(rows.firstIndex(where: { $0.id == request }) ?? unchecked ?? 0)
                 if unreadable > 0 { message(workspaceString("Some reviews could not be loaded.")) }
             } catch {
                 display(workspaceString("Review history unavailable"), error.localizedDescription)
@@ -677,6 +727,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         list.display(evidence, decisions: checkpoint.decisions, selected: index)
         display(change.statusTitle, change.preview(response: checkpoint.responses[change.id], split: widePreview))
         actions(preview: false, ready: true)
+        sourceMenu.isHidden =
+            change.item == nil || (store.sourceScope.folder == nil && checkpoint.sources.watches[change.id] == nil)
         compare.isHidden = onCompare == nil
         compare.isEnabled = change.current != nil || (change.original != nil && change.status != .uncertain)
         resolve.title = workspaceString(change.item == nil ? "Reviewed" : "Resolve")
@@ -684,7 +736,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         resolve.toolTip = resolve.title + " (⌘↩)"
         keep.toolTip = keep.title + " (⇧⌘↩)"
         let decision = checkpoint.decisions[change.id] ?? .pending
-        resolve.isEnabled = decision != .accepted
+        resolve.isEnabled = decision != .accepted && !change.sources.unavailable && !change.linkedSourceUnavailable
         keep.isEnabled = decision != .reopen
         let pending = evidence.filter { checkpoint.decisions[$0.id] ?? .pending == .pending }.count
         next.isEnabled = unchecked != nil
@@ -705,16 +757,33 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     @objc private func keepOpen() { decide(.reopen) }
 
     private func decide(_ decision: ReviewDecision) {
-        guard let current, var saved = checkpoint else { return }
+        guard let current, let previous = checkpoint, handoff == nil else { return }
         let row = evidence[current]
-        let previous = saved.decisions[row.id]
-        saved.decisions[row.id] = decision
-        do {
+        let save: @Sendable () throws -> ReviewCheckpoint = { [store] in
+            var saved = previous
+            saved.decisions[row.id] = decision
             try store.save(&saved, deciding: row)
+            return saved
+        }
+        // A tracked source may need a fresh repository exclusion check.
+        if previous.sources.watches.isEmpty {
+            finishDecision(Result(catching: save), previous: previous, at: current, decision: decision)
+        } else {
+            checkSources(save) { owner, result in
+                owner.finishDecision(result, previous: previous, at: current, decision: decision)
+            }
+        }
+    }
+
+    private func finishDecision(
+        _ result: Result<ReviewCheckpoint, Error>, previous: ReviewCheckpoint, at current: Int, decision: ReviewDecision
+    ) {
+        let row = evidence[current]
+        do {
+            var saved = try result.get()
             if let item = row.item {
                 do { try onDecision?(item, decision) } catch {
-                    saved.decisions[row.id] = previous
-                    try store.save(&saved)
+                    try store.restore(&saved, from: previous)
                     history[dates.indexOfSelectedItem] = saved
                     throw error
                 }
@@ -722,6 +791,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     decision == .accepted, for: item, allowNew: onReturnFeedback == nil && branch == nil)
             }
             history[dates.indexOfSelectedItem] = saved
+            evidence[current].earlierDecision = nil
             showChange(unchecked ?? current)
         } catch let error as CocoaError where error.code == .fileWriteFileExists {
             report(ReviewHint.changed)
@@ -811,5 +881,157 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private func report(_ error: Error) {
         message(error.localizedDescription)
         if let window, window.isVisible { NSAlert(error: error).beginSheetModal(for: window) }
+    }
+}
+
+extension ReviewWorkspace {
+    @objc private func sourceActions() {
+        guard checking, !following, let checkpoint, let current, evidence.indices.contains(current) else { return }
+        let row = evidence[current]
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, path: String? = nil, to target: NSMenu) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.representedObject = path
+            item.target = self
+            target.addItem(item)
+        }
+        let watch = checkpoint.sources.watches[row.id]
+        if let folder = store.sourceScope.folder {
+            add(reviewSourceString("choose"), #selector(chooseSources), to: menu)
+            if let item = row.item, !item.note.isDocument, AssistantProjectSearch.canSuggest(in: folder) {
+                add(reviewSourceString("findNew", folder.lastPathComponent), #selector(toggleDiscovery), to: menu)
+                menu.items.last?.state = watch?.knownPaths == nil ? .off : .on
+            }
+        }
+        add(reviewSourceString("remind"), #selector(remind), to: menu)
+        if watch?.revisit != nil { add(reviewSourceString("clearDate"), #selector(clearDate), to: menu) }
+        if !row.sources.sources.isEmpty {
+            menu.addItem(.separator())
+            for source in row.sources.sources {
+                let submenu = NSMenu()
+                if source.text != nil {
+                    add(workspaceString("Compare File"), #selector(compareSource), path: source.path, to: submenu)
+                }
+                add(reviewSourceString("stop"), #selector(stopTracking), path: source.path, to: submenu)
+                let file = menu.addItem(withTitle: source.path, action: nil, keyEquivalent: "")
+                file.submenu = submenu
+            }
+        }
+        if !row.sources.suggestions.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: reviewSourceString("suggestions")))
+            for path in row.sources.suggestions {
+                add(path, #selector(addSuggestion), path: path, to: menu)
+            }
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sourceMenu.bounds.height), in: sourceMenu)
+    }
+
+    @objc private func chooseSources() {
+        guard let window, let folder = store.sourceScope.folder else { return }
+        let panel = NSOpenPanel()
+        panel.directoryURL = folder
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = false
+        panel.allowedContentTypes = ["md", "markdown", "mkd", "mdown"].compactMap { UTType(filenameExtension: $0) }
+        panel.message = reviewSourceString("privacy", folder.lastPathComponent)
+        panel.prompt = reviewSourceString("track")
+        panel.beginSheetModal(for: window) { [weak self] result in
+            if result == .OK { self?.track(.add(panel.urls)) }
+        }
+    }
+
+    @objc private func toggleDiscovery(_ item: NSMenuItem) { track(.findNew(item.state != .on)) }
+
+    @objc private func stopTracking(_ item: NSMenuItem) {
+        if let path = item.representedObject as? String { track(.remove(path)) }
+    }
+
+    @objc private func addSuggestion(_ item: NSMenuItem) {
+        guard let path = item.representedObject as? String, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = reviewSourceString("track")
+        alert.informativeText = reviewSourceString("privacy", selection.root.lastPathComponent) + "\n\n" + path
+        alert.addButton(withTitle: reviewSourceString("track"))
+        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .alertFirstButtonReturn else { return }
+            track(.add([selection.root.appendingPathComponent(path)]))
+        }
+    }
+
+    @objc private func compareSource(_ item: NSMenuItem) {
+        guard let window, let current, let path = item.representedObject as? String,
+            let source = evidence[current].sources.sources.first(where: { $0.path == path }),
+            let now = source.text
+        else { return }
+        let row = ReviewEvidence(
+            id: UUID(), item: nil, path: path, previousPath: nil,
+            status: source.changed ? .changed : .unchanged, line: nil,
+            before: source.baseline, after: now, original: source.baseline, current: now)
+        let comparison = CheckpointComparisonSheet(root: selection.root, evidence: row)
+        comparison.present(on: window)
+    }
+
+    @objc private func clearDate() { track(.revisit(nil)) }
+
+    @objc private func remind() {
+        guard let window, let current else { return }
+        let picker = NSDatePicker()
+        picker.datePickerElements = .yearMonthDay
+        picker.datePickerStyle = .clockAndCalendar
+        picker.minDate = Calendar.current.startOfDay(for: Date())
+        picker.dateValue = evidence[current].sources.upcoming ?? Date()
+        picker.setAccessibilityLabel(reviewSourceString("remind"))
+        picker.sizeToFit()
+        let alert = NSAlert()
+        alert.messageText = reviewSourceString("remind")
+        alert.accessoryView = picker
+        alert.addButton(withTitle: reviewSourceString("setDate"))
+        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self] result in
+            if result == .alertFirstButtonReturn {
+                self?.track(.revisit(Calendar.current.startOfDay(for: picker.dateValue)))
+            }
+        }
+    }
+
+    private func track(_ change: ReviewSources.Change) {
+        guard let checkpoint, let current, evidence.indices.contains(current), handoff == nil else { return }
+        let id = evidence[current].id
+        let save: @Sendable () throws -> Void = { [store] in try store.track(change, for: id, in: checkpoint) }
+        checkSources(save) { owner, result in
+            switch result {
+            case .success: owner.loadHistory(preferred: checkpoint.id, request: id)
+            case .failure(let error as CocoaError) where error.code == .fileWriteFileExists:
+                owner.report(ReviewHint.changed)
+            case .failure(let error as CocoaError) where error.code == .fileReadTooLarge:
+                owner.message(reviewSourceString("partial"))
+            case .failure: owner.message(reviewSourceString("failure"))
+            }
+        }
+    }
+
+    private func checkSources<Value: Sendable>(
+        _ operation: @escaping @Sendable () throws -> Value,
+        finish: @escaping @MainActor (ReviewWorkspace, Result<Value, Error>) -> Void
+    ) {
+        let controls: [NSControl] = [
+            list, mode, responses, trash, refresh, dates, keep, resolve, follow, next, sourceMenu, done, compare,
+        ]
+        let enabled = controls.filter(\.isEnabled)
+        for control in enabled { control.isEnabled = false }
+        progress.indicate(workspaceString("Checking files…"))
+        handoff = Task { [weak self] in
+            let save = Task.detached(priority: .userInitiated) { try operation() }
+            let result = await withTaskCancellationHandler(
+                operation: { await save.result }, onCancel: { save.cancel() })
+            guard let self, !Task.isCancelled else { return }
+            handoff = nil
+            progress.indicate(nil)
+            for control in enabled { control.isEnabled = true }
+            finish(self, result)
+        }
     }
 }

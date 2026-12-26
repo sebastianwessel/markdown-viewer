@@ -78,6 +78,34 @@ final class CommentMarkerTests: XCTestCase {
         XCTAssertFalse(view.textView.subviews.contains { $0 is CommentMarkerButton })
     }
 
+    func testOneDiscussionOnSeparateLinesLeavesNoStaleButtonsAfterRefreshOrClear() throws {
+        let source = "Read the notice.\n\nCheck the map.\n\nCollect the key."
+        let (window, view) = try reader(for: source, size: NSSize(width: 380, height: 300))
+        defer { withExtendedLifetime(window) {} }
+        let text = view.textView.string as NSString
+        let issue = UUID()
+        let first = ReaderCommentMarker(id: issue, range: text.range(of: "notice"), comment: "Check opening hours")
+        let last = ReaderCommentMarker(id: issue, range: text.range(of: "key"), comment: "Check opening hours")
+        func buttons() -> [CommentMarkerButton] {
+            view.textView.subviews.compactMap { $0 as? CommentMarkerButton }
+        }
+        view.setCommentMarkers([last, first], highlights: [first.range, last.range])
+        layout(view)
+        let original = buttons()
+        XCTAssertEqual(original.count, 2)
+        view.setCommentMarkers([first, last], highlights: [last.range, first.range])
+        layout(view)
+        XCTAssertEqual(Set(buttons().map(ObjectIdentifier.init)), Set(original.map(ObjectIdentifier.init)))
+
+        view.setCommentMarkers([last])
+        layout(view)
+        XCTAssertEqual(buttons().flatMap(\.markers), [last])
+        view.setCommentMarkers([])
+        layout(view)
+        XCTAssertTrue(buttons().isEmpty)
+        XCTAssertTrue(original.allSatisfy { $0.superview == nil })
+    }
+
     func testCollapsedPassageShowsItsMarkerOnlyWhenRevealed() throws {
         let source = "<details><summary>More</summary>\n\nHidden trail\n\n</details>\n\nThe end."
         let (window, view) = try reader(for: source, size: NSSize(width: 440, height: 300))

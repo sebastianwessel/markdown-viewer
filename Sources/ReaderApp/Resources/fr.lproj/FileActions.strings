@@ -1,0 +1,12 @@
+"renameTitle" = "Renommer « %@ »";
+"name" = "Nom";
+"folder" = "Dans le dossier « %@ »";
+"rename" = "Renommer";
+"trashTitle" = "Placer « %@ » dans la corbeille ?";
+"trashDetail" = "Vous pourrez le restaurer dans le Finder. Les notes resteront sur ce Mac à leur emplacement d’origine.";
+"invalidName" = "Saisissez un nom de fichier Markdown visible sans barre oblique ni deux-points. Gardez l’extension ou utilisez .md, .markdown, .mdown ou .mkd.";
+"unavailable" = "Ce fichier a changé ou n’est plus disponible. Rouvrez son dossier et réessayez.";
+"busy" = "Revenez en mode Lecture et terminez les commentaires et questions en cours dans tous les onglets, puis réessayez.";
+"duplicate" = "Un fichier porte déjà ce nom. Choisissez-en un autre.";
+"retainedNotes" = "Des notes existent déjà pour ce nom. Choisissez-en un autre pour les garder séparées.";
+"cleanup" = "Fichier renommé. Certaines notes restent à l’ancien emplacement.";

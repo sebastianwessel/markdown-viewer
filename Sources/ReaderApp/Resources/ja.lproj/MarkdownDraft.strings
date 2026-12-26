@@ -1,0 +1,4 @@
+"invalidFile" = "拡張子が.md、.markdown、.mdown、.mkdのいずれかのローカルMarkdownファイルを選んでください。";
+"invalidEncoding" = "MarkdownファイルにはUTF-8を使用してください。";
+"tooLarge" = "Markdownファイルが上限の32 MiBを超えています。";
+"conflict" = "ファイルが変更または削除されたか、すでに存在します。「別名で保存」で別の名前で編集内容を保存してください。";

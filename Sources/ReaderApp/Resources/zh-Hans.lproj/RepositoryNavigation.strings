@@ -1,0 +1,17 @@
+"branches" = "分支";
+"pulls" = "拉取请求";
+"branchesHelp" = "与本地或已获取的分支比较";
+"pullsHelp" = "浏览 GitHub 上开放的拉取请求";
+"branchFailure" = "无法读取此仓库。请检查文件夹后重试。";
+"manual" = "编号或网址…";
+"loadingBranches" = "正在载入分支…";
+"loadingPulls" = "正在载入拉取请求…";
+"emptyPulls" = "没有开放的拉取请求";
+"emptyBranches" = "没有其他分支";
+"fetchHint" = "请在 Git 客户端中获取分支，再重新打开此区域。";
+"retry" = "重试";
+"active" = "当前比较";
+"filter" = "筛选分支";
+"filterHelp" = "输入部分分支名称。用方向键浏览，按回车键比较。";
+"noMatches" = "没有匹配的分支";
+"resume" = "继续 #%ld  %@";

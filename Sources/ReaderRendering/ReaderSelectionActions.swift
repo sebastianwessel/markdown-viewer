@@ -4,20 +4,26 @@ import AppKit
 @MainActor
 public struct ReaderSelectionActions {
     let commentTitle: String
-    let highlightTitle: String
     let autoCompose: Bool
-    let comment: () -> Void
-    let highlight: () -> Void
+    let askAssistant: (title: String, perform: () -> Void)?
+    let comment: (() -> Void)?
+
+    public init(askAssistant: (title: String, perform: () -> Void)?) {
+        self.commentTitle = ""
+        self.autoCompose = false
+        self.askAssistant = askAssistant
+        self.comment = nil
+    }
 
     public init(
-        commentTitle: String, highlightTitle: String, autoCompose: Bool = false,
-        comment: @escaping () -> Void, highlight: @escaping () -> Void
+        commentTitle: String, autoCompose: Bool = false,
+        askAssistant: (title: String, perform: () -> Void)? = nil,
+        comment: @escaping () -> Void
     ) {
         self.commentTitle = commentTitle
-        self.highlightTitle = highlightTitle
         self.autoCompose = autoCompose
+        self.askAssistant = askAssistant
         self.comment = comment
-        self.highlight = highlight
     }
 }
 
@@ -33,7 +39,7 @@ extension ReaderView {
         return textView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
     }
 
-    func selectionRects(for range: NSRange) -> [NSRect] {
+    func selectionRects(for range: NSRange, clippedTo visibleArea: NSRect? = nil) -> [NSRect] {
         guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
             let length = textView.textStorage?.length,
             range.location >= 0, range.location < length, range.length > 0, range.length <= length - range.location,
@@ -46,7 +52,7 @@ extension ReaderView {
             guard let clipped = span.intersection(viewport) else { return [] }
             span = clipped
         }
-        let visible = textView.visibleRect
+        let visible = visibleArea ?? textView.visibleRect
         let origin = textView.textContainerOrigin
         var rects: [NSRect] = []
         layout.enumerateTextSegments(in: span, type: .standard, options: [.rangeNotRequired]) { _, frame, _, _ in
@@ -80,14 +86,17 @@ extension ReaderView {
             !textView.isHiddenOrHasHiddenAncestor,
             let window, window.attachedSheet == nil, window.firstResponder === textView
         else { return }
-        let rects = selectionRects(for: range)
+        let visible = SelectionPlacement.visibleArea(in: textView)
+        let rects = selectionRects(for: range, clippedTo: visible)
         guard let anchor = rects.nearest(to: pointer) else { return }
-        if actions.autoCompose {
-            actions.comment()
+        if actions.autoCompose, let comment = actions.comment {
+            comment()
             return
         }
-        let toolbar = SelectionToolbar(actions: actions, reader: self)
-        guard toolbar.position(near: anchor, pointer: pointer, selection: rects, in: textView.visibleRect) else {
+        let available = commands(actions)
+        guard !available.isEmpty else { return }
+        let toolbar = SelectionToolbar(commands: available, reader: self)
+        guard toolbar.position(near: anchor, pointer: pointer, selection: rects, in: visible) else {
             return
         }
         selectionToolbar = toolbar
@@ -100,9 +109,9 @@ extension ReaderView {
     /// exact passage and invoke the same action as the contextual toolbar.
     @discardableResult
     public func commentOnSelection() -> Bool {
-        guard selectedPassageRange != nil, let actions = selectionActions?() else { return false }
+        guard selectedPassageRange != nil, let comment = selectionActions?()?.comment else { return false }
         dismissSelectionActions()
-        actions.comment()
+        comment()
         return true
     }
 
@@ -116,6 +125,9 @@ extension ReaderView {
     public func dismissSelectionActions() {
         guard let toolbar = selectionToolbar else { return }
         selectionToolbar = nil
+        if let focus = window?.firstResponder as? NSButton, toolbar.buttons.contains(focus) {
+            window?.makeFirstResponder(textView)
+        }
         toolbar.removeFromSuperview()
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
@@ -124,9 +136,45 @@ extension ReaderView {
         if let selectionToolbar, selectedPassageRange != selectionToolbar.selection { dismissSelectionActions() }
     }
 
+    fileprivate struct Command {
+        enum Kind: Int { case comment, assistant, related, history }
+        let kind: Kind
+        let title: String
+        let symbol: String
+        let perform: () -> Void
+    }
+
+    /// Keep a stable identity when an optional action disappears while the menu or bar is open.
+    fileprivate func commands(_ actions: ReaderSelectionActions, includeHistory: Bool = false) -> [Command] {
+        var items = [Command]()
+        if let comment = actions.comment {
+            items.append(Command(kind: .comment, title: actions.commentTitle, symbol: "text.bubble", perform: comment))
+        }
+        if includeHistory, let history = selectionHistory?() {
+            items.append(
+                Command(
+                    kind: .history, title: history.title, symbol: "clock.arrow.circlepath", perform: history.perform))
+        }
+        if let related = selectionRelated?() {
+            items.insert(
+                Command(kind: .related, title: related.title, symbol: "safari", perform: related.perform), at: 0)
+        }
+        if let ask = actions.askAssistant {
+            items.append(Command(kind: .assistant, title: ask.title, symbol: "sparkles", perform: ask.perform))
+        }
+        return items
+    }
+
     private struct MenuSelection {
         let range: NSRange
-        let perform: () -> Void
+        let command: Command
+    }
+
+    fileprivate func invoke(_ command: Command, for range: NSRange) {
+        guard selectedPassageRange == range, let actions = selectionActions?(),
+            commands(actions, includeHistory: command.kind == .history).contains(where: { $0.kind == command.kind })
+        else { return }
+        command.perform()
     }
 
     func selectionMenu(addingTo menu: NSMenu?, at point: NSPoint) -> NSMenu? {
@@ -134,33 +182,24 @@ extension ReaderView {
         guard let range = selectedPassageRange, let actions = selectionActions?(),
             selectionRects(for: range).contains(where: { $0.contains(point) })
         else { return menu }
+        let available = commands(actions, includeHistory: true)
+        guard !available.isEmpty else { return menu }
         let result = (menu?.copy() as? NSMenu) ?? NSMenu()
         if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
-        for (index, label) in [actions.commentTitle, actions.highlightTitle].enumerated() {
-            let item = NSMenuItem(title: label, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
-            item.image = NSImage(
-                systemSymbolName: index == 0 ? "text.bubble" : "highlighter", accessibilityDescription: nil)
+        for (index, command) in available.enumerated() {
+            let item = NSMenuItem(title: command.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
             item.target = self
-            // Preserve the host’s document-generation guard while the menu tracks.
-            item.representedObject = MenuSelection(
-                range: range, perform: index == 0 ? actions.comment : actions.highlight)
+            if command.kind == .related { item.toolTip = selectionRelatedHelp }
+            item.representedObject = MenuSelection(range: range, command: command)
             result.insertItem(item, at: index)
-        }
-        if let history = selectionHistory?() {
-            let item = NSMenuItem(title: history.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-            item.target = self
-            item.representedObject = MenuSelection(range: range, perform: history.perform)
-            result.insertItem(item, at: 2)
         }
         return result
     }
 
     @objc private func useSelectionMenu(_ sender: NSMenuItem) {
-        guard let command = sender.representedObject as? MenuSelection,
-            selectedPassageRange == command.range, selectionActions?() != nil
-        else { return }
-        command.perform()
+        guard let selection = sender.representedObject as? MenuSelection else { return }
+        invoke(selection.command, for: selection.range)
     }
 }
 
@@ -181,14 +220,16 @@ final class SelectionToolbar: NSView {
     let viewport: NSRect
     let selection: NSRange
     let buttons: [NSButton]
+    private let commands: [ReaderView.Command]
     private weak var reader: ReaderView?
     private var monitor: Any?
 
-    init(actions: ReaderSelectionActions, reader: ReaderView) {
+    fileprivate init(commands: [ReaderView.Command], reader: ReaderView) {
         self.reader = reader
         viewport = reader.contentView.bounds
         selection = reader.textView.selectedRange()
-        buttons = [NSButton(), NSButton()]
+        self.commands = commands
+        buttons = commands.map { _ in ReaderActionButton() }
         super.init(frame: .zero)
         let content = NSView()
         let background = ReaderChrome.glass(around: content)
@@ -196,19 +237,18 @@ final class SelectionToolbar: NSView {
         background.autoresizingMask = [.width, .height]
         addSubview(background)
         for (index, button) in buttons.enumerated() {
-            let title = index == 0 ? actions.commentTitle : actions.highlightTitle
-            let symbol = index == 0 ? "text.bubble" : "highlighter"
-            button.title = title
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
+            let command = commands[index]
+            ReaderChrome.configureAction(button, title: command.title, symbol: command.symbol)
+            button.title = command.title
+            if command.kind == .related, let help = reader.selectionRelatedHelp {
+                button.toolTip = help
+                button.setAccessibilityHelp(help)
+            }
             button.setAccessibilityParent(reader)
             button.font = .systemFont(ofSize: 12, weight: .medium)
             button.contentTintColor = index == 0 ? .controlAccentColor : .labelColor
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             button.imagePosition = .imageLeading
             button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            button.bezelStyle = .accessoryBarAction
-            button.showsBorderOnlyWhileMouseInside = true
             button.target = self
             button.action = #selector(activate(_:))
             content.addSubview(button)
@@ -218,39 +258,41 @@ final class SelectionToolbar: NSView {
     required init?(coder: NSCoder) { nil }
 
     func position(near anchor: NSRect, pointer: NSPoint?, selection: [NSRect], in viewport: NSRect) -> Bool {
-        let area = viewport.insetBy(dx: 5, dy: 5)
-        var widths = buttons.map { max(32, ceil($0.fittingSize.width) + 10) }
-        for index in buttons.indices.reversed() where widths.reduce(10, +) > area.width {
-            buttons[index].imagePosition = .imageOnly
-            widths[index] = 32
-        }
-        let width = widths.reduce(10, +)
-        let height: CGFloat = ReaderChrome.actionSize + 8
-        guard area.width >= width, area.height >= height else { return false }
-        let center = min(max(pointer?.x ?? anchor.midX, anchor.minX), anchor.maxX)
-        let x = min(max(area.minX, center - width / 2), area.maxX - width)
-        // Long selections can start at the top or finish at the foot of the
-        // viewport. Try the opposite edge and then either side of the endpoint.
-        let above = selection.reduce(anchor.minY) { min($0, $1.minY) }
-        let below = selection.reduce(anchor.maxY) { max($0, $1.maxY) }
-        let aligned = min(max(area.minY, anchor.midY - height / 2), area.maxY - height)
-        let origins = [
-            (x, anchor.minY - height - 6), (x, anchor.maxY + 6),
-            (x, above - height - 6), (x, below + 6),
-            (anchor.maxX + 8, aligned), (anchor.minX - width - 8, aligned),
-        ]
-        for (left, top) in origins {
-            let candidate = NSRect(x: left.rounded(), y: top.rounded(), width: width, height: height)
-            guard area.contains(candidate), !selection.contains(where: { $0.intersects(candidate) }) else { continue }
-            frame = candidate
-            var offset: CGFloat = 4
-            for (index, button) in buttons.enumerated() {
-                button.frame = NSRect(x: offset, y: 4, width: widths[index], height: height - 8)
-                offset += widths[index] + 2
+        let gap: CGFloat = 2
+        let padding = 8 + CGFloat(buttons.count - 1) * gap
+        let minimum = padding + CGFloat(buttons.count) * ReaderChrome.actionSize
+        let margin = min(5, max(0, floor((viewport.width - minimum) / 2)))
+        let area = viewport.insetBy(dx: margin, dy: 5)
+        let compact = min(32, floor((area.width - padding) / CGFloat(buttons.count)))
+        guard compact >= ReaderChrome.actionSize else { return false }
+        var widths = buttons.map { max(compact, ceil($0.fittingSize.width) + 8) }
+        // Keep Explore labeled as long as possible. Compact a secondary
+        // action only if that buys a clear view of the surrounding text.
+        guard let text = reader?.textView else { return false }
+        let placement = SelectionPlacement(
+            text: text, area: area, anchor: anchor, selection: selection, pointer: pointer)
+        let priority = commands.indices.sorted { commands[$0].kind.rawValue < commands[$1].kind.rawValue }
+        var fallback: (frame: NSRect, widths: [CGFloat], fit: SelectionPlacement.Fit)?
+        for step in 0...buttons.count {
+            if step > 0 { widths[priority[step - 1]] = compact }
+            let size = NSSize(width: widths.reduce(padding, +), height: ReaderChrome.actionSize + 8)
+            guard let result = placement.frame(for: size) else { continue }
+            if fallback.map({ result.fit.rawValue > $0.fit.rawValue }) ?? true {
+                fallback = (result.frame, widths, result.fit)
             }
-            return true
+            if result.fit == .anchored { break }
         }
-        return false
+        guard let layout = fallback else { return false }
+        frame = layout.frame
+        var offset: CGFloat = 4
+        for (index, button) in buttons.enumerated() {
+            let width = layout.widths[index]
+            if width == compact { button.imagePosition = .imageOnly }
+            let x = text.userInterfaceLayoutDirection == .rightToLeft ? frame.width - offset - width : offset
+            button.frame = NSRect(x: x, y: 4, width: width, height: frame.height - 8)
+            offset += width + gap
+        }
+        return true
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -272,21 +314,50 @@ final class SelectionToolbar: NSView {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown,
         ]) { [weak self] event in
-            guard let self else { return event }
-            if event.type != .keyDown && event.window === self.window
-                && self.bounds.contains(self.convert(event.locationInWindow, from: nil))
-            {
+            guard let self, event.window === self.window else { return event }
+            if event.type == .keyDown {
+                if self.handleKey(event) { return nil }
+                self.dismiss()
                 return event
             }
+            if self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { return event }
             // Let the toolbar consume this selection before focus moves to the menu.
-            if event.type == .leftMouseDown, let window = self.window, event.window === window,
+            if event.type == .leftMouseDown, let window = self.window,
                 event.locationInWindow.y >= window.contentLayoutRect.maxY
             {
                 return event
             }
             self.dismiss()
-            return event.type == .keyDown && event.keyCode == 53 ? nil : event
+            return event
         }
+    }
+
+    /// The bar follows a pointer selection. Never intercept Tab in an unrelated
+    /// control or move focus just because the user selected text with the keyboard.
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window, let reader, reader.selectionToolbar === self,
+            event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+        else { return false }
+        let focus = window.firstResponder
+        let current = buttons.firstIndex { $0 === focus }
+        guard focus === reader.textView || current != nil else { return false }
+        switch event.keyCode {
+        case 53:  // Escape
+            dismiss()
+        case 48:  // Tab
+            let reverse = event.modifierFlags.contains(.shift)
+            let next = current.map { $0 + (reverse ? -1 : 1) } ?? (reverse ? buttons.count - 1 : 0)
+            if buttons.indices.contains(next) {
+                return window.makeFirstResponder(buttons[next])
+            }
+            dismiss()
+        case 36, 49, 76:  // Return, Space, keypad Enter
+            guard let current else { return false }
+            buttons[current].performClick(nil)
+        default:
+            return false
+        }
+        return true
     }
 
     @objc private func dismiss() { reader?.dismissSelectionActions() }
@@ -294,7 +365,7 @@ final class SelectionToolbar: NSView {
     @objc private func activate(_ sender: NSButton) {
         guard let reader, reader.selectionToolbar === self else { return }
         dismiss()
-        guard reader.textView.selectedRange() == selection, let actions = reader.selectionActions?() else { return }
-        if sender === buttons.first { actions.comment() } else { actions.highlight() }
+        guard let index = buttons.firstIndex(of: sender) else { return }
+        reader.invoke(commands[index], for: selection)
     }
 }

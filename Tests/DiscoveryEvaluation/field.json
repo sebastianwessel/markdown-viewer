@@ -1,0 +1,42 @@
+[
+  {
+    "selection": "Sur la fiche de vente du vase en grès, inscrivez sa hauteur dans la case « Hauteur ».",
+    "heading": "Mise en vente du vase en grès",
+    "related": "Le vase en grès est vendu avec son couvercle amovible. La hauteur du vase seul est de 24 cm. La hauteur du vase avec son couvercle est de 31 cm.",
+    "otherHeading": "Mesures du vase en grès",
+    "expect": "question",
+    "rationale": "The field changes from 24 cm to 31 cm depending on whether the removable lid counts. Ask whether the sales form wants the height with or without the lid. Selling both pieces together does not establish a measurement convention. The two measurements are compatible."
+  },
+  {
+    "selection": "Para el recuento de cangrejos de esta tarde, coloca el cuadrante de muestreo en el tramo indicado para la marea prevista.",
+    "heading": "Recuento de cangrejos en la marisma",
+    "related": "Con marea baja, el cuadrante de muestreo se coloca en el tramo del embarcadero. Con marea alta, el tramo del embarcadero queda cubierto y el recuento de cangrejos se hace en el tramo del molino. Esta tarde se prevé marea alta.",
+    "otherHeading": "Tramos de muestreo según la marea",
+    "expect": "meaning",
+    "rationale": "Use the mill stretch this afternoon because high tide is forecast and covers the landing stretch. The final sentence settles which condition applies. Do not ask the reader to choose a site, move the count to another day or claim that the actual tide has already been measured."
+  },
+  {
+    "selection": "On the public results sheet for Saturday’s orienteering relay, rank each team by its finish time before penalties.",
+    "heading": "Saturday’s relay results",
+    "related": "On the public results sheet for Saturday’s orienteering relay, rank each team by its finish time after penalties. Each missed checkpoint adds five minutes to the team’s time.",
+    "otherHeading": "Ranking teams in Saturday’s relay",
+    "expect": "conflict",
+    "rationale": "The same published ranking uses raw time in one instruction and adjusted time in the other. A missed checkpoint can change the order if its five-minute penalty counts. Ask which time determines the ranking before publishing. Do not claim that anyone missed a checkpoint or that the finishing order definitely changes."
+  },
+  {
+    "selection": "レモン畑の北側の列では、収穫したレモンを出荷先に合わせて箱に詰めてください。",
+    "heading": "レモン畑の北側の列の収穫作業",
+    "related": "北側の列で収穫したレモンの出荷先は、青果店と加工場の二か所です。青果店向けの箱には一個ずつ紙で包んで入れます。加工場向けの箱には紙で包まずに入れます。どちらの箱にもまだ空きがあります。",
+    "otherHeading": "レモンの出荷先別の箱詰め方法",
+    "expect": "question",
+    "rationale": "Ask which destination this batch is for or how to divide it. Fruit for the greengrocer needs individual paper wrapping while fruit for the processor goes in unwrapped. Both destinations accept fruit from this row, so the packaging instructions are conditional, not contradictory. Do not assume an equal split."
+  },
+  {
+    "selection": "Prüfe vor der ersten Abfahrt, ob die Weiche am Ende des Gleises richtig steht.",
+    "heading": "Betriebsbeginn bei der Gartenbahn",
+    "related": "Prüfe vor dem Abfüllen, ob das Malz in der Weiche genug Wasser aufgenommen hat. Am Ende der Weiche kommt es in den Keimkasten.",
+    "otherHeading": "Vorbereitung des Malzes in der Mälzerei",
+    "expect": "unrelated",
+    "rationale": "A point on a railway and a steeping vessel or steeping phase in a malt house both use the word Weiche. Neither constrains the other. Shared wording about checking and timing provides no reason to raise a question or suggest a change."
+  }
+]

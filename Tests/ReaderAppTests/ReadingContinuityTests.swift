@@ -141,28 +141,44 @@ final class ReadingContinuityTests: XCTestCase {
         let first = try await load("first")
         XCTAssertEqual(model.visibleCount, 12)
         var visited = [String]()
-        model.onShow = { _, item, _ in
+        model.onShow = { snapshot, item, comment in
+            XCTAssertEqual(snapshot, first)
+            XCTAssertFalse(comment)
             visited.append(item.section)
             return true
         }
-        model.focus(1, snapshot: UUID())
+        model.activate(1, snapshot: UUID())
+        model.available = false
+        model.activate(1, snapshot: first)
+        model.available = true
         XCTAssertNil(model.selected)
-        model.focus(2, snapshot: first)
+        model.activate(2, snapshot: first)
         XCTAssertEqual(model.position, 2)
-        XCTAssertTrue(visited.isEmpty)
+        XCTAssertEqual(visited, ["Step 2"])
+        XCTAssertTrue(model.checked.isEmpty)
+        visited.removeAll()
         for index in 0..<12 {
-            model.show(index, comment: false, snapshot: first)
+            model.activate(index, snapshot: first)
             XCTAssertEqual(model.position, index)
             XCTAssertGreaterThan(model.visibleCount, index)
         }
         XCTAssertEqual(visited, (0..<12).map { "Step \($0)" })
         model.show(10, comment: false, snapshot: first)
-        model.checked = [2, 10]
+        model.markChecked(2, true, snapshot: first)
+        model.markChecked(10, true, snapshot: first)
         model.toggleDismissed(10, snapshot: first)
+        visited.removeAll()
+        model.activate(2, snapshot: first)
+        XCTAssertEqual(model.position, 2)
+        model.activate(10, snapshot: first)
+        XCTAssertEqual(model.position, 10)
+        XCTAssertTrue(visited.isEmpty)
         XCTAssertEqual(model.checked, [2])
         XCTAssertEqual(model.dismissed, [10])
         XCTAssertTrue(model.progressText.contains("12"))
         _ = try await load("second")
+        model.activate(2, snapshot: first)
+        XCTAssertTrue(visited.isEmpty)
         model.toggleDismissed(2, snapshot: first)
         XCTAssertEqual(model.visibleCount, 12)
         XCTAssertNil(model.position)
@@ -176,6 +192,44 @@ final class ReadingContinuityTests: XCTestCase {
         model.toggleDismissed(10, snapshot: restored)
         XCTAssertTrue(model.dismissed.isEmpty)
         XCTAssertEqual(model.checked, [2])
+    }
+
+    func testFinishingHighlightsStaysInThisComparisonAndReopeningRestoresWork() async throws {
+        let model = ReviewSummaryModel()
+        let change = GitChange(root: URL(fileURLWithPath: "/tmp"), path: "Guide.md", oldPath: nil, status: .modified)
+        let old = (0..<3).map { "## Step \($0)\nWait 5 seconds.\n" }.joined()
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: "base", currentCommit: nil,
+            old: Data(old.utf8), new: Data(old.replacing("5 seconds", with: "30 seconds").utf8), diff: "")
+        let token = UUID()
+        model.update(SummaryInput(id: token, snapshot: snapshot))
+        model.load()
+        try await settle { model.brief != nil }
+        model.onShow = { _, _, _ in
+            XCTFail("Checking, dismissing and reopening must not change the document selection")
+            return false
+        }
+        model.markChecked(2, true, snapshot: UUID())
+        XCTAssertEqual(model.remaining, 3)
+        model.markChecked(2, true, snapshot: token)
+        XCTAssertEqual(model.position, 0)
+        model.toggleDismissed(0, snapshot: token)
+        XCTAssertEqual(model.position, 1)
+        XCTAssertEqual(model.remaining, 1)
+        model.markChecked(1, true, snapshot: token)
+        XCTAssertEqual(model.position, 1)
+        XCTAssertEqual(model.remaining, 0)
+        XCTAssertTrue(model.progressText.contains(String(format: briefString("openCount"), 0)))
+        model.toggleDismissed(0, snapshot: token)
+        XCTAssertEqual(model.position, 0)
+        XCTAssertEqual(model.remaining, 1)
+        model.markChecked(1, false, snapshot: token)
+        XCTAssertEqual(model.position, 1)
+        model.markChecked(1, true, snapshot: token)
+        XCTAssertEqual(model.position, 0)
+        model.available = false
+        model.markChecked(0, true, snapshot: token)
+        XCTAssertEqual(model.remaining, 1)
     }
 
     func testCheckedSummaryTracksExactFilesAndIgnoresStaleButtons() async throws {
@@ -194,7 +248,7 @@ final class ReadingContinuityTests: XCTestCase {
         let original = try XCTUnwrap(model.input?.id)
         model.onShow = { _, _, _ in true }
         model.show(0, comment: false)
-        model.checked = [0]
+        model.markChecked(0, true, snapshot: original)
         model.update(nil)
         XCTAssertTrue(model.checked.isEmpty)
         try await show("Setup.md", 2)
@@ -206,7 +260,7 @@ final class ReadingContinuityTests: XCTestCase {
         XCTAssertEqual(model.selected, 0)
         try await show("Guide.md", 3)
         XCTAssertTrue(model.checked.isEmpty)
-        model.checked = [0]
+        model.markChecked(0, true, snapshot: try XCTUnwrap(model.input?.id))
         try await show("Guide.md", 3, commit: "new-base")
         XCTAssertTrue(model.checked.isEmpty)
         model.onShow = { _, _, _ in false }

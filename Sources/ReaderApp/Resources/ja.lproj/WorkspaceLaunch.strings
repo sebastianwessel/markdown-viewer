@@ -1,0 +1,3 @@
+"chooseRepository" = "リポジトリを選択";
+"repositoryHint" = "GitHubリポジトリのローカルフォルダを選択してください。";
+"authorizeFolder" = "「%@」を選択して中のMarkdownファイルを閲覧するか、別のフォルダを選んでください。";

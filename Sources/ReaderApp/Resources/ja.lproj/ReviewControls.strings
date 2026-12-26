@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "表示方法";
+"reviewControls.unchanged" = "変更なし";
+"reviewControls.rendered" = "書式付きMarkdown";
+"reviewControls.raw" = "Markdownソース";
+"reviewControls.layout" = "比較レイアウト";
+"reviewControls.inline" = "インライン比較";
+"reviewControls.sideBySide" = "左右に並べて比較";
+"reviewControls.comment" = "変更にコメント…";
+"reviewControls.commentPrevious" = "以前の版にコメント";
+"reviewControls.commentCurrent" = "現在の版にコメント";
+"reviewControls.guidance" = "テキストを選択するか、変更にポインタを合わせてコメントします。";

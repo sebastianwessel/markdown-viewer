@@ -12,6 +12,7 @@
             var login = "editor"
             var posts = 0
             var postError: GitHubReviewError?
+            var readError: GitHubReviewError?
             var sent: Data?
             func client() -> GitHubReviewClient {
                 GitHubReviewClient(root: URL(fileURLWithPath: "/")) { [self] command in
@@ -32,6 +33,7 @@
                                 "{\"number\":5,\"state\":\"open\",\"title\":\"Docs\",\"head\":{\"ref\":\"topic\",\"sha\":\"\(head)\",\"repo\":{\"full_name\":\"Editor/docs\"}},\"base\":{\"ref\":\"main\",\"sha\":\"\(base)\",\"repo\":{\"full_name\":\"Editor/docs\"}}}"
                                     .utf8)
                         }
+                        if let readError { throw readError }
                         if path == "user" { return Data("{\"login\":\"\(login)\"}".utf8) }
                         let sha = path.hasSuffix("/topic") ? remoteHead : remoteBase
                         return Data("{\"object\":{\"sha\":\"\(sha)\"}}".utf8)
@@ -42,8 +44,19 @@
 
         @MainActor
         func testPushedBranchComposerPreviewsAndPostsOnce() async throws {
+            try await exerciseComposer(verified: true)
+        }
+
+        @MainActor
+        func testUnverifiedBranchOffersOnlyBrowserHandoffAndCancel() async throws {
+            try await exerciseComposer(verified: false)
+        }
+
+        @MainActor
+        private func exerciseComposer(verified: Bool) async throws {
             _ = NSApplication.shared
             let fixture = Fixture()
+            if !verified { fixture.remoteHead = fixture.base }
             let sheet = PullRequestWorkspace(action: .create, client: fixture.client())
             let parent = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
@@ -56,27 +69,65 @@
             defer { if parent.attachedSheet === sheet.panel { parent.endSheet(sheet.panel) } }
             let content = try XCTUnwrap(sheet.panel.contentView)
             func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let primary = pullRequestString(verified ? "publishPull" : "createButton")
             for _ in 0..<150
-            where !descendants(content).contains(where: { ($0 as? NSButton)?.title == pullRequestString("publishPull") }
-            ) {
+            where !descendants(content).contains(where: {
+                guard let button = $0 as? NSButton else { return false }
+                return button.title == primary && button.isEnabled
+            }) {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let composer = try XCTUnwrap(descendants(content).compactMap { $0 as? PullRequestComposer }.first)
-            let button = try XCTUnwrap(
-                descendants(content).compactMap { $0 as? NSButton }.first {
-                    $0.title == pullRequestString("publishPull")
-                })
+            let buttons = descendants(content).compactMap { $0 as? NSButton }
+            let button = try XCTUnwrap(buttons.first { $0.title == primary })
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertEqual(button.keyEquivalent, "\r")
+            if !verified {
+                try await captureExploreWindow(sheet.panel, named: "pull-browser-handoff")
+                XCTAssertTrue(composer.isHiddenOrHasHiddenAncestor)
+                XCTAssertFalse(buttons.contains { $0.title == pullRequestString("publishPull") })
+                XCTAssertTrue(button.keyEquivalentModifierMask.isEmpty)
+                XCTAssertTrue(buttons.contains { $0.keyEquivalent == "\u{1b}" && $0.isEnabled })
+                XCTAssertEqual(fixture.posts, 0)
+                return
+            }
+            try await captureExploreWindow(sheet.panel, named: "pull-composer")
             XCTAssertEqual(composer.title, "topic")
             XCTAssertEqual(button.keyEquivalentModifierMask, [.command])
-            let title = try XCTUnwrap(composer.arrangedSubviews.first as? NSTextField)
+            let status = try XCTUnwrap(descendants(content).compactMap { $0 as? ReviewStatusLine }.first)
+            let title = try XCTUnwrap(
+                descendants(composer).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+            XCTAssertTrue(
+                descendants(composer).compactMap { $0 as? NSTextField }.contains {
+                    !$0.isEditable && $0.stringValue == pullRequestString("prTitle") && !$0.isHiddenOrHasHiddenAncestor
+                })
             title.stringValue = " "
             composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("missingTitle"))
+            XCTAssertTrue(button.keyEquivalent.isEmpty)
+            try await captureExploreWindow(sheet.panel, named: "pull-composer-invalid")
+            title.stringValue = String(repeating: "a", count: 257)
+            composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            XCTAssertEqual(status.message, pullRequestString("invalidTitle"))
             XCTAssertFalse(button.isEnabled)
             title.stringValue = "  Explain rollback  "
             composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
             XCTAssertTrue(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("publishHelp"))
             let input = try XCTUnwrap(descendants(composer).compactMap { $0 as? ReviewDraftTextView }.first)
+            input.string = String(repeating: "ä", count: 32_769)
+            input.didChangeText()
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("descriptionTooLong"))
+            input.string = "Header\0Text"
+            input.didChangeText()
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("invalidDescription"))
             input.string = "**Two percent**"
+            input.didChangeText()
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("publishHelp"))
             let mode = try XCTUnwrap(descendants(composer).compactMap { $0 as? NSSegmentedControl }.first)
             mode.selectedSegment = 1
             XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
@@ -85,15 +136,66 @@
                 descendants(composer).compactMap { $0 as? NSTextView }.first { !$0.isEditable })
             XCTAssertTrue(rendered.string.contains("Two percent"))
             XCTAssertFalse(rendered.string.contains("**"))
+            try await captureExploreWindow(sheet.panel, named: "pull-composer-preview")
             XCTAssertEqual(fixture.posts, 0)
             guard desktop else { return }
+            fixture.readError = .offline
+            button.performClick(nil)
+            for _ in 0..<150 where !button.isEnabled && !button.isHidden {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertTrue(title.isEditable)
+            let outcome = try XCTUnwrap(
+                descendants(content).first { $0.identifier?.rawValue == "pullRequest.outcome" } as? NSImageView)
+            XCTAssertFalse(outcome.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(outcome.contentTintColor, .systemOrange)
+            XCTAssertEqual(composer.title, "Explain rollback")
+            XCTAssertEqual(composer.body, "**Two percent**")
+            try await captureExploreWindow(sheet.panel, named: "pull-composer-offline")
+            XCTAssertEqual(fixture.posts, 0)
+            fixture.readError = nil
             button.performClick(nil)
             for _ in 0..<150 where !button.isHidden { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertTrue(button.isHidden)
+            XCTAssertEqual(outcome.contentTintColor, .systemGreen)
+            try await captureExploreWindow(sheet.panel, named: "pull-composer-sent")
             XCTAssertEqual(fixture.posts, 1)
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fixture.sent)) as? [String: String])
             XCTAssertEqual(
                 json, ["title": "Explain rollback", "body": "**Two percent**", "head": "topic", "base": "main"])
+            let address = "https://github.com/editor/docs/pull/5"
+            let receipt = localized("created", table: "FileProposal") + "\n" + address
+            XCTAssertEqual(status.message, receipt)
+            var opened: [URL] = []
+            sheet.panel.openInBrowser = {
+                opened.append($0)
+                return false
+            }
+            let open = try XCTUnwrap(
+                descendants(content).compactMap { $0 as? NSButton }.first {
+                    $0.title == gitHubReviewString("Open on GitHub")
+                })
+            open.performClick(nil)
+            let warning = try XCTUnwrap(sheet.panel.attachedSheet)
+            let contents = descendants(try XCTUnwrap(warning.contentView))
+            let link = try XCTUnwrap(contents.compactMap { $0 as? CopyableAlertValue }.first)
+            XCTAssertEqual(link.field.stringValue, address)
+            XCTAssertEqual(opened.map(\.absoluteString), [address])
+            try await captureExploreWindow(warning, named: "pull-composer-browser")
+            let escape = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: warning.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            XCTAssertTrue(warning.performKeyEquivalent(with: escape))
+            for _ in 0..<150 where sheet.panel.attachedSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNil(sheet.panel.attachedSheet)
+            XCTAssertTrue(parent.attachedSheet === sheet.panel)
+            XCTAssertEqual(status.message, receipt)
+            XCTAssertEqual(outcome.contentTintColor, .systemGreen)
+            XCTAssertTrue(button.isHidden)
+            XCTAssertEqual(fixture.posts, 1)
         }
 
         func testPushVerificationAndStaleSnapshots() async throws {

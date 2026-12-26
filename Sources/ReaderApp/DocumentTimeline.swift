@@ -24,12 +24,11 @@ struct DocumentTimeline: Sendable {
 
     private let file: URL
     private let head: String?
-    private let branch: String?
+    let branch: String?
     let root: URL
     private let exists: Bool
 
     private static let recordLimit = 48
-    private static let historyBudget = ReaderFileData.markdownLimit
     private static var inspection: GitInspection { GitInspection(timeout: .seconds(6), outputLimit: 2 * 1024 * 1024) }
 
     func matches(_ snapshot: GitSnapshot) -> Bool {
@@ -98,7 +97,7 @@ struct DocumentTimeline: Sendable {
             let history = try changes(path, headBlob: headBlob, commit: commit, root: source.root)
             partial = history.partial
             let ids = [headBlob].compactMap { $0 } + history.changes.compactMap(\.before)
-            versions = try readBlobs(ids, root: source.root)
+            versions = try inspection.readMarkdownBlobs(ids, root: source.root, byteLimit: ReaderFileData.markdownLimit)
             for change in history.changes {
                 guard let before = version(change.before), let after = version(change.after)
                 else {
@@ -235,44 +234,5 @@ struct DocumentTimeline: Sendable {
             name = old
         }
         return (changes, expected != nil)
-    }
-
-    /// Size unique blobs before reading them. Two bounded batch calls avoid
-    /// starting a process per revision, even on a frequently edited document.
-    private static func readBlobs(_ ids: [String], root: URL) throws -> [String: String] {
-        var seen = Set<String>()
-        let unique = ids.filter { seen.insert($0).inserted }
-        guard !unique.isEmpty else { return [:] }
-        guard unique.allSatisfy(GitInspection.isCommitID) else { throw GitInspectionError.failed }
-        func request(_ ids: [String]) -> Data { Data((ids.joined(separator: "\n") + "\n").utf8) }
-        let sizes = try inspection.run(["cat-file", "--batch-check"], in: root, input: request(unique))
-        var bytes = historyBudget
-        var blobs = [(id: String, size: Int)]()
-        for (id, line) in zip(unique, String(decoding: sizes, as: UTF8.self).split(separator: "\n")) {
-            let parts = line.split(separator: " ")
-            guard parts.count == 3, parts[0] == id, parts[1] == "blob",
-                let size = Int(parts[2]), size >= 0, size <= bytes
-            else { break }
-            bytes -= size
-            blobs.append((id, size))
-        }
-        guard !blobs.isEmpty else { return [:] }
-        let git = GitInspection(timeout: .seconds(8), outputLimit: historyBudget + 8192)
-        let raw = try git.run(["cat-file", "--batch"], in: root, input: request(blobs.map(\.id)))
-        var result = [String: String]()
-        var index = 0
-        for (id, size) in blobs {
-            try Task.checkCancellation()
-            let header = "\(id) blob \(size)\n"
-            guard raw[index...].starts(with: header.utf8) else { throw GitInspectionError.failed }
-            index += header.utf8.count
-            let end = index + size
-            guard end < raw.count, raw[end] == 10 else { throw GitInspectionError.failed }
-            let data = raw[index..<end]
-            guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { break }
-            result[id] = text
-            index = end + 1
-        }
-        return result
     }
 }

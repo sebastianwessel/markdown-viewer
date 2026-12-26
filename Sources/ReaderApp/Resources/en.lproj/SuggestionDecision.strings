@@ -1,0 +1,16 @@
+"heading" = "Suggested improvement";
+"before" = "Original";
+"after" = "Suggested wording";
+"draft" = "Accepting opens an unsaved draft and records your choice privately in Comments.";
+"private" = "Keep the suggestion in Comments on this Mac. The document stays unchanged.";
+"topic" = "Topic";
+"accept" = "Accept as draft";
+"adjust" = "Adjust…";
+"later" = "Add to Comments…";
+"add" = "Add to Comments";
+"added" = "In Comments";
+"decline" = "Decline";
+"declined" = "Suggestion declined";
+"restore" = "Restore suggestion";
+"recordFailed" = "The draft is open, but your choice couldn’t be recorded in Comments.";
+"recorded" = "Unsaved draft · In Comments · %@";

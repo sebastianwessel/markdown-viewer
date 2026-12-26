@@ -23,7 +23,7 @@ final class AssistantRelatedDraft: ReviewDraftTextView {
     /// nil means a normal text drag. An empty list means a rejected file drag.
     func files(in board: NSPasteboard) -> [URL]? {
         guard board.types?.contains(.fileURL) == true else { return nil }
-        guard let items = board.pasteboardItems, items.count < 12 else { return [] }
+        guard let items = board.pasteboardItems, items.count < AssistantProject.maxItems else { return [] }
         let urls = items.compactMap { $0.string(forType: .fileURL).flatMap { URL(string: $0) } }
         return urls.count == items.count ? urls : []
     }

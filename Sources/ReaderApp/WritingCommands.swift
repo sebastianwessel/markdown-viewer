@@ -81,7 +81,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     @objc func redoMarkdown(_ sender: Any?) { performHistory(redo: true) }
 
     private func canChangeHistory(redo: Bool) -> Bool {
-        guard canPerformCommands, let manager = editor.undoManager, !manager.isUndoing, !manager.isRedoing
+        guard mode == .edit, canPerformCommands, let manager = editor.undoManager, !manager.isUndoing,
+            !manager.isRedoing
         else { return false }
         return redo ? manager.canRedo : manager.canUndo
     }
@@ -104,12 +105,20 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
 
     @objc func findInDocument(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
-        editor.performTextFinderAction(sender)
+        visibleText.performTextFinderAction(sender)
     }
 
-    func updateWritingStylePicker(compact: Bool) {
-        let item = host?.toolbar?.items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
+    func updateWritingToolbarLayout(compact: Bool) {
+        guard let items = host?.toolbar?.items else { return }
+        let item = items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
         item?.useCompactSymbols(["textformat", "chevron.left.forwardslash.chevron.right"], when: compact)
+        // The split arrow alone can push Save into overflow. Preserve the
+        // primary action, and keep secondary commands in the File menu.
+        if let save = items.first(where: { $0.itemIdentifier == Tool.save }) as? NSMenuToolbarItem,
+            save.showsIndicator == compact
+        {
+            save.showsIndicator = !compact
+        }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -137,7 +146,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             #endif
             item.selectedIndex = live ? 0 : 1
             item.controlRepresentation = .expanded
-            item.visibilityPriority = .init(rawValue: 1800)
+            item.visibilityPriority = .init(rawValue: 1900)
             for (i, button) in item.subitems.enumerated() {
                 button.toolTip = writingString(i == 0 ? "liveHelp" : "sourceHelp") + " (⇧⌘R)"
             }
@@ -167,12 +176,9 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item = menu
         case Tool.save:
             let save = NSMenuToolbarItem(itemIdentifier: id)
-            save.visibilityPriority = .init(rawValue: 1750)
             save.target = self
             configureSave(save)
-            item = save
-            title = writingString("save")
-            symbol = "square.and.arrow.down"
+            return save
         default: return nil
         }
         item.label = title
@@ -180,7 +186,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         switch id {
         case Tool.undo: item.toolTip = title + " (⌘Z)"
         case Tool.redo: item.toolTip = title + " (⇧⌘Z)"
-        case Tool.save: break
         default: item.toolTip = title
         }
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
@@ -209,8 +214,16 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     /// split button becomes a menu until there's something to save again.
     private func configureSave(_ item: NSMenuToolbarItem) {
         let primary = hasChanges || draft.fileURL == nil
+        let title = writingString(primary ? "save" : "saveAs")
+        let symbol = primary ? "square.and.arrow.down" : "square.and.arrow.down.on.square"
+        item.label = title
+        item.paletteLabel = title
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        item.style = hasChanges ? .prominent : .plain
+        // On narrow windows, keep Save ahead of Explore while edits are pending.
+        item.visibilityPriority = .init(rawValue: hasChanges ? 1850 : 1750)
         item.action = primary ? #selector(saveMarkdown(_:)) : nil
-        item.toolTip = primary ? writingString("save") + " (⌘S)" : writingString("saveAs") + " (⇧⌘S)"
+        item.toolTip = title + (primary ? " (⌘S)" : " (⇧⌘S)")
         item.menu = saveMenu()
     }
 
@@ -242,19 +255,25 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     func updateWritingToolbar() {
         updateDraftControls()
         for item in host?.toolbar?.items ?? [] {
+            if [Tool.modes, Tool.undo, Tool.redo, Tool.insert, Tool.format].contains(item.itemIdentifier) {
+                item.isHidden = mode != .edit || readerOwner?.workspaceDestination != .work
+            }
+            if item.itemIdentifier == ReaderToolbar.findID {
+                item.isHidden = mode == .edit || readerOwner?.workspaceDestination != .work
+            }
             if item.itemIdentifier == Tool.modes { (item as? NSToolbarItemGroup)?.selectedIndex = live ? 0 : 1 }
         }
     }
 
     private var canFormat: Bool {
-        canPerformCommands && host?.firstResponder === editor && editor.selectedRanges.count == 1
+        mode == .edit && canPerformCommands && host?.firstResponder === editor && editor.selectedRanges.count == 1
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.itemIdentifier == Tool.undo || item.itemIdentifier == Tool.redo {
             return canChangeHistory(redo: item.itemIdentifier == Tool.redo)
         }
-        if item.itemIdentifier == Tool.modes { return canPerformCommands && !largeDocument }
+        if item.itemIdentifier == Tool.modes { return mode == .edit && canPerformCommands && !largeDocument }
         if item.itemIdentifier == Tool.insert || item.itemIdentifier == Tool.format { return canFormat }
         return canPerformCommands
     }
@@ -287,10 +306,10 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")
             return task != nil
         case #selector(findInDocument(_:)):
-            return canPerformCommands && editor.allowsFindAction(item)
+            return canPerformCommands && visibleText.allowsFindAction(item)
         case #selector(toggleSource(_:)):
             item.title = writingString(live ? "sourceMode" : "liveMode")
-            return canPerformCommands && !largeDocument
+            return mode == .edit && canPerformCommands && !largeDocument
         case #selector(saveMarkdown(_:)): return canPerformCommands && (hasChanges || draft.fileURL == nil)
         default: break
         }

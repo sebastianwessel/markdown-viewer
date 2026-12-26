@@ -8,6 +8,7 @@ final class TableLayout {
     let columns: [PresentationIntent.TableColumn]
     private(set) var widths: [CGFloat]
     private(set) var headings: [String]
+    private var measuredHeading: (font: NSFont, width: CGFloat)?
     private var separators: [[Int]] = []
     private var lastSourceLine: Int?
     fileprivate var hasMultilineColumns = false
@@ -48,7 +49,17 @@ final class TableLayout {
         let cell = text.attributedSubstring(from: range)
         if column < widths.count - 1 && cell.string.contains("\u{2028}") { hasMultilineColumns = true }
         widths[column] = max(widths[column], ceil(cell.size().width))
-        if separators.count == 1 { headings[column] = cell.string }
+        if separators.count == 1 {
+            headings[column] = cell.string.replacingOccurrences(of: "\u{2028}", with: " ")
+            measuredHeading = nil
+        }
+    }
+
+    fileprivate func widestHeading(in font: NSFont) -> CGFloat {
+        if let measuredHeading, measuredHeading.font == font { return measuredHeading.width }
+        let width = headings.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        measuredHeading = (font, ceil(width))
+        return ceil(width)
     }
 
     func finish(in text: NSMutableAttributedString, sourceLines: [Substring]) -> NSRange? {
@@ -92,11 +103,18 @@ final class ReaderTableRow: NSObject {
         self.separators = separators
     }
 
+    struct LabelColumn {
+        let font: NSFont
+        let inset: CGFloat
+        let width: CGFloat
+        var valueStart: CGFloat { inset + width + inset / 2 }
+    }
+
     struct Geometry {
         let style: NSParagraphStyle
         let width: CGFloat
         let dividers: [CGFloat]
-        let labelGutter: CGFloat?
+        let labels: LabelColumn?
     }
 
     func geometry(width: CGFloat, scale: CGFloat) -> Geometry {
@@ -108,6 +126,10 @@ final class ReaderTableRow: NSObject {
         }
         let extent = min(width, left)
         let style = NSMutableParagraphStyle()
+        // Tab stops and grid dividers follow Markdown source order. Natural
+        // paragraph direction otherwise reverses just the rows starting in RTL.
+        // Each cell still uses the Unicode bidirectional algorithm for its text.
+        style.baseWritingDirection = .leftToRight
         style.minimumLineHeight = 24 * scale
         let verticalPadding: CGFloat = number == 0 ? 6 : 5
         style.paragraphSpacingBefore = verticalPadding * scale
@@ -119,12 +141,14 @@ final class ReaderTableRow: NSObject {
         let needsStack = left > width && width - lastStart < min(110 * scale, width * 0.4)
         if dividers.count > 1 && (needsStack || table.hasMultilineColumns) {
             let font = NSFont.systemFont(ofSize: 13 * scale, weight: .semibold)
-            let labelWidth = table.headings.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-            let gutter = min(max(pad * 3, labelWidth + 2 * pad), width * 0.4)
-            style.firstLineHeadIndent = number == 0 ? pad : gutter
+            // Share the usable width between headings and values. Give any
+            // space saved by shorter headings back to the selectable values.
+            let available = max(0, width - 2 * pad - pad / 2)
+            let labels = LabelColumn(font: font, inset: pad, width: min(table.widestHeading(in: font), available / 2))
+            style.firstLineHeadIndent = number == 0 ? pad : labels.valueStart
             style.headIndent = style.firstLineHeadIndent
             style.tailIndent = -pad
-            return Geometry(style: style, width: width, dividers: [], labelGutter: gutter)
+            return Geometry(style: style, width: width, dividers: [], labels: labels)
         }
         style.headIndent = lastStart + pad
         style.tailIndent = -pad
@@ -137,12 +161,12 @@ final class ReaderTableRow: NSObject {
             default: return NSTextTab(textAlignment: .left, location: start)
             }
         }
-        return Geometry(style: style, width: extent, dividers: dividers, labelGutter: nil)
+        return Geometry(style: style, width: extent, dividers: dividers, labels: nil)
     }
 
     func paragraph(_ original: NSAttributedString, geometry: Geometry) -> NSTextParagraph {
         let displayed = NSMutableAttributedString(attributedString: original)
-        if geometry.labelGutter != nil {
+        if geometry.labels != nil {
             for (index, position) in separators.enumerated() {
                 let separator = index == 0 ? "\u{200B}" : number == 0 ? "\u{2003}" : "\u{2028}"
                 let range = NSRange(location: position, length: 1)

@@ -45,8 +45,8 @@ for intent in AskAboutDocumentIntent SummarizeDocumentIntent ShowOutlineIntent; 
     fi
     titles+=("$(plutil -extract "actions.$intent.title.key" raw "$metadata")")
 done
-for language in en de; do
-    strings="$resources/$language.lproj/ReaderShortcuts.strings"
+for locale in "$resources"/*.lproj; do
+    strings="$locale/ReaderShortcuts.strings"
     plutil -lint "$strings"
     for title in "${titles[@]}"; do
         plutil -extract "$title" raw "$strings" >/dev/null

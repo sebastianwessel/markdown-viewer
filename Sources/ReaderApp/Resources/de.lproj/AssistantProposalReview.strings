@@ -1,0 +1,11 @@
+"title" = "Änderungen prüfen…";
+"all" = "Alle Änderungen";
+"selected" = "Ausgewählt (%ld)";
+"hint" = "Jede ausgewählte Datei öffnet sich als ungesicherter Entwurf. Änderungen lassen sich vor dem Sichern pro Datei widerrufen.";
+"apply" = "Entwürfe öffnen (%ld)";
+"excerpts" = "Ausgewählte Textstellen";
+"line" = "Zeile %ld";
+"scope" = "Nur ausgewählte Änderungen werden einbezogen. Es wird noch nichts gesendet.";
+"include" = "Änderungen hinzufügen";
+"separator" = "Auch das Trennzeichen zwischen den Zahlen ändert sich.";
+"draft" = "Entwurf öffnen";

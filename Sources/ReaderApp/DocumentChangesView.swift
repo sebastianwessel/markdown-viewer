@@ -51,6 +51,19 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     var onNext: (() -> Void)?
     var onSelectChange: ((Int) -> Void)?
 
+    #if !APP_STORE
+        var onCheckTogether: (() -> Void)? {
+            didSet { together.isHidden = onCheckTogether == nil }
+        }
+        private lazy var together = NSButton(
+            title: parallelString("together"), target: self, action: #selector(checkTogether))
+
+        @objc private func checkTogether() {
+            list.performClose(nil)
+            onCheckTogether?()
+        }
+    #endif
+
     private let rendering = NSSegmentedControl()
     private let display = NSSegmentedControl()
     private let previous = ReaderActionButton()
@@ -62,7 +75,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private let table = ChangeListTableView()
     private let scroll = NSScrollView()
     private var changes: [String] = []
-    private let list = NSPopover()
+    let list = NSPopover()
     private var currentChange: Int?
 
     override func loadView() {
@@ -176,7 +189,18 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         let controller = NSViewController()
-        controller.view = scroll
+        #if !APP_STORE
+            together.isHidden = onCheckTogether == nil
+            let stack = NSStackView(views: [scroll, together])
+            stack.orientation = .vertical
+            stack.alignment = .centerX
+            stack.spacing = ReaderChrome.gap
+            stack.edgeInsets.bottom = ReaderChrome.gap
+            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            controller.view = stack
+        #else
+            controller.view = scroll
+        #endif
         list.contentViewController = controller
         list.behavior = .transient
         list.delegate = self
@@ -185,9 +209,10 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
 
     func update(renderMode: RenderMode, displayMode: DisplayMode, current: Int?, changes: [String]) {
         _ = view
-        let previousChanges = self.changes
-        self.changes = changes
-        currentChange = current.flatMap { changes.indices.contains($0) ? $0 : nil }
+        if self.changes != changes {
+            self.changes = changes
+            table.reloadData()
+        }
         rendering.selectedSegment = renderMode.rawValue
         rendering.isHidden = displayMode == .sideBySide
         display.selectedSegment = displayMode.rawValue
@@ -195,6 +220,16 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         display.isEnabled = true
         display.isHidden = false
         actions.isHidden = changes.isEmpty
+        disclosure.isEnabled = !changes.isEmpty
+        if changes.isEmpty { list.performClose(nil) }
+        if list.isShown { sizeChangeList() }
+        select(current)
+    }
+
+    /// Stepping through a comparison only changes its position. The title
+    /// list and rendering choices belong to the already loaded revision.
+    func select(_ current: Int?) {
+        currentChange = current.flatMap { changes.indices.contains($0) ? $0 : nil }
         if let position = currentChange {
             setStatus(
                 String(format: localized("changes.position"), position + 1, changes.count),
@@ -205,19 +240,27 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         }
         previous.isEnabled = (currentChange ?? 0) > 0
         next.isEnabled = (currentChange ?? 0) + 1 < changes.count
-        disclosure.isEnabled = !changes.isEmpty
-        if changes.isEmpty { list.performClose(nil) }
-        if previousChanges != changes { table.reloadData() }
         if let position = currentChange {
-            table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
+            // Let keyboard and VoiceOver users identify the current passage
+            // and the adjacent destinations without opening the whole list.
+            status.setAccessibilityHelp(changes[position])
+            if previous.isEnabled { previous.setAccessibilityHelp(changes[position - 1]) }
+            if next.isEnabled { next.setAccessibilityHelp(changes[position + 1]) }
+            if table.selectedRow != position {
+                table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
+            }
             if list.isShown { table.scrollRowToVisible(position) }
-        } else {
+        } else if table.selectedRow != -1 {
             table.deselectAll(nil)
         }
-        if list.isShown { list.contentSize = preferredListSize }
     }
 
     func showLoading() {
+        clear(message: localized("comparison.loading"))
+        progress.indicate(status.stringValue)
+    }
+
+    func clear(message: String? = nil) {
         _ = view
         rendering.isEnabled = false
         display.isEnabled = false
@@ -229,10 +272,11 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         disclosure.isEnabled = false
         list.performClose(nil)
         currentChange = nil
-        changes.removeAll()
-        table.reloadData()
-        setStatus(localized("comparison.loading"))
-        progress.indicate(status.stringValue)
+        if !changes.isEmpty {
+            changes.removeAll()
+            table.reloadData()
+        }
+        setStatus(message)
     }
 
     func setStatus(_ text: String?, detail: String? = nil) {
@@ -241,6 +285,9 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         status.font = .systemFont(ofSize: 12)
         status.stringValue = text ?? ""
         status.setAccessibilityLabel(detail ?? text)
+        status.setAccessibilityHelp(nil)
+        previous.setAccessibilityHelp(nil)
+        next.setAccessibilityHelp(nil)
         status.toolTip = detail ?? text
     }
 
@@ -259,13 +306,29 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         } else {
             label.font = .systemFont(ofSize: 12)
         }
-        return label
+        let cell = NSTableCellView()
+        cell.textField = label
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+        ])
+        return cell
     }
 
-    private var preferredListSize: NSSize {
+    private func sizeChangeList() {
         let rowHeight = table.rowHeight + table.intercellSpacing.height
-        return NSSize(width: min(390, max(240, view.bounds.width - 24)),
-                      height: CGFloat(min(changes.count, 8)) * rowHeight + 8)
+        var height = CGFloat(min(changes.count, 8)) * rowHeight + 8
+        #if !APP_STORE
+            if !together.isHidden { height += together.fittingSize.height + 2 * ReaderChrome.gap }
+        #endif
+        // AppKit consults the controller again when the popover opens.
+        // The scroll view itself has no intrinsic height.
+        let size = NSSize(width: min(390, max(240, view.bounds.width - 24)), height: height)
+        list.contentViewController?.preferredContentSize = size
+        list.contentSize = size
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -298,9 +361,10 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
             list.performClose(nil)
             return
         }
-        list.contentSize = preferredListSize
+        sizeChangeList()
         list.show(relativeTo: disclosure.bounds, of: disclosure, preferredEdge: .maxY)
-        if let position = currentChange { table.scrollRowToVisible(position) }
+        // A dismissed keyboard preview is not a navigation.
+        select(currentChange)
         list.contentViewController?.view.window?.makeFirstResponder(table)
     }
 }

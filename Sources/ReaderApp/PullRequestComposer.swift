@@ -1,6 +1,20 @@
 import AppKit
 import ReaderRendering
 
+extension NSPanel {
+    /// The same button can advance from preview to publication. Require
+    /// a fresh gesture and commit any in-progress text composition first.
+    @MainActor func beginReviewAction() -> Bool {
+        guard sheetParent != nil, attachedSheet == nil else { return false }
+        if let event = currentEvent,
+            (event.type == .keyDown && event.isARepeat) || (event.type == .leftMouseUp && event.clickCount > 1)
+        {
+            return false
+        }
+        return makeFirstResponder(nil)
+    }
+}
+
 @MainActor
 final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDelegate {
     private let titleField = NSTextField()
@@ -11,10 +25,11 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         labels: ["Markdown", gitHubReviewString("formatted")], trackingMode: .selectOne, target: nil, action: nil)
     private lazy var editor = input.makeReviewScrollView()
     private lazy var output = preview.makeReviewScrollView()
-    var onValidation: ((Bool) -> Void)?
+    var onChange: (() -> Void)?
     var title: String { titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: String { input.string }
-    var valid: Bool { !title.isEmpty && title.count <= 256 && body.utf8.count <= 65_536 }
+    var hasEdits: Bool { customTitle || !body.isEmpty }
+    var issue: PullUpdateError? { PullCreationDetails.contentIssue(title: title, body: body) }
 
     init(frame: NSRect = .zero, branch: NSTextField? = nil) {
         super.init(frame: frame)
@@ -34,25 +49,27 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         mode.setAccessibilityLabel(input.placeholder)
         preview.isEditable = false
         preview.setAccessibilityLabel(gitHubReviewString("formatted"))
-        let heading: NSView
+        let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
+        let heading = NSStackView(views: [titleLabel, titleField])
+        heading.alignment = .firstBaseline
+        addArrangedSubview(heading)
         if let branch {
             let label = NSTextField(labelWithString: pullUpdateString("branch"))
             let branchRow = NSStackView(views: [label, branch])
-            addArrangedSubview(branchRow)
-            branchRow.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-            let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
-            heading = NSStackView(views: [titleLabel, titleField])
-            addArrangedSubview(heading)
-            label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor).isActive = true
-            let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
-            optional.textColor = .secondaryLabelColor
-            optional.font = .preferredFont(forTextStyle: .callout)
-            addArrangedSubview(NSStackView(views: [mode, optional]))
-        } else {
-            heading = titleField
-            addArrangedSubview(titleField)
-            addArrangedSubview(mode)
+            branchRow.alignment = heading.alignment
+            insertArrangedSubview(branchRow, at: 0)
+            NSLayoutConstraint.activate([
+                branchRow.widthAnchor.constraint(equalTo: widthAnchor),
+                label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor),
+            ])
         }
+        let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
+        optional.lineBreakMode = .byTruncatingTail
+        optional.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let descriptionHeader = NSStackView(views: [optional, NSView(), mode])
+        descriptionHeader.alignment = .centerY
+        addArrangedSubview(descriptionHeader)
+        descriptionHeader.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         addArrangedSubview(editor)
         addArrangedSubview(output)
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -85,9 +102,9 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
 
     func controlTextDidChange(_ notification: Notification) {
         customTitle = true
-        onValidation?(valid)
+        onChange?()
     }
-    func textDidChange(_ notification: Notification) { onValidation?(valid) }
+    func textDidChange(_ notification: Notification) { onChange?() }
 
     @objc private func showDescriptionMode() {
         let formatted = mode.selectedSegment == 1

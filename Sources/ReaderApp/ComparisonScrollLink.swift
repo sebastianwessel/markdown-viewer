@@ -1,6 +1,36 @@
 import AppKit
 import ReaderRendering
 
+/// TextKit spans are in document coordinates. A scroll changes the viewport
+/// origin, but only a reflow or an inset change moves those spans.
+struct ComparisonLayout: Equatable {
+    private struct Pane: Equatable {
+        let viewport: CGSize
+        let document: CGSize
+        let origin: CGPoint
+        let top: CGFloat
+        let bottom: CGFloat
+        let textSize: ReaderTextSize
+
+        @MainActor init(_ reader: ReaderView) {
+            viewport = reader.contentView.bounds.size
+            document = reader.textView.frame.size
+            origin = reader.textView.textContainerOrigin
+            top = reader.contentInsets.top
+            bottom = reader.contentInsets.bottom
+            textSize = reader.textSize
+        }
+    }
+
+    private let earlier: Pane
+    private let current: Pane
+
+    @MainActor init(_ earlier: ReaderView, _ current: ReaderView) {
+        self.earlier = Pane(earlier)
+        self.current = Pane(current)
+    }
+}
+
 /// Maps viewport positions between matching change boundaries rather than simply
 /// copying the scroll offset. Unchanged sections stay together when a hunk has
 /// a different height on the two sides.
@@ -12,7 +42,7 @@ final class ComparisonScrollLink: NSObject {
     private var currentRanges: [NSRange] = []
     private var observing = false
     private var updating = false
-    private var geometry: [CGFloat] = []
+    private var geometry: ComparisonLayout?
     private var anchors: [(CGFloat, CGFloat)] = []
 
     init(earlier: ReaderView, current: ReaderView) {
@@ -31,11 +61,17 @@ final class ComparisonScrollLink: NSObject {
     func start(earlier: [ReaderChange], current: [ReaderChange]) {
         earlierRanges = earlier.map(\.range)
         currentRanges = current.map(\.range)
-        geometry = []
+        geometry = nil
         observing = true
     }
 
-    func stop() { observing = false; geometry = []; anchors = [] }
+    func stop() {
+        observing = false
+        earlierRanges = []
+        currentRanges = []
+        geometry = nil
+        anchors = []
+    }
 
     func withoutLink(_ action: () -> Void) {
         let wasUpdating = updating
@@ -52,10 +88,9 @@ final class ComparisonScrollLink: NSObject {
         guard sourceEnd > 0 else { return }
         withoutLink {
             rebuildIfNeeded(earlier, current)
-            let pairs = reader === earlier ? anchors : anchors.map { ($0.1, $0.0) }
             let y = Self.map(
-                reader.contentView.bounds.minY + reader.contentInsets.top, through: pairs,
-                from: Self.maximumOffset(reader), to: Self.maximumOffset(other))
+                reader.contentView.bounds.minY + reader.contentInsets.top, through: anchors,
+                from: Self.maximumOffset(reader), to: Self.maximumOffset(other), reversed: reader === current)
             // Avoid reflowing TextKit on every wheel event. The clip view already
             // constrains positions to its current document geometry.
             let target = CGPoint(x: other.contentView.bounds.origin.x, y: y - other.contentInsets.top)
@@ -73,15 +108,7 @@ final class ComparisonScrollLink: NSObject {
     }
 
     private func rebuildIfNeeded(_ left: ReaderView, _ right: ReaderView) {
-        func metrics() -> [CGFloat] {
-            [left, right].flatMap { reader in
-                [reader.contentView.bounds.width, reader.contentView.bounds.height,
-                    reader.textView.frame.width, reader.textView.frame.height, reader.contentInsets.top,
-                    reader.contentInsets.bottom, CGFloat(reader.textSize.rawValue),
-                ]
-            }
-        }
-        guard geometry != metrics() else { return }
+        guard geometry != ComparisonLayout(left, right) else { return }
         // Sample very large diffs, but retain the first and last boundaries.
         let count = min(earlierRanges.count, currentRanges.count)
         let step = max(1, (count + 159) / 160)
@@ -120,7 +147,7 @@ final class ComparisonScrollLink: NSObject {
         }
         monotone.append((endL, endR))
         anchors = monotone
-        geometry = metrics()
+        geometry = ComparisonLayout(left, right)
     }
 
     // Express landmarks in document coordinates, with zero at the first
@@ -141,24 +168,33 @@ final class ComparisonScrollLink: NSObject {
 
     /// Piecewise interpolation preserves matching hunk locations, endpoints,
     /// and the scrollable range even when one side has an empty insertion.
-    static func map(_ position: CGFloat, through anchors: [(CGFloat, CGFloat)], from end: CGFloat, to targetEnd: CGFloat) -> CGFloat {
+    static func map(
+        _ position: CGFloat, through anchors: [(CGFloat, CGFloat)],
+        from end: CGFloat, to targetEnd: CGFloat, reversed: Bool = false
+    ) -> CGFloat {
         guard end > 0, targetEnd > 0, position > 0 else { return 0 }
         if position >= end { return targetEnd }
-        // The start and end of an insertion share the same source position.
-        // At that point align the following unchanged line, accounting for the
-        // clip view rounding the requested position to the nearest pixel.
-        if let match = anchors.last(where: { abs($0.0 - position) <= 0.5 }) {
-            return min(targetEnd, max(0, match.1))
+        func point(_ index: Int) -> (source: CGFloat, target: CGFloat) {
+            let pair = anchors[index]
+            return reversed ? (pair.1, pair.0) : pair
         }
-        var last: (CGFloat, CGFloat) = (0, 0)
-        for next in anchors + [(end, targetEnd)] {
-            if next.0 <= last.0 { last = (last.0, max(last.1, next.1)); continue }
-            if position <= next.0 {
-                let fraction = (position - last.0) / (next.0 - last.0)
-                return min(targetEnd, max(0, last.1 + fraction * (next.1 - last.1)))
+        // Both coordinates are monotone. Find the last boundary within
+        // half a point so the end of an insertion wins over its start.
+        var low = 0
+        var high = anchors.count
+        while low < high {
+            let middle = low + (high - low) / 2
+            if point(middle).source <= position + 0.5 {
+                low = middle + 1
+            } else {
+                high = middle
             }
-            last = next
         }
-        return targetEnd
+        let left = low == 0 ? (source: CGFloat.zero, target: CGFloat.zero) : point(low - 1)
+        if low > 0, abs(left.source - position) <= 0.5 { return left.target }
+        let right = low == anchors.count ? (source: end, target: targetEnd) : point(low)
+        guard right.source > left.source else { return left.target }
+        let progress = (position - left.source) / (right.source - left.source)
+        return left.target + progress * (right.target - left.target)
     }
 }

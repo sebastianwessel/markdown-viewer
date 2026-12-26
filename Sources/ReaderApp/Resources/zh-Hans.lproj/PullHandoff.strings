@@ -1,0 +1,12 @@
+"sent" = "已分享到 #%ld";
+"pending" = "#%ld 中的草稿";
+"unconfirmed" = "在 #%ld 中检查发送状态";
+"includeLinked" = "包含链接的文件";
+"missingLinked" = "所选内容缺少链接的文件“%@”。";
+"download" = "下载并比较";
+"downloadHelp" = "从 GitHub 下载所需版本。当前文件和分支保持不变。";
+"downloading" = "正在下载要比较的版本…";
+"authorRequired" = "此拉取请求由其他 GitHub 帐号创建。请提交审查意见或创建自己的拉取请求。";
+"replyUpdate" = "回复更新内容…";
+"updateText" = "我已在 %@ 中更新了此文稿。能否请你检查一下新的措辞？";
+"earlierDrafts" = "旧版本的草稿 · 仅在此 Mac 上";

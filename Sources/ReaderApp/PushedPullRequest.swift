@@ -65,14 +65,12 @@ extension GitHubReviewClient {
     }
 
     func createPushedPullRequest(_ draft: PushedPullRequest, title: String, body: String) throws -> URL {
+        if let issue = PullCreationDetails.contentIssue(title: title, body: body) { throw issue }
         let current = try preparePushedPullRequest()
         guard current.repository == draft.repository, current.base.utf8.elementsEqual(draft.base.utf8),
             current.head.utf8.elementsEqual(draft.head.utf8),
             current.baseSHA == draft.baseSHA, current.headSHA == draft.headSHA, current.login == draft.login
         else { throw GitHubReviewError.stale }
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw PullRequestWorkspaceError.invalid
-        }
         return try publishPullRequest(draft, title: title, body: body)
     }
 }

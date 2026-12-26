@@ -1,0 +1,10 @@
+"title" = "Primeros pasos";
+"offline" = "Lee y edita sin conexión. No necesitas una cuenta.";
+"skip" = "Omitir";
+"revisit" = "Puedes volver desde Ayuda → Primeros pasos.";
+"read" = "Ve a un título en Esquema. Elige Editar para escribir en modo Visual o Código.";
+"note" = "Selecciona un pasaje y elige Comentario. Encuentra tus preguntas en Comentarios.";
+"history" = "En un proyecto Git, recorre las versiones en la línea de tiempo y elige Comparar para ver los cambios.";
+"review" = "Abre una pull request en un proyecto local de GitHub para revisarla en equipo.";
+"assistant" = "Si el asistente está disponible, pregúntale por la selección o por todo el documento.";
+"setup" = "Configuración opcional…";

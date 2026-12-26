@@ -1,14 +1,106 @@
 # Reader development
 
+See the [first steps and release plan](first-steps.md) and [verification record](verification.md#first-steps-and-assistant-controls) for onboarding, optional tools, model choice and distribution checks.
+
 Capture new feedback here while work is in progress. Use [GitHub Issues](https://github.com/sebastianwessel/markdown-viewer/issues) for the discussion and link the issue here when one exists. Keep private documents, branch names and logs out of public reports.
+
+## Team knowledge maintenance
+
+- [x] Verify the [folder report and inline decisions](reader.md#folder-review), the return path through the papers and the searchable [pull request list](reader.md#reviewing-a-pull-request) in the app. See [checks and remaining manual coverage](verification.md#folder-decisions-and-source-navigation).
+
+- [x] [Recheck saved passages in Explore](verification.md#recheck-saved-passages-in-explore) after editing both the selection and its reference. Preserve the earlier conversation, retire outdated fixes and check for external edits when returning to a saved group.
+
+- [x] [Keep actions with their targets](native-review.md#keep-actions-with-their-targets) during a search, a first comment, interrupted gestures and a GitHub handoff. See [the verification record](verification.md#keep-actions-with-their-targets) for limits on desktop and accessibility checks.
+
+- [x] [Keep the question and its sources in view](native-review.md#keep-the-question-and-its-sources-in-view) through changing providers, resizing the inspector, selecting a topic and reading marked passages. Check cancellation, accessibility names and recovery. [Evidence and remaining checks](verification.md#keep-the-question-and-its-sources-in-view).
+
+- [x] [Follow an action to its destination](native-review.md#follow-an-action-to-its-destination) through file and folder menus, selection controls, compact media inspection and checking two changes together. [Results and remaining checks](verification.md#follow-an-action-to-its-destination).
+
+- [x] [Keep comments alongside the draft](native-review.md#keep-comments-alongside-the-draft). Check the original and edited words, unavailable passages, folder controls across resizes, link choices, review history, PR recovery, multilingual tables and download states. [Evidence and remaining checks](verification.md#keep-comments-alongside-the-draft).
+
+- [x] [Keep the right file in view](native-review.md#keep-the-right-file-in-view) when switching between a draft, a comparison and a team review. Check the comment target, topic selection, branch corrections, Reading and update status. [Evidence and remaining checks](verification.md#keep-the-right-file-in-view).
+
+- [x] [Review a correction](native-review.md#review-a-correction) from startup through a folder check and unsaved draft. Distinguish the sources, keep the actions close, preserve a way back after cancellation and check right-to-left history navigation.
+
+- [x] [Follow a question](native-review.md#follow-a-question) from a saved page through local search, a private note or request, reattachment and feedback. Keep the action with the selected item. Check [coverage and remaining manual checks](verification.md#follow-a-question).
+
+- [x] [Keep controls aligned while inspecting and acting](native-review.md#inspect-and-act). Verify Find, document properties, slash commands, insert sheets, zoom, source returns and GitHub delivery states in mounted windows. See the [remaining desktop and service checks](verification.md#inspect-and-act).
+
+- [x] [Keep actions with their current task](native-review.md#actions-and-recovery). Check progress, stopping and resuming, changed account status, compact folder review, keyboard selection and reopening Files. [Local evidence and remaining checks](verification.md#actions-and-recovery).
+
+- [x] [Keep review actions beside their evidence](native-review.md#reviewing-a-change-in-context). Check filtered sources, short edit previews, team replies, decision records, renamed links, stale GitHub comparisons and recovery without losing drafts.
+
+- [x] [Clarify menu groups and keyboard actions](native-review.md#menus-previews-and-keyboard-access). Check cancellation, passage identity, mirrored comparison, comment selection and the one-file proposal. [Test evidence and manual follow-up](verification.md#menus-previews-and-keyboard-access).
+
+- [x] [Review compact controls and recovery paths](native-review.md#compact-controls-and-recovery). Check disclosure targets, comments, comparison, Assistant, Settings, GitHub setup and update alerts. See [local checks and open desktop evidence](verification.md#compact-controls-and-recovery).
+
+- [x] [Separate findings from actions](design.md#distinguish-reading-from-taking-action). Check compact layouts, translated controls, review status, warning cues and destructive commands. [Verification and remaining manual checks](verification.md#review-continuity-and-recovery).
+
+- [x] [Keep results current while working](verification.md#review-continuity-and-recovery). Check repeated rules, scope, background refresh, cancellation, topic titles and publication recovery against [folder review](reader.md#folder-review) and [state consistency](design.md#state-consistency).
+
+- [x] [Check integrity after changes](reader.md#integrity-after-a-change). Checked focused review, proposed repairs, undo, repeated saves, incomplete scope and a saved correction excluded from the outgoing selection. See [verification and limits](verification.md#integrity-after-a-change).
+- [x] [Keep a question and its verified outcome together](workspace-journeys.md#following-one-decision) across Work, Comments and Pull Requests. Checked launch scope, draft selection, folder search, follow-up context, partial results, linked new pages, grouped saving and delivery recovery. See [verification and limits](verification.md#following-one-decision).
+- [ ] Investigate the extra return-label match in the [retrieval survey](verification.md#review-continuity-and-recovery) with independent documents that reuse the same vocabulary for different processes. Preserve the closely related instructions a reviewer needs.
+- [ ] Revisit differences with no shared subject wording. The [independent examples](verification.md#following-one-decision) still miss two differently worded return policies. Evaluate on new cases alongside equivalent durations, distinct audiences and historical controls.
+- [ ] Observe first-time readers finding a rule, asking privately, sharing, correcting two pages and resuming after interruption. Check whether they can name the audience, affected pages and open work. Compare steps, changes of focus and unintended actions.
+
+- [x] [Keep drafts while changing views](workspace-journeys.md#file-presentation-and-work-in-progress). Project Read and Compare from the current editor. Preserve the active passage, undo stack and file while visiting Comments. Retire a covered comparison after a local save. Make that save explicit before review.
+- [x] [Show progress and recovery in context](workspace-journeys.md#waiting-and-recovery). Tie each pending request to its owner and keep reviewed actions separate from provisional output. Restore a stopped question, give failed operations a relevant next action and discard late results.
+- [ ] [Validate with assistive technology and independent accounts](verification.md#draft-continuity-and-assistant-recovery). Repeat the draft and approval paths with VoiceOver in light and dark appearances. Check a multi-topic request and an author reply from a fresh checkout. Interrupt a real team handoff between accounts and confirm delivery before retrying.
+
+- [x] [From an explanation to a decision](workspace-journeys.md#review-a-decision-across-files). Keep a private topic across comments, drafts and saved changes. Review separate contributions to the same file, with one public title per topic. Offer a pull request from the empty folder.
+
+- [x] [Keep files in native tabs](verification.md#document-tabs-and-empty-folders). Show the first file’s tab, keep editors and pinned reviews available, and return to the folder after closing the final document.
+
+- [x] [Native comment workspace](workspace-journeys.md). Move document modes beside the filename. Collect private comments from the opened folder, keep older passages, work through selected questions with Assistant and prepare independent messages for a PR. Show general messages and review summaries alongside line discussions.
+- [ ] [Follow-up verification and design](workspace-journeys.md#how-to-get-there). Check live two-account handoffs, multiple PRs, recovery after relaunch, partial delivery and VoiceOver. Evaluate a durable link from each local question to confirmed team messages and revisions.
+
+- [x] [Check the Comments workflow](verification.md#real-comments-and-responses). Inspect the real PR report with nested replies and separately verify a selected pair of Atlas questions through a live Terra proposal, Undo, Redo, Save and cited recheck.
+- [ ] [Keep the question in view](workspace-journeys.md). Check complete instructions in explanations and align provider choices across Compare and Explain. Review remaining duplicate toolbar, draft and discussion actions against the [journeys](workspace-journeys.md#how-to-get-there).
+
+- [x] [Guide the next decision](review-journeys.md) from an inline paper comparison to a local draft or review suggestion. Preserve review context across source visits, inspect multiple marks per page, verify a saved correction and advance through open findings. [Checks and limits](verification.md#review-journeys).
+
+- [x] [Keep findings and marked pages available across file visits](verification.md#atlas-decision-and-review-tabs). Explain a standalone selection, open the paper comparison beside chat, group issues ahead of background updates and return to the same review after checking sources.
+
+[Research](knowledge-maintenance.md) · [Plan](knowledge-refactor.md) · [Results and remaining checks](verification.md#folder-review)
+
+- [x] [Explain a selection in one step](verification.md#selection-actions-and-source-navigation) and reveal a unique verified source when opening a review card. Keep the compass local and respect provider choices.
+- [x] [Explore in the inspector](verification.md#exploring-a-phrase) without switching modes. Keep the marked words distinct from the supporting sentence and avoid flashing the sources list while checking for chat.
+- [x] [Resume Explore without replacing a conversation](verification.md#explore-sharing-and-regression-checks), keep the same inspector tabs and show the question field with suggested sources. Separate sharing permission from installation status. Check behavior and evidence rather than arbitrary time or coverage targets.
+- [x] [Align the inspector and sharing controls](verification.md#shared-inspector-and-connected-assistants) across modes. Check local evidence previews, provider-specific connections and a stopped question on return.
+- [x] [Compare marked pages, review a unit correction and track a team decision](verification.md#page-canvas-and-team-questions). Start from Files and follow a reply across two local Git copies. Keep shared discussion out of automatic suggestions.
+- [x] [Use the main pane for grouped reviews](verification.md#actionable-reviews-and-terra) with a folder tab, PR overview, evidence in chat, proposed edits, approval and recheck.
+- [x] Review incoming Markdown link repairs after a rename. Check stale files before opening undoable drafts.
+- [x] Recheck bounded excerpts, track review dependencies and dates, suggest new mentions and draft a shared question.
+- [x] [Compare search quality and live Terra results](verification.md#explore-evidence-and-terra) on independent libraries. Retain all previous useful checks. Verify exact citations and recheck translated durations, clock times and a follow-up.
+- [x] Measure warm and new queries on larger folders, cancellation and memory. Verify keyboard filter actions, narrow windows and sandbox boundaries.
+- [x] [Separate controller responsibilities and narrow suggested checks](verification.md#controller-boundaries-and-passage-relevance). Repeat Atlas review, two-file editing and recheck with Terra. Keep every mandatory passage discoverable in the measured libraries.
+- [x] [Exercise a live Atlas handover on GitHub](verification.md#atlas-handover-on-github) with two review rounds, approved edits, publication and independent rechecks.
+- [x] [Turn a team reply into a multi-file review](verification.md#from-decision-to-drafts) without copying. Show the selected replies, speakers, files and assistant before preparing edits. Keep public replies separate from private chat.
+- [x] [Verify identical quotations in different documents](verification.md#from-decision-to-drafts) by file and revision. Show missing sources and recheck saved documents.
+- [x] [Recover unfinished reviews](verification.md#recovering-an-interrupted-review) across Comments, PR overview and source tabs. Find team replies in folder search, preserve compatible drafts, recheck changes and avoid repeating a push after delivery.
+- [ ] Repeat the handover with two people using different accounts. Check access, notifications and whether both can reach the right decision unaided.
+- [ ] Check whether Explore finds the evidence needed for a decision on unfamiliar folders. Compare missed sources, unrelated suggestions and unsupported answers with [the earlier runs](verification.md#local-evidence). Keep evaluation labels outside the search folder and get an independent judgment where relevance is unclear.
+- [ ] Observe readers completing a task in a larger folder. Record where waiting, losing context or correcting a suggestion interrupts the work. Compare with the [recorded measurements](verification.md#integrated-checks) under comparable conditions.
+- [ ] Complete the manual accessibility, localization, low-memory and sandbox interaction matrix in the delivery plan.
+
+## On-device review and focused questions
+
+Explore now uses [local discovery and optional reasoning](verification.md#explore-suggested-passages). The [paired checks](verification.md#explore-reasoning-providers) informed the retirement of on-device explanations in Explore. Ordinary Assistant keeps its local option.
+
+[Explore context and navigation](verification.md#explore-context-and-navigation) covers local ranking, source visits, checked passages and stricter evidence checks. Keep the independent library as regression material.
+
+**Open · Evidence quality.** Check more folders where multiple passages matter for a single decision. Keep measuring unrelated inclusions, especially overlapping operational instructions. The Terra follow-up passed after a correction. Repeat with separately authorized Claude Code material. Check native-speaker interpretation, VoiceOver, the unlocked window chrome and the sandboxed build.
+
+The [refactor plan](assistant-refactor.md) tracks default local preparation with opt-out, citations and reduced context. [Verification](verification.md#local-review-and-focused-questions) separates live Apple results from simulated provider transport. Measure multilingual answer quality, energy use and missed exceptions on independent documents before expanding automatic retrieval. Compare provider token counts only with permission to share the evaluation material.
 
 ## High priority · Rendering quality and GitHub compatibility
 
-Keep [cross-surface rendering](rendering-quality.md) alongside the release and interaction checks below. Re-run the corpus and compare [diagram geometry](mermaid-baseline.md) before changing any rendering dependency. Record remaining layout, accessibility, offline and fidelity gaps in the verification record.
+Use the [rendering corpus](rendering-quality.md) to compare affected surfaces before and after a rendering change. Compare [diagram geometry](mermaid-baseline.md) when diagrams could change. Record remaining layout, accessibility, offline and fidelity gaps in the verification record.
 
 ## Local checks and remaining evidence
 
-See [verification](verification.md) for results from all eight checks. Keep release and hardware checks open until observed.
+See [verification](verification.md) for completed checks and their limitations. Track device and account checks separately from the direct release workflow.
 
 - [x] Inspect the six-page large-text print PDF. Paper inspection was replaced by PDF review.
 - [x] Recheck [math feasibility](math-evaluation.md) and selectable TeX. Defer typesetting until supported font loading and distribution notices are available.
@@ -16,17 +108,24 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 - [x] Compare On This Mac and Codex on a public timeout and rollback diff. Both got the facts right. Only Codex returned linked references in this run.
 - [x] Exercise all three tab preferences, detachment, dirty Quit and a pinned review beside a local save.
 - [x] Exercise marked text, coordinated replacement, conflict recovery and large-file fallback.
-- [ ] Repeat [interaction checks](native-review.md) on a second Mac with hardware IME, iCloud conflict, physical divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
+- [ ] Repeat [interaction checks](native-review.md) with a physical keyboard and an input method. Cover iCloud conflicts, divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
 - [x] Open a folder with a fresh sandbox grant, verify the local SVG and Mermaid diagram, save a byte-identical copy with Save As and recheck both images.
-- [ ] Verify first Documents permission and Finder Space with the signed Store extension on a clean installation.
+- [ ] When testing the optional Store edition, verify first Documents permission and Finder Space with its signed extension on a clean installation.
 
-## Version 1.0.0 release checks
+## Version 0.4.0 release checks
 
-- [x] [Verify packaging and updater behavior](verification.md#version-100-release-rehearsal) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
-- [x] Rehearse a real Homebrew install, upgrade and clean reinstall with the published previous version and a local candidate. Check both public asset routes against the published release.
-- [ ] After merge, check Pages, run an **AdHoc Rehearse** on main and verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
-- [ ] When Apple Developer membership becomes available, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
-- [ ] After **Publish**, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
+- [x] [Verify packaging and updater behavior](verification.md#version-040-test-installation) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
+- [x] Test a Homebrew installation, upgrade and clean reinstall with the published previous version and a local candidate. Test both public download routes against fixtures.
+- [ ] After merge, check Pages. Use **Test release** with **Unsigned** on main for a rehearsal without publishing. Verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
+- [ ] If switching to Developer ID distribution, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
+- [ ] After the maintainer runs **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
+
+## Getting started and model choices
+
+- [ ] Review localized terminology, typography, keyboard navigation and VoiceOver with native speakers of each new language. Include Arabic menus and mixed-direction paths.
+
+- [x] Keep Atlas out of the installation. Offer skippable first steps, separate installed tools from account checks and expose the model and reasoning effort before sending.
+- [ ] Repeat sign-in expiry, model rejection and permission checks with authorized live test accounts. Check VoiceOver, keyboard navigation and a clean Mac without developer tools.
 
 ## Recent changes
 
@@ -58,10 +157,10 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 | Improve connector routing. | The deployment diagram now has zero crossing pairs, down from four. The [benchmark](mermaid-baseline.md) retains the remaining dense and review crossings. | MD-DIAGRAMS |
 | Show the end-to-end author workflow. | Updated screen captures and the product film show checkout, edits, review, one push and a new PR. See the [native interaction review](native-review.md) and [verification record](verification.md). | MD-DISTRIBUTION |
 | Tables, links and code are hard to edit. | Live tables align and support Tab from the first header, even in a new blank table. ⌘K edits inline link titles and destinations. Read, Live, Source and comparison share TypeScript and TSX colors. | MD-WRITE, MD-READ, MD-GIT-MIXED-RENDERING |
-| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved diffs together and push the checked files in one commit. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
+| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved changes together and push one commit per selected topic or one for the checked files. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
 | Publish new and modified files together. | Review → Create Pull Request… creates a branch from the verified current tip, commits only checked Markdown files, pushes and opens a PR. The single-file proposal and already-pushed branch remain available. | MD-WRITE, MD-REVIEW-PULL |
 | Create and revise Markdown directly. | Edit a local document in place. Live keeps underlined headings styled while typing and Tab skips generated closers. Start a project draft in Files and navigate unsaved headings in either writing mode. | MD-WRITE |
-| Remember a passage without sending feedback. | Highlight Privately opens Notes at the saved entry. Convert it to a review request only when needed. | MD-REVIEW-PRIVATE |
+| Remember a passage without sending feedback. | Save a private comment. Old highlights stay available as saved passages in Comments. | MD-REVIEW-PRIVATE |
 | Switch files without losing edits. | Use native project tabs and separate windows. Selecting a sibling while editing an unsaved draft keeps the draft open. | MD-OPEN, MD-BROWSE-DOCS, MD-WRITE |
 | Use existing Finder favorites. | Open the system sidebar directly from the welcome screen or via ⌘O. Project stars stay separate. | MD-OPEN, MD-FILE-SHORTCUTS |
 | Launch forces a file choice. | Start in the last accessible folder or show Locations. Open a file, folder or PR directly. | MD-OPEN, MD-PROJECT-README |
@@ -76,3 +175,13 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 1. Turn accepted feedback into a testable outcome in [acceptance.yaml](acceptance.yaml). Keep one entry for the work, even if it spans several views.
 2. Update the reader guide in `docs/reader-guide.md` when the steps change. Record what passed and what is still unverified in [verification.md](verification.md).
 3. Move completed work out of the active list. Keep any outstanding checks or follow-up ideas visible here.
+
+## Connected review
+
+- [x] Offer Explore and Ask Assistant directly beside eligible selections. Keep private highlighting distinct.
+- [x] Share local passage lookup across selection, draft impact and Assistant suggestions. Show source evidence in the optional map. [Compare Apple-only approaches](apple-on-device.md) on Atlas, including incorrect answers.
+- [ ] Measure multilingual retrieval and multi-file recheck accuracy on larger independent examples before relying on model-generated relationships.
+- [x] Find local sources from a passage or draft. Check Atlas excerpts and review selected proposals in one sheet.
+- [x] Recheck linked requests across files and compare against a recoverable previous visit.
+- [x] Preview two pinned changes in isolation and distinguish combination-only effects from existing evidence.
+- [ ] Evaluate [connected review](connected-review-concept.md#how-to-decide-whether-to-ship) with reviewers on unfamiliar changes. Use pinned local revisions for reproducible comparisons. Use authorized GitHub or provider sessions for behavior that requires a live service. Include assistive technology and the supported interface languages.

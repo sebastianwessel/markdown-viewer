@@ -7,7 +7,7 @@
 "Open GitHub" = "GitHub öffnen";
 "Cancel" = "Abbrechen";
 "OK" = "OK";
-"browserError" = "Diese Seite konnte nicht geöffnet werden. Öffne sie im Browser.";
+"browserError" = "Die Seite konnte nicht geöffnet werden. Kopiere den Link und füge ihn im Browser ein.";
 "General" = "Allgemein";
 "Opening a document" = "Dokument öffnen";
 "Notes" = "Notizen";

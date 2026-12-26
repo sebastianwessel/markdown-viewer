@@ -21,7 +21,9 @@ jobs:
   direct:
     name: Direct app and tests
     runs-on: macos-26
-    timeout-minutes: 30
+    # A cold PR run exhausted the shared deadline after its tests passed.
+    # Keep one runner and allow each Swift build its own existing limit.
+    timeout-minutes: 60
     env:
       APP_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
@@ -91,12 +93,13 @@ jobs:
           done < <(find Sources -name '*.strings' -print0)
           for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
       - name: Compile and run tests
+        timeout-minutes: 30
         run: xcrun swift test --force-resolved-versions --enable-code-coverage
       - name: Check resolved dependency licenses and lockfile
         run: |
           cmp Packaging/Licenses/MermaidKit-LICENSE .build/checkouts/MermaidKit/LICENSE
           git diff --exit-code -- Package.resolved
-      - name: Enforce production line coverage
+      - name: Validate coverage mappings and report production line coverage
         run: |
           test_dir=.build/debug
           unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
@@ -118,12 +121,30 @@ jobs:
           python3 scripts/check-coverage.py "$test_dir/codecov/default.profdata" \
             "${test_binaries[@]}" "$test_dir/ReaderApp" "$test_dir/ReaderPreview" "$test_dir/md-viewer"
       - name: Build and verify application archive
+        timeout-minutes: 30
         run: |
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'
           ./scripts/prepare-release.sh
+          grep -Fq 'Unsigned — Apple has not verified this app.' build/release-highlights.md
+          grep -Fq 'Unsigned: Apple has not verified this app.' build/markdown-viewer.rb
           MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
             MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+      - name: Test Homebrew upgrade and fresh install for version changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git show "$BASE_SHA:Packaging/App-Info.plist" > build/base.plist
+          old="$(plutil -extract CFBundleShortVersionString raw build/base.plist)"
+          version="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)"
+          if [[ "$old" != "$version" ]]; then
+            curl --fail --silent --show-error --retry 3 \
+              https://raw.githubusercontent.com/sebastianwessel/homebrew-tap/main/Casks/markdown-viewer.rb \
+              -o build/current.rb
+            ./scripts/check-homebrew-upgrade.sh build/current.rb
+          fi
       - name: Record verified build identity
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -156,7 +177,7 @@ jobs:
         run: |
           MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
           ./scripts/check-store-build.sh
-          xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
+          xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ReaderWelcomeTests|ToolSetupTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
 
   verify:
     name: Build and test

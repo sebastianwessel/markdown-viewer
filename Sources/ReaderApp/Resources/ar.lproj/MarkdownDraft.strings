@@ -1,0 +1,4 @@
+"invalidFile" = "اختر ملف Markdown محليًا بامتداد ‎.md أو ‎.markdown أو ‎.mdown أو ‎.mkd.";
+"invalidEncoding" = "يجب أن يستخدم ملف Markdown ترميز UTF-8.";
+"tooLarge" = "يتجاوز ملف Markdown حد 32 MiB.";
+"conflict" = "تغيّر الملف أو حُذف أو أنه موجود أصلًا. اختر «حفظ باسم» لحفظ التعديلات باسم آخر.";

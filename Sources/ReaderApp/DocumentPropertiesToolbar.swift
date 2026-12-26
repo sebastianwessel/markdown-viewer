@@ -57,26 +57,26 @@ final class DocumentPropertiesToolbar {
 }
 
 private struct DocumentPropertiesPopover: View {
+    private enum Page { case changes, previous, current }
+
     let properties: ReaderDocumentProperties?
     let baseline: ReaderDocumentProperties?
     let comparesVersions: Bool
     let width: CGFloat
-    @State private var showsBefore: Bool
-    @State private var measuredHeight: CGFloat?
+    let changes: [DocumentPropertyChange]
+    @State private var page: Page
 
-    init(properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties?, comparesVersions: Bool,
-         width: CGFloat, showsBefore: Bool) {
+    init(
+        properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties?, comparesVersions: Bool,
+        width: CGFloat, showsBefore: Bool
+    ) {
         self.properties = properties
         self.baseline = baseline
         self.comparesVersions = comparesVersions
         self.width = width
-        _showsBefore = State(initialValue: showsBefore)
-    }
-
-    private func yaml(_ source: String) -> some View {
-        Text(verbatim: source)
-            .font(.system(.body, design: .monospaced))
-            .fixedSize(horizontal: false, vertical: true)
+        changes = comparesVersions ? DocumentPropertyChange.compare(baseline, properties) : []
+        let version: Page = showsBefore || (properties == nil && comparesVersions) ? .previous : .current
+        _page = State(initialValue: changes.isEmpty ? version : .changes)
     }
 
     var body: some View {
@@ -85,21 +85,25 @@ private struct DocumentPropertiesPopover: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             if comparesVersions {
-                Picker(localized("Document properties"), selection: $showsBefore) {
-                    Text(localized("changes.before")).tag(true)
-                    Text(localized("changes.current")).tag(false)
+                Picker(localized("Document properties"), selection: $page) {
+                    if !changes.isEmpty { Text(localized("changes.inline")).tag(Page.changes) }
+                    Text(localized("changes.before")).tag(Page.previous)
+                    Text(localized("changes.current")).tag(Page.current)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
             Divider()
-            ScrollView {
+            ReaderPopoverScroll(limit: 240, reserveHeight: comparesVersions) {
                 VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    if let shown = showsBefore ? baseline : properties {
+                    if page == .changes {
+                        ForEach(changes) { change in
+                            if change.id != changes.first?.id { Divider() }
+                            changeView(change)
+                        }
+                    } else if let shown = page == .previous ? baseline : properties {
                         if let items = shown.items {
-                            ForEach(items) { item in
-                                DocumentPropertyRow(item: item)
-                            }
+                            DocumentPropertyRows(items: items)
                             Divider().padding(.vertical, 4)
                             DisclosureGroup(localized("properties.yamlSource")) {
                                 yaml(shown.rawYAML)
@@ -112,74 +116,101 @@ private struct DocumentPropertiesPopover: View {
                     }
                 }
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) {
-                    ceil($0.size.height)
-                } action: {
-                    measuredHeight = $0
-                }
             }
-            .id(showsBefore)
-            .frame(height: comparesVersions ? 240 : min(240, measuredHeight ?? 240))
-            .scrollBounceBehavior(.basedOnSize)
+            .id(page)
         }
         .padding(ReaderChrome.inset)
         .frame(width: width)
     }
+
+    private func yaml(_ source: String) -> some View {
+        Text(verbatim: source)
+            .font(.system(.body, design: .monospaced))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func changeView(_ change: DocumentPropertyChange) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(verbatim: change.path.joined(separator: " › "))
+                .fontWeight(.semibold)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Grid(alignment: .leading, horizontalSpacing: ReaderChrome.inset, verticalSpacing: 4) {
+                if let previous = change.previous {
+                    versionRow(previous, label: change.current == nil ? "comparison.removed" : "changes.before")
+                }
+                if let current = change.current {
+                    versionRow(current, label: change.previous == nil ? "comparison.added" : "changes.current")
+                }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func versionRow(_ value: String, label: String) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(localized(label)).foregroundStyle(.secondary)
+            Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
 }
 
-private struct DocumentPropertyRow: View {
-    let item: ReaderDocumentProperties.Item
-
-    private var valueFont: Font {
-        switch item.kind {
-        case .number, .boolean, .null: .system(.body, design: .monospaced)
-        default: .body
-        }
-    }
+/// Each mapping has its own column alignment. Multiline values and branches
+/// use the full row so a long field cannot squeeze its siblings.
+private struct DocumentPropertyRows: View {
+    typealias Item = ReaderDocumentProperties.Item
+    let items: [Item]
 
     var body: some View {
-        if item.children.isEmpty {
-            if let key = item.key, let value = item.value {
-                ViewThatFits(in: .horizontal) {
-                    if !value.contains(where: \.isNewline) {
-                        HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.inset) {
-                            Text(verbatim: key).foregroundStyle(.secondary)
-                                .fixedSize()
-                                .frame(minWidth: 92, alignment: .leading)
-                            scalar(value)
+        Grid(alignment: .leading, horizontalSpacing: ReaderChrome.inset, verticalSpacing: ReaderChrome.gap) {
+            ForEach(items) { item in
+                if !item.children.isEmpty {
+                    DisclosureGroup {
+                        DocumentPropertyRows(items: item.children)
+                            .padding(.top, 5)
+                    } label: {
+                        Text(verbatim: item.key ?? localized(item.kind == .sequence ? "List" : "Mapping"))
+                            .fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .gridCellColumns(2)
+                } else if let key = item.key, let value = item.value {
+                    if value.contains(where: \.isNewline) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            name(key)
+                            scalar(value, kind: item.kind)
                         }
+                        .gridCellColumns(2)
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        GridRow(alignment: .firstTextBaseline) {
+                            name(key)
+                            scalar(value, kind: item.kind)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: key).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        scalar(value)
-                    }
+                } else if let value = item.value {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if item.isSequenceElement { Text(verbatim: "•").accessibilityHidden(true) }
+                        scalar(value, kind: item.kind)
+                    }.gridCellColumns(2)
                 }
-            } else if let value = item.value {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if item.isSequenceElement { Text(verbatim: "•").accessibilityHidden(true) }
-                    scalar(value)
-                }
-            } else if let key = item.key {
-                Text(verbatim: key).foregroundStyle(.secondary)
-            }
-        } else {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(item.children) { child in
-                        DocumentPropertyRow(item: child)
-                            .padding(.leading, 5)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 5)
-            } label: {
-                Text(verbatim: item.key ?? localized(item.kind == .sequence ? "List" : "Mapping")).fontWeight(.semibold)
             }
         }
-    }
-    private func scalar(_ value: String) -> some View {
-        Text(verbatim: value).font(valueFont).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func name(_ key: String) -> some View {
+        Text(verbatim: key).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func scalar(_ value: String, kind: ReaderDocumentProperties.Kind) -> some View {
+        let font: Font =
+            switch kind {
+            case .number, .boolean, .null: .system(.body, design: .monospaced)
+            default: .body
+            }
+        let display = value.isEmpty && kind == .string ? "\"\"" : value
+        return Text(verbatim: display).font(font).fixedSize(horizontal: false, vertical: true)
+    }
 }

@@ -1,7 +1,6 @@
-"Ask" = "Ask";
-"Always Allow" = "Always Allow";
-"Never Allow" = "Never Allow";
+"Ask" = "Ask first";
+"Never Allow" = "Never allow";
 "Sharing with %@" = "Sharing with %@";
-"Always allow %@ for all documents" = "Always allow %@ for all documents";
-"alwaysAllowHelp" = "Skip confirmation for saved documents, reader selections and Git versions. Drafts, notes, PR feedback, checkpoints and selected files need separate approval. Change this in Assistant or Settings.";
-"Send and Always Allow" = "Send and Always Allow";
+"connected" = "Allow in all chats";
+"savedOnly" = "Files and Git only";
+"connectHint" = "To share saved text across chats, choose “Allow in all chats” for %@ in Settings → Assistant.";

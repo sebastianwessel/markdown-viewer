@@ -57,7 +57,15 @@ extension GitHubReviewClient {
     func feedback(_ target: PullRequestTarget) throws -> PullRequestComments {
         var list = try inlineComments(target)
         if !list.items.isEmpty, let login = list.login {
-            list.setThreads((try? reviewThreads(for: list, login: login)) ?? [:])
+            do {
+                list.setThreads(try reviewThreads(for: list, login: login))
+            } catch GitHubReviewError.stale {
+                // A verified account or revision mismatch invalidates the
+                // discussion. Missing thread metadata alone is recoverable.
+                throw GitHubReviewError.stale
+            } catch {
+                list.setThreads([:])
+            }
         }
         try Task.checkCancellation()
         return list
@@ -111,16 +119,11 @@ extension GitHubReviewClient {
             let login = list.login
         else { throw GitHubReviewError.stale }
         let current = try feedback(list.target)
-        guard current.login == login, current.pull.matches(list.pull), current.pull.state == "open",
-            current.threads[item.id] == thread,
-            current.discussion(item.id).elementsEqual(
-                list.discussion(item.id),
-                by: {
-                    $0.id == $1.id && $0.body.utf8.elementsEqual($1.body.utf8)
-                }),
+        guard let discussion = PullDiscussion(list, root: item.id), discussion.matches(current),
             current.items.contains(where: {
                 $0.id == item.id && $0.inReplyTo == nil && $0.body.utf8.elementsEqual(item.body.utf8)
                     && $0.path.utf8.elementsEqual(item.path.utf8)
+                    && $0.startLine == item.startLine && $0.startSide == item.startSide
             }), try origin() == list.target.repository
         else { throw GitHubReviewError.stale }
         let action = thread.isResolved ? "unresolveReviewThread" : "resolveReviewThread"
@@ -139,6 +142,8 @@ extension GitHubReviewClient {
             }
             let result: Result
         }
+        guard try signedInLogin() == login else { throw GitHubReviewError.stale }
+        try Task.checkCancellation()
         do {
             let change: Change = try graph(query, variables: ["id": thread.id])
             guard change.result.thread.id == thread.id, change.result.thread.isResolved != thread.isResolved
@@ -146,5 +151,43 @@ extension GitHubReviewClient {
         } catch GitHubReviewError.rejected { throw GitHubReviewError.rejected } catch {
             throw GitHubReviewError.uncertain
         }
+    }
+}
+
+/// Sending a reply and resolving are separate actions. Failure to reload
+/// after a confirmed write must never invite another copy of that write.
+struct PullThreadUpdate {
+    let feedback: PullRequestComments?
+    let message: String
+
+    static func failure(_ error: Error, reply: String?) -> String? {
+        switch error as? GitHubReviewError {
+        case .uncertain: return pullRequestString(reply == nil ? "threadUncertain" : "replyUncertain")
+        case .rejected: return pullRequestString(reply == nil ? "threadRejected" : "replyRejected")
+        default: return nil
+        }
+    }
+}
+
+extension GitHubReviewClient {
+    func updateDiscussion(_ item: PullRequestComment, in list: PullRequestComments, reply: String?) throws
+        -> PullThreadUpdate
+    {
+        if let reply {
+            try postReply(reply, to: item, in: list)
+        } else {
+            try changeResolution(of: item, in: list)
+        }
+        let refreshed = try? (list.conversation == nil ? feedback(list.target) : allFeedback(list.target))
+        let latest = refreshed.flatMap { $0.pull.matches(list.pull) && $0.login == list.login ? $0 : nil }
+        if reply != nil {
+            return PullThreadUpdate(
+                feedback: latest, message: pullRequestString(latest == nil ? "replySentRefresh" : "replySent"))
+        }
+        let resolved = list.thread(for: item)?.isResolved == false
+        let confirmed = latest?.thread(for: item)?.isResolved == resolved
+        return PullThreadUpdate(
+            feedback: confirmed ? latest : nil,
+            message: pullRequestString(confirmed ? (resolved ? "threadResolved" : "threadReopened") : "threadRefresh"))
     }
 }

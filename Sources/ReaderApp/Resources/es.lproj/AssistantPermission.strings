@@ -1,0 +1,6 @@
+"Ask" = "Preguntar antes";
+"Never Allow" = "No permitir nunca";
+"Sharing with %@" = "Compartir con %@";
+"connected" = "Permitir en todos los chats";
+"savedOnly" = "Solo archivos y Git";
+"connectHint" = "Para compartir textos guardados en todos los chats, elige «Permitir en todos los chats» para %@ en Ajustes → Asistente.";

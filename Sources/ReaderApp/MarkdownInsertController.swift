@@ -28,18 +28,31 @@ enum MarkdownInsertController {
 
 @MainActor
 final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
+    final class Preview: NSImageView {
+        var refreshDiagram: (() -> Void)?
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            // Mermaid uses a theme-specific PDF. Local images retain their
+            // original colors, and pending renders use the latest appearance.
+            if image != nil { refreshDiagram?() }
+        }
+    }
+
     let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     let kind: MarkdownInsertController.Kind
     let document: URL?
     let form = NSStackView()
     let confirm = NSButton()
-    let hint = NSTextField(labelWithString: "")
+    let hint = NSTextField(wrappingLabelWithString: "")
+    let warningIcon = NSImageView()
+    private var submitTitle = ""
     private let progress = NSProgressIndicator.smallSpinner()
     let address = NSTextField()
     let label = NSTextField()
     let linkTitle = NSTextField()
     private var originalLink: MarkdownInsertLink?
-    let preview = NSImageView()
+    let preview = Preview()
     let code = NSTextView()
     var grid: InsertTableGrid?
     var templates: [String] = []
@@ -76,6 +89,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         case .table:
             let source = MarkdownInsertTable.selected(selected)
             let table = InsertTableGrid(table: source, selection: selected)
+            table.onDimensionsChanged = { [weak self] in self?.updateTableHint() }
             grid = table
             heading.addArrangedSubview(table.controls)
             table.scroll.heightAnchor.constraint(equalToConstant: min(table.preferredHeight, bodyHeight)).isActive =
@@ -93,14 +107,15 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             editing = link != nil
         }
 
-        hint.font = .preferredFont(forTextStyle: .callout)
-        hint.textColor = .secondaryLabelColor
-        hint.lineBreakMode = .byTruncatingTail
+        let hintFont = NSFont.preferredFont(forTextStyle: .callout)
+        hint.font = hintFont
+        hint.maximumNumberOfLines = 2
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let cancel = NSButton(title: insertString("Cancel"), target: self, action: #selector(dismiss))
         cancel.keyEquivalent = "\u{1b}"
-        confirm.title = insertString(editing ? "Apply" : "Insert")
+        submitTitle = insertString(editing ? "Apply" : "Insert")
+        confirm.title = submitTitle
         confirm.bezelStyle = .push
         confirm.target = self
         confirm.action = #selector(submit)
@@ -109,7 +124,16 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             confirm.keyEquivalentModifierMask = [.command]
             confirm.toolTip = confirm.title + " (⌘↩)"
         }
-        add(ReviewSheetLayout.footer(leading: [progress, hint], cancel: cancel, primary: confirm))
+        // Reserve room on the row, so one-line messages stay centered beside the buttons.
+        warningIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        warningIcon.contentTintColor = .systemOrange
+        warningIcon.setAccessibilityElement(false)
+        warningIcon.isHidden = true
+        let footer = ReviewSheetLayout.footer(leading: [progress, warningIcon, hint], cancel: cancel, primary: confirm)
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: hintFont)
+        footer.heightAnchor.constraint(greaterThanOrEqualToConstant: lineHeight * CGFloat(hint.maximumNumberOfLines))
+            .isActive = true
+        add(footer)
         panel.contentView = form
         panel.setContentSize(form.fittingSize)
         update()
@@ -158,7 +182,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         fields.column(at: 1).xPlacement = .fill
         fields.yPlacement = .center
         add(fields)
-        if image {
+        if image, document != nil {
             preview.imageScaling = .scaleProportionallyDown
             preview.heightAnchor.constraint(equalToConstant: height).isActive = true
             preview.setAccessibilityLabel(insertString("Image Preview"))
@@ -175,14 +199,19 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         picker.message = insertString("Choose a file inside the document folder.")
         picker.beginSheetModal(for: panel) { [weak self] result in
             guard let self, result == .OK, let file = picker.url else { return }
-            guard let path = MarkdownInsertLink.relativePath(of: file, from: document) else {
-                hint.stringValue = picker.message
-                return
-            }
-            address.stringValue = path
-            update()
-            panel.makeFirstResponder(label)
+            selectFile(file)
         }
+    }
+
+    func selectFile(_ file: URL) {
+        guard let document else { return }
+        let path = MarkdownInsertLink.relativePath(of: file, from: document)
+        address.stringValue = path ?? ""
+        update()
+        if path == nil {
+            showHint(insertString("Choose a file inside the document folder."), warning: true)
+        }
+        panel.makeFirstResponder(path == nil ? address : label)
     }
 
     private func setUpDiagram(_ selection: String, heading: NSStackView, height: CGFloat) {
@@ -210,6 +239,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         code.setAccessibilityLabel(insertString("Mermaid Source"))
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.setAccessibilityLabel(insertString("Diagram Preview"))
+        preview.refreshDiagram = { [weak self] in self?.update() }
         let split = NSStackView(views: [scroll, preview])
         split.distribution = .fillEqually
         split.spacing = ReaderChrome.inset
@@ -248,65 +278,89 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) { update() }
 
+    private func showHint(_ message: String, warning: Bool = false) {
+        warningIcon.isHidden = !warning
+        hint.stringValue = message
+        hint.toolTip = message.isEmpty ? nil : message
+        hint.textColor = warning ? .labelColor : .secondaryLabelColor
+    }
+
+    private func updateTableHint() {
+        let removesContent = grid?.removesContent == true
+        if confirm.hasDestructiveAction != removesContent {
+            confirm.hasDestructiveAction = removesContent
+            if removesContent {
+                confirm.attributedTitle = NSAttributedString(
+                    string: insertString("Remove Cells"), attributes: [.foregroundColor: NSColor.systemRed])
+            } else {
+                confirm.title = submitTitle
+            }
+        }
+        confirm.toolTip = confirm.title + " (⌘↩)"
+        showHint(
+            insertString(
+                removesContent ? "Expand the table to keep hidden text." : "Tab for next cell · ⌘↩ to finish"),
+            warning: removesContent)
+        confirm.setAccessibilityHelp(removesContent ? hint.stringValue : nil)
+    }
+
     private func update() {
         rendering?.cancel()
         progress.indicate(nil)
         preview.image = nil
-        hint.toolTip = nil
         confirm.isEnabled = source != nil
         if kind == .table {
-            hint.stringValue = insertString("Tab for next cell · ⌘↩ to finish")
+            updateTableHint()
             return
         }
         if kind == .mermaid {
             guard confirm.isEnabled else {
-                hint.stringValue = insertString("Enter Mermaid source without code fences.")
+                showHint(insertString("Enter Mermaid source without code fences."), warning: true)
                 return
             }
             schedulePreview()
             return
         }
         guard let url = MarkdownInsertLink.destination(address.stringValue, image: kind == .image) else {
-            hint.stringValue = insertString(
+            let message =
                 !address.stringValue.isEmpty
-                    ? "Enter a valid address or relative path."
-                    : document == nil ? "Save the document to choose a file." : "Choose a file or enter an address.")
+                ? "Enter a valid address or relative path."
+                : document == nil ? "Save the document to choose a file." : "Choose a file or enter an address."
+            showHint(insertString(message), warning: !address.stringValue.isEmpty)
             return
         }
         if kind == .link {
             if url.absoluteString != address.stringValue {
-                hint.stringValue = url.absoluteString
-                hint.toolTip = url.absoluteString
+                showHint(url.absoluteString)
             } else if url.scheme == nil, !url.path.isEmpty {
-                hint.stringValue = insertString("Path relative to this document.")
+                showHint(insertString("Path relative to this document."))
             } else {
-                hint.stringValue = ""
+                showHint("")
             }
         } else if url.scheme != nil {
-            hint.stringValue = insertString("Remote images aren’t downloaded for this preview.")
+            showHint(insertString("Remote images aren’t downloaded for this preview."))
         } else if document != nil {
             schedulePreview(url)
         } else {
-            hint.stringValue = insertString("Save the document to preview a relative path.")
+            showHint(insertString("Save the document to preview a relative path."))
         }
     }
 
     private func schedulePreview(_ url: URL? = nil) {
-        hint.stringValue = insertString("Rendering…")
+        showHint(insertString("Rendering…"))
         progress.indicate(hint.stringValue)
         rendering = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             if let url, let document {
                 preview.image = MarkdownInsertPreview.image(url, below: document.deletingLastPathComponent())
-                hint.stringValue = insertString(
-                    preview.image == nil
-                        ? "No local preview. Check the image path." : "Path relative to this document.")
+                let message =
+                    preview.image == nil ? "No local preview. Check the image path." : "Path relative to this document."
+                showHint(insertString(message), warning: preview.image == nil)
             } else {
                 let result = MarkdownInsertPreview.diagram(code.string, appearance: panel.effectiveAppearance)
                 preview.image = result.image
-                hint.stringValue = result.diagnostic ?? insertString("Press ⌘↩ to finish.")
-                hint.toolTip = result.diagnostic
+                showHint(result.diagnostic ?? insertString("Press ⌘↩ to finish."), warning: result.diagnostic != nil)
             }
             progress.indicate(nil)
         }

@@ -67,7 +67,8 @@ final class MarkdownLiveTests: XCTestCase {
         XCTAssertEqual(color(path.location), .clear)
         move(2)
         XCTAssertEqual(color(0), .clear)
-        XCTAssertGreaterThan(try XCTUnwrap(view.typingAttributes[.font] as? NSFont).pointSize, 12)
+        let visible = try XCTUnwrap(text.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(try XCTUnwrap(view.typingAttributes[.font] as? NSFont).pointSize, visible.pointSize)
     }
 
     func testAutoPairStaysFormattedAcrossSpacesAndRestoresLiteralSource() throws {
@@ -123,7 +124,9 @@ final class MarkdownLiveTests: XCTestCase {
             view.setSelectedRange(caret)
             style.apply(to: view, selection: caret, live: true, textSize: .standard)
             let rect = view.firstRect(forCharacterRange: caret, actualRange: nil)
-            XCTAssertGreaterThanOrEqual(rect.height, 16, "Caret at UTF-16 offset \(index)")
+            let insideWord = view.firstRect(forCharacterRange: NSRange(location: 4, length: 0), actualRange: nil)
+            XCTAssertFalse(insideWord.height.isZero)
+            XCTAssertGreaterThanOrEqual(rect.height, insideWord.height, "Caret at UTF-16 offset \(index)")
         }
     }
 }

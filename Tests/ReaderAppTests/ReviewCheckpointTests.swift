@@ -34,6 +34,50 @@ final class ReviewCheckpointTests: XCTestCase {
         return ReviewDraft(url: url ?? file, note: note, source: text)
     }
 
+    @MainActor
+    func testAtlasLinkedPassageReopensOnlyItsDiscussionAndRejectsStalePreview() throws {
+        let atlas = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/operations")
+        let rollback = try String(contentsOf: atlas.appendingPathComponent("rollback.md"), encoding: .utf8)
+        let rollout = try String(contentsOf: atlas.appendingPathComponent("rollout.md"), encoding: .utf8)
+        let plan = root.appendingPathComponent("rollout.md")
+        try Data(rollback.utf8).write(to: file)
+        try Data(rollout.utf8).write(to: plan)
+        let rule = try draft(rollback, "above 2%")
+        let linked = try draft(rollout, "exceeds", url: plan)
+        let independent = try draft(rollback, "09:07 UTC")
+        var note = rule.note
+        note.relatedID = linked.id
+        let first = ReviewDraft(url: rule.url, note: note, source: rule.source)
+        var selection = ReviewSelection(root: root, drafts: [first, independent, linked])
+        XCTAssertTrue(ReviewOverview(selection).text.string.contains(workspaceString("Linked requests")))
+        selection.toggle(2)
+        XCTAssertFalse(ReviewOverview(selection).text.string.contains("rollout.md"))
+        XCTAssertFalse(selection.markdown.contains(linked.id.uuidString))
+        selection.toggle(2)
+        var checkpoint = try store.capture(selection.selected)
+        let rows = store.verify(checkpoint)
+        XCTAssertEqual(rows[0].passages.count, 2)
+        XCTAssertTrue(rows[1].passages.isEmpty)
+        for row in rows {
+            checkpoint.decisions[row.id] = .accepted
+            try store.save(&checkpoint, deciding: row)
+        }
+        XCTAssertFalse(store.needsReview(checkpoint))
+        try Data(rollout.replacingOccurrences(of: "exceeds", with: "is at least").utf8).write(to: plan)
+        XCTAssertTrue(store.needsReview(checkpoint))
+        XCTAssertThrowsError(try store.save(&checkpoint, deciding: rows[0]))
+        let fresh = store.verify(&checkpoint)
+        XCTAssertEqual(checkpoint.decisions, [independent.id: .accepted])
+        XCTAssertEqual(fresh[0].statusTitle, workspaceString("Check linked passages"))
+        XCTAssertTrue(fresh[0].preview(response: nil).string.contains("is at least"))
+        XCTAssertEqual(
+            ReviewDiscussion.groups([
+                (rule.id, linked.id), (linked.id, independent.id),
+                (independent.id, rule.id),
+            ]), [[0, 1, 2]])
+    }
+
     func testHandoffUsesActualBytesAndSeparatesUnrequestedEdits() throws {
         let source = "Already dirty.\r\n\r\n🦊 [Guide](old.md)\r\n\r\nOther.\r\n"
         try Data(source.utf8).write(to: file)

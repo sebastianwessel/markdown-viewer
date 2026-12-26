@@ -5,33 +5,40 @@ import ReaderRendering
 final class ReviewRequestPicker {
     private let alert = NSAlert()
     private let choices = NSPopUpButton()
+    private let singleFile = NSTextField(labelWithString: "")
+    private let progress = NSProgressIndicator.smallSpinner()
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let request: ReviewNote
     private(set) var targets: [ReviewDraft] = []
 
     init(request: ReviewNote) {
         self.request = request
-        alert.messageText = reviewString("Link to Another Request")
-        alert.informativeText = String(request.comment.prefix(160))
+        alert.informativeText =
+            request.comment.count > 160 ? String(request.comment.prefix(160)) + "…" : request.comment
         alert.addButton(withTitle: reviewString("Link")).isEnabled = false
         alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
         choices.setAccessibilityLabel(reviewString("Open requests"))
         choices.cell?.lineBreakMode = .byTruncatingMiddle
         choices.target = self
         choices.action = #selector(showSelection)
+        singleFile.font = ReviewSheetLayout.headingFont
+        singleFile.lineBreakMode = .byTruncatingMiddle
+        singleFile.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.maximumNumberOfLines = 3
+        detail.isSelectable = true
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         choices.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let font = NSFont.preferredFont(forTextStyle: .callout)
+        let font = NSFont.preferredFont(forTextStyle: .body)
         detail.font = font
-        detail.textColor = .secondaryLabelColor
 
         // NSAlert sizes its accessory once, before the folder scan completes.
         // Reserve room for a readable result instead of clipping it inside the menu.
         let line = NSLayoutManager().defaultLineHeight(for: font)
         let height = choices.intrinsicContentSize.height + ReaderChrome.gap + 3 * ceil(line)
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 336, height: height))
-        let stack = NSStackView(views: [choices, detail])
+        let status = NSStackView(views: [progress, detail])
+        status.spacing = ReaderChrome.gap
+        let stack = NSStackView(views: [choices, singleFile, status])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = ReaderChrome.gap
@@ -42,15 +49,21 @@ final class ReviewRequestPicker {
             stack.trailingAnchor.constraint(equalTo: accessory.trailingAnchor),
             stack.centerYAnchor.constraint(equalTo: accessory.centerYAnchor),
             choices.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            detail.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            singleFile.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            status.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         alert.accessoryView = accessory
-        showMessage(reviewString("Finding open requests…"))
+        showMessage(reviewString("Finding open requests…"), loading: true)
     }
 
-    private func showMessage(_ text: String) {
+    private func showMessage(_ text: String, loading: Bool = false) {
+        alert.messageText = reviewString("Link to Another Request")
+        progress.indicate(loading ? text : nil)
         choices.isHidden = true
+        singleFile.isHidden = true
         alert.buttons[0].isEnabled = false
+        alert.buttons[0].isHidden = !loading
+        alert.buttons[1].title = loading ? reviewString("Cancel") : sidebarString("Done")
         detail.stringValue = text
         detail.toolTip = text
     }
@@ -60,7 +73,13 @@ final class ReviewRequestPicker {
         guard targets.indices.contains(index) else { return }
         let target = targets[index]
         choices.toolTip = choices.selectedItem?.toolTip
-        detail.stringValue = target.note.intent.reviewTitle + " · " + target.note.comment
+        let unchanged = target.id == request.relatedID
+        let canRelink = !unchanged || targets.count > 1
+        alert.messageText = canRelink ? reviewString("Link to Another Request") : workspaceString("Linked requests")
+        alert.buttons[0].isEnabled = !unchanged
+        alert.buttons[0].isHidden = !canRelink
+        alert.buttons[1].title = canRelink ? reviewString("Cancel") : sidebarString("Done")
+        detail.stringValue = target.note.intent.reviewTitle + " · \u{2068}\(target.note.comment)\u{2069}"
         detail.toolTip = target.note.comment
     }
 
@@ -86,9 +105,12 @@ final class ReviewRequestPicker {
             choices.menu?.addItem(item)
         }
         choices.selectItem(at: targets.firstIndex { $0.id == request.relatedID } ?? 0)
-        choices.isHidden = false
+        progress.indicate(nil)
+        choices.isHidden = targets.count == 1
+        singleFile.isHidden = !choices.isHidden
+        singleFile.stringValue = choices.titleOfSelectedItem ?? ""
+        singleFile.toolTip = singleFile.stringValue
         showSelection()
-        alert.buttons[0].isEnabled = true
     }
 
     func present(on window: NSWindow, root: URL, save: @escaping (ReviewDraft) -> Void) {
@@ -96,7 +118,9 @@ final class ReviewRequestPicker {
         alert.beginSheetModal(for: window) { [self] response in
             collection.cancel()
             let index = choices.indexOfSelectedItem
-            guard response == .alertFirstButtonReturn, targets.indices.contains(index) else { return }
+            guard response == .alertFirstButtonReturn, targets.indices.contains(index),
+                targets[index].id != request.relatedID
+            else { return }
             save(targets[index])
         }
         Task { [weak self] in

@@ -1,0 +1,11 @@
+"title" = "Review Changes…";
+"all" = "All changes";
+"selected" = "Selected (%ld)";
+"hint" = "Each selected file opens as an unsaved draft. You can undo changes in each draft before saving.";
+"apply" = "Open drafts (%ld)";
+"excerpts" = "Selected passages";
+"line" = "Line %ld";
+"scope" = "Only selected changes will be included. Nothing is sent yet.";
+"include" = "Include changes";
+"separator" = "The separator between numbers also changes.";
+"draft" = "Open draft";

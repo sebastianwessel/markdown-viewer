@@ -1,0 +1,16 @@
+"heading" = "Amélioration proposée";
+"before" = "Original";
+"after" = "Texte proposé";
+"draft" = "Accepter ouvre un brouillon non enregistré et consigne votre choix en privé dans Commentaires.";
+"private" = "Conservez cette proposition dans Commentaires sur ce Mac. Le document reste inchangé.";
+"topic" = "Sujet";
+"accept" = "Accepter en brouillon";
+"adjust" = "Modifier…";
+"later" = "Ajouter aux commentaires…";
+"add" = "Ajouter";
+"added" = "Dans Commentaires";
+"decline" = "Refuser";
+"declined" = "Proposition refusée";
+"restore" = "Rétablir la proposition";
+"recordFailed" = "Le brouillon est ouvert, mais votre choix n’a pas pu être enregistré dans Commentaires.";
+"recorded" = "Brouillon non enregistré · Dans Commentaires · %@";

@@ -1,0 +1,16 @@
+"heading" = "Mejora sugerida";
+"before" = "Original";
+"after" = "Texto propuesto";
+"draft" = "Al aceptar se abre un borrador sin guardar y tu decisión se registra de forma privada en Comentarios.";
+"private" = "Guarda la sugerencia en Comentarios en este Mac. El documento no cambia.";
+"topic" = "Tema";
+"accept" = "Aceptar como borrador";
+"adjust" = "Ajustar…";
+"later" = "Añadir a Comentarios…";
+"add" = "Añadir";
+"added" = "En Comentarios";
+"decline" = "Rechazar";
+"declined" = "Sugerencia rechazada";
+"restore" = "Restaurar sugerencia";
+"recordFailed" = "El borrador está abierto, pero no se pudo registrar tu decisión en Comentarios.";
+"recorded" = "Borrador sin guardar · En Comentarios · %@";

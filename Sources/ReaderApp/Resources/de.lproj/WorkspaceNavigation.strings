@@ -1,0 +1,5 @@
+"workspace" = "Arbeitsbereich";
+"work" = "Arbeiten";
+"workHelp" = "Aktuelle Datei lesen, bearbeiten oder vergleichen";
+"commentsHelp" = "Kommentare bearbeiten und Änderungen vorbereiten";
+"reviewsHelp" = "Änderungen prüfen, einen Pull Request öffnen oder den eigenen aktualisieren";

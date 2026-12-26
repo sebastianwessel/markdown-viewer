@@ -1,0 +1,9 @@
+"moved" = "Update links to “%@” after renaming it to “%@”.";
+"partial" = "Only part of this folder could be checked.";
+"busy" = "These files are open for editing and won’t be changed — %@";
+"allBusy" = "Finish editing these files, then check the folder again — %@";
+"which" = "Where should this link go?";
+"updated" = "Updated link";
+"stale" = "The sources changed. Review the refreshed links before opening drafts.";
+"unavailable" = "Some links could not be updated. Check the files in their folder.";
+"noPreview" = "The files changed. There are no link updates to review now.";

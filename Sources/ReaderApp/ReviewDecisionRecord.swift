@@ -10,11 +10,12 @@ func decisionRecordString(_ key: String) -> String {
 /// A proposal about one resolved request. Never include the document excerpt,
 /// review responses, private context or other requests in the exported file.
 struct ReviewDecisionRecord {
-    private let draft: ReviewDraft
-    private let root: URL
+    fileprivate let draft: ReviewDraft
+    fileprivate let root: URL
     var title = ""
     var decision = ""
     var verified = false
+    var reviewQuestion = ""
 
     init(note: ReviewNote, document: URL, root: URL) throws {
         draft = ReviewDraft(url: document, note: note, source: nil)
@@ -40,7 +41,7 @@ struct ReviewDecisionRecord {
         // line of a path or comment containing markup.
         let request = [draft.path(in: root), draft.note.comment].joined(separator: "\n\n")
             .components(separatedBy: .newlines).map { "    " + $0 }.joined(separator: "\n")
-        return [
+        var sections = [
             "# " + title.trimmingCharacters(in: .whitespacesAndNewlines),
             "**" + decisionRecordString("Proposed") + "**",
             "## " + decisionRecordString("Context"),
@@ -48,7 +49,13 @@ struct ReviewDecisionRecord {
             request,
             "## " + decisionRecordString("Decision and rationale"),
             decision.trimmingCharacters(in: .whitespacesAndNewlines),
-        ].joined(separator: "\n\n") + "\n"
+        ]
+        // A team may opt into one portable question, including Markdown
+        // links they supply. Do not copy personal source watches or chat.
+        let question = reviewQuestion.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        if !question.isEmpty { sections.append("- [ ] " + question) }
+        return sections.joined(separator: "\n\n") + "\n"
     }
 
     func save(to destination: URL) throws {
@@ -89,8 +96,8 @@ struct ReviewDecisionRecord {
     @MainActor
     func makePanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 460),
-            styleMask: [.titled], backing: .buffered, defer: false)
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 492),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         panel.title = decisionRecordString("Create Decision Record…")
         panel.isReleasedWhenClosed = false
         let editor = DecisionEditor(record: self) { [weak panel] proposal in
@@ -113,7 +120,9 @@ struct ReviewDecisionRecord {
         }
         let host = NSHostingController(rootView: editor)
         panel.contentViewController = host
-        panel.setContentSize(host.view.fittingSize)
+        let minimum = host.view.fittingSize
+        panel.contentMinSize = minimum
+        panel.setContentSize(NSSize(width: max(500, minimum.width), height: max(492, minimum.height)))
         return panel
     }
 }
@@ -124,7 +133,18 @@ private struct DecisionEditor: View {
     let finish: (ReviewDecisionRecord?) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let source = record.draft.path(in: record.root)
+        VStack(alignment: .leading, spacing: ReaderChrome.inset) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label {
+                    Text(verbatim: source).lineLimit(1).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "doc.text")
+                }.font(.callout).foregroundStyle(.secondary).help(source)
+                Text(verbatim: record.draft.note.comment)
+                    .lineLimit(2).fontWeight(.medium).help(record.draft.note.comment)
+                    .textSelection(.enabled)
+            }
             TextField(decisionRecordString("Decision title"), text: $record.title)
                 .textFieldStyle(.roundedBorder).font(.headline)
                 .accessibilityLabel(decisionRecordString("Decision title"))
@@ -143,9 +163,19 @@ private struct DecisionEditor: View {
                         .accessibilityLabel(decisionRecordString("Decision and rationale"))
                 }
             }
-            .padding(10).frame(height: 210)
+            .padding(10).frame(maxWidth: .infinity, minHeight: 110, maxHeight: .infinity)
             .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.separator, lineWidth: 0.5))
+            if !preview {
+                TextField(reviewSourceString("question"), text: $record.reviewQuestion)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(reviewSourceString("question"))
+                    .help(reviewSourceString("questionHelp"))
+                if !record.reviewQuestion.isEmpty {
+                    Text(reviewSourceString("questionHelp")).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Toggle(decisionRecordString("I verified the fix in the document."), isOn: $record.verified)
             HStack {
                 Spacer()
@@ -154,6 +184,6 @@ private struct DecisionEditor: View {
                     .keyboardShortcut(.defaultAction).disabled(!record.canSave)
             }
         }
-        .padding(20).frame(width: 500)
+        .padding(20).frame(minWidth: 450, minHeight: 440)
     }
 }

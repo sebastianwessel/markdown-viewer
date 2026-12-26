@@ -170,7 +170,7 @@ final class WritingNativeTests: XCTestCase {
                 reader.textSize = size
                 XCTAssertEqual(reader.contentSize.width, scroll.contentSize.width)
                 XCTAssertEqual(writer.editor.textContainerInset, reader.textView.textContainerInset)
-                XCTAssertGreaterThan(writer.editor.visibleRect.width, 250)
+                XCTAssertEqual(writer.editor.visibleRect.width, scroll.contentSize.width, accuracy: 1)
             }
         }
         XCTAssertTrue(writer.editor.string.contains("Field notes"))

@@ -27,6 +27,7 @@
 "all" = "All";
 "none" = "None";
 "eligible" = "Only eligible saved Markdown files appear here. Save other tabs first.";
+"unsavedTabs" = "Unsaved tabs excluded at review start: %ld. To include edits, cancel, save and reopen.";
 "branch" = "New branch";
 "base" = "Base branch  %@";
 "new" = "New";

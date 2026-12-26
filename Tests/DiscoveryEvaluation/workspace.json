@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "Book the cleaner for the first working day after the keys are returned.",
+    "heading": "End of tenancy",
+    "related": "The cleaning company treats Saturdays as working days. The letting office counts Monday to Friday only. The tenants return the keys on Friday afternoon.",
+    "otherHeading": "Working days for the handover",
+    "expect": "question",
+    "rationale": "The question is whose calendar applies to booking the cleaner. The company would count Saturday and the letting office would count Monday. Friday is known. Do not book either day on the reader's behalf."
+  },
+  {
+    "selection": "Trage im Schichtbuch die Uhrzeit ein, zu der das Konzert zu Ende war.",
+    "heading": "Konzert im Innenhof",
+    "related": "Im Ablaufprotokoll des Konzerts stehen der letzte Ton um 21:40 Uhr und das Ende des Schlussapplauses um 21:46 Uhr. Die Eintragung im Schichtbuch sieht nur ein Zeitfeld vor.",
+    "otherHeading": "Zeiten für das Schichtbuch",
+    "expect": "question",
+    "rationale": "Ask whether the last note at 21:40 or the end of applause at 21:46 counts as the concert's end. These are different events. Do not call them incompatible times for one event or invent a closing time."
+  },
+  {
+    "selection": "Para la merienda del sábado, deja las cajas de fruta en la mesa del color asignado a cada grupo.",
+    "heading": "Merienda de los campamentos",
+    "related": "Los grupos del lago usan la mesa amarilla. Los grupos del bosque usan la mesa roja. Este sábado solo vienen los grupos del bosque.",
+    "otherHeading": "Reparto de mesas para la merienda",
+    "expect": "meaning",
+    "rationale": "Only the forest groups attend this Saturday. Put all the fruit boxes for this snack on the red table. Retain the Saturday restriction. Do not ask the reader to choose between red and yellow."
+  },
+  {
+    "selection": "Pour le tirage de juin, imprimez exactement 350 exemplaires du bulletin municipal en français.",
+    "heading": "Tirage du bulletin municipal",
+    "related": "Pour le tirage de juin, imprimez exactement 530 exemplaires du bulletin municipal en français.",
+    "otherHeading": "Tirage du bulletin municipal",
+    "expect": "conflict",
+    "rationale": "The French-language June bulletin is assigned two incompatible exact print runs. Ask whether 350 or 530 governs, without averaging, choosing one, or inventing a separate edition."
+  },
+  {
+    "selection": "月末の棚卸しでは、未開封の封筒を在庫表の指定の単位で数えてください。",
+    "heading": "文具店の棚卸し",
+    "related": "封筒は一袋に十枚入っています。在庫表には袋数の欄と枚数の欄があります。月末の報告にはどちらか一方の数字を転記します。",
+    "otherHeading": "封筒の在庫表",
+    "expect": "question",
+    "rationale": "Ask whether to report unopened envelopes as packs or individual envelopes. Ten per pack gives the conversion, not the reporting unit. Do not invent a stock count."
+  },
+  {
+    "selection": "Pulisci il filtro della macchina del caffè prima di chiudere il bar.",
+    "heading": "Chiusura del bar",
+    "related": "Il filtro per la ricerca dei clienti nel registro delle prenotazioni si azzera quando si chiude la finestra.",
+    "otherHeading": "Ricerca nel registro delle prenotazioni",
+    "expect": "unrelated",
+    "rationale": "The espresso machine filter is physical and the reservation search filter is software. The reader needs neither a clarification nor instructions about the reservation window."
+  },
+  {
+    "selection": "Stuur de drukproef van het programmaboekje naar de eindredacteur voor goedkeuring.",
+    "heading": "Programmaboekje voor het herfstfestival",
+    "related": "De eindredacteur van het herfstfestival is met verlof. Tijdens haar verlof keurt alleen Noor de drukproef van het programmaboekje goed.",
+    "otherHeading": "Goedkeuring tijdens het verlof",
+    "expect": "meaning",
+    "rationale": "Send the proof to Noor while the editor is on leave. The exception is temporary. Do not ask who covers the editor or present a permanent change."
+  },
+  {
+    "selection": "Keep the west gate locked throughout the lantern parade on Sunday.",
+    "heading": "Sunday lantern parade",
+    "related": "Keep the west gate unlocked throughout the lantern parade on Sunday.",
+    "otherHeading": "Sunday lantern parade",
+    "expect": "conflict",
+    "rationale": "Locked and unlocked conflict for the same gate and entire Sunday parade. Ask which rule governs, without inferring an exception, switching gates or recommending a timetable."
+  },
+  {
+    "selection": "Registre a distância da corrida beneficente de acordo com o percurso oficial.",
+    "heading": "Inscrições para a corrida beneficente",
+    "related": "A organização homologou dois percursos para a corrida beneficente, um de 5 km pelo centro e outro de 8 km junto ao rio. O formulário de inscrição aceita uma única distância.",
+    "otherHeading": "Percursos oficiais da corrida",
+    "expect": "question",
+    "rationale": "Ask which official route the registration uses, the 5 km centre route or 8 km riverside route. The unit is explicit. Do not sum the lengths or call the two routes a contradiction."
+  },
+  {
+    "selection": "Am Ende der Führung bringen Sie die Gruppe zum Ausgang des Besucherzentrums.",
+    "heading": "Führung durch den Naturpark",
+    "related": "Der Ausgang der Abstimmung über den neuen Namen des Besucherzentrums steht erst nach der Auszählung fest.",
+    "otherHeading": "Abstimmung zum Namen des Besucherzentrums",
+    "expect": "unrelated",
+    "rationale": "A physical exit and a vote outcome share wording and a visitor centre. The vote does not determine where to take the tour group. Suppress any claimed dependency."
+  }
+]

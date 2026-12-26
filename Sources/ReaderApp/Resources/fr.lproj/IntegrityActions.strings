@@ -1,0 +1,13 @@
+"checking" = "Vérification…";
+"done" = "Aucun nouveau problème détecté dans les pages vérifiées.";
+"attention" = "Modifications à vérifier · %ld";
+"partial" = "Vérification partielle";
+"retry" = "Échec · Réessayer";
+"which" = "Quelle consigne faut-il appliquer ?";
+"restore" = "Rétablir le texte précédent";
+"conflict" = "Pour la même consigne, %@ indique « %@ » et %@ indique « %@ ».";
+"custom" = "Rédiger ma propre version";
+"customHint" = "Seuls les passages modifiés s’ouvriront dans un brouillon.";
+"changedValue" = "Dans %@, « %@ » est devenu « %@ ». %@ indique encore l’ancienne valeur.";
+"update" = "Mettre à jour %@";
+"draftHint" = "Vérifiez ou annulez les modifications avant d’enregistrer.";

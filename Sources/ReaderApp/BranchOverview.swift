@@ -89,10 +89,26 @@ final class BranchOverview: ObservableObject {
         }
     }
 
-    var hasEligibleFiles: Bool { preview.contains { $0.prompt != nil } }
+    var summarizedCount: Int { answers.values.count { $0.generated } }
 
     var canSwitchBatch: Bool {
         !running && !preview.isEmpty && min(Self.maximumAnswers, files.count) - answers.count > preview.count
+    }
+
+    /// Leave unchecked files available for a later batch. A skipped patch
+    /// never becomes a generated summary or causes a model request.
+    func skip() {
+        guard !running, !preview.isEmpty, selected.isEmpty else { return }
+        let advance = canSwitchBatch
+        for file in preview where file.prompt == nil {
+            answers[file.path] = Result(text: file.fallback, generated: false)
+        }
+        preview.removeAll { $0.prompt == nil }
+        if advance {
+            prepare(next: true)
+        } else {
+            stop()
+        }
     }
 
     func prepare(next: Bool = false, git: GitInspection = GitInspection(outputLimit: 1024 * 1024)) {
@@ -113,8 +129,9 @@ final class BranchOverview: ObservableObject {
             for file in pending {
                 guard !Task.isCancelled, self?.generation == token else { return }
                 let patch = try? await git.branchPatch(file, base: revision.base, head: revision.head)
-                let prompt = patch.flatMap { value in
-                    value.isEmpty || value.utf8.count > 6_000 ? nil : summaryString("overviewPrompt") + "\n\n" + value
+                let prompt: String? = patch.flatMap { value in
+                    guard !value.isEmpty, value.utf8.count <= 6_000 else { return nil }
+                    return summaryString("overviewPrompt") + "\n\n" + AssistantLanguage.instruction + "\n\n" + value
                 }
                 prepared.append(
                     Request(
@@ -132,7 +149,7 @@ final class BranchOverview: ObservableObject {
     func start(
         answer: @escaping @Sendable (String) async throws -> String = { try await AppleAssistant.answer($0) }
     ) {
-        guard !running, !preview.isEmpty, !selected.isEmpty || !hasEligibleFiles else { return }
+        guard !running, !preview.isEmpty, !selected.isEmpty else { return }
         let pending = preview.filter { $0.prompt == nil || selected.contains($0.path) }
         let token = generation
         failure = nil
@@ -164,8 +181,12 @@ final class BranchOverview: ObservableObject {
                     guard self?.generation == token else { return }
                     self?.failure = error.message
                     return
-                } catch {
+                } catch AppleAssistant.Failure.context {
                     result = Result(text: summaryString("inspect"), generated: false)
+                } catch {
+                    guard !Task.isCancelled, self?.generation == token else { return }
+                    self?.failure = AppleAssistant.Failure.failed.message
+                    return
                 }
                 guard !Task.isCancelled, self?.generation == token else { return }
                 self?.answers[file.path] = result
@@ -182,25 +203,24 @@ struct BranchOverviewPane: View {
 
     @ViewBuilder private var action: some View {
         if overview.running {
-            HStack(spacing: ReaderChrome.gap) {
-                ProgressView().controlSize(.small)
-                    .accessibilityLabel(overview.currentFile ?? summaryString("preparing"))
-                Text(verbatim: overview.currentFile ?? summaryString("preparing"))
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                Button(summaryString("stop")) { overview.stop() }
-            }
+            ReviewActivityLine(
+                overview.currentFile.map {
+                    String(format: summaryString("summarizing"), $0)
+                } ?? summaryString("preparing"), cancel: overview.stop)
         } else if !overview.preview.isEmpty {
             if let error = overview.failure {
                 Text(error).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: ReaderChrome.gap) {
-                Button(summaryString(overview.hasEligibleFiles ? "onDevice" : "skip")) {
-                    overview.start()
+                if overview.selected.isEmpty {
+                    Button(summaryString("skip")) { overview.skip() }
+                } else {
+                    Button(overview.failure == nil ? summaryString("onDevice") : pullRequestString("retry")) {
+                        overview.start()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(overview.hasEligibleFiles && overview.selected.isEmpty)
-                if overview.canSwitchBatch {
+                if overview.canSwitchBatch && !overview.selected.isEmpty {
                     Button {
                         overview.prepare(next: true)
                     } label: {
@@ -267,11 +287,11 @@ struct BranchOverviewPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-            if overview.answers.isEmpty {
+            if overview.summarizedCount == 0 {
                 Text(summaryString("localOnly")).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(String(format: summaryString("processed"), overview.answers.count, overview.files.count))
+                Text(String(format: summaryString("summarized"), overview.summarizedCount, overview.files.count))
                     .font(.callout).monospacedDigit().foregroundStyle(.secondary)
             }
             action

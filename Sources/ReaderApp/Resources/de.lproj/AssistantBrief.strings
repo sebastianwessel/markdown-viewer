@@ -1,0 +1,17 @@
+"proposals" = "Änderungsvorschläge";
+"conflicts" = "Widersprüche";
+"questions" = "Offene Fragen";
+"risks" = "Risiken";
+"tasks" = "Aufgaben";
+"updates" = "Was sich geändert hat";
+"decisions" = "Entscheidungen und Klarstellungen";
+"facts" = "Kernaussagen und Kontext";
+"close" = "Überblick schließen";
+"open" = "Überblick öffnen";
+"pull" = "Pull Request · Aktuelle Datei";
+"answer" = "Im Chat antworten";
+"clarify" = "Im Chat klären";
+"ask" = "Im Chat erklären";
+"openCount" = "%ld offen";
+"nextOpen" = "Nächster offener Punkt";
+"finished" = "Keine offenen Punkte in dieser Prüfung. Prüfe den Text nach Änderungen erneut.";

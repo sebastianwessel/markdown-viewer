@@ -1,0 +1,8 @@
+"Ask About Document" = "書類について質問";
+"Question" = "質問";
+"Draft a question in the active reader. You choose when to send it." = "現在のウインドウで質問の下書きを作成します。送信するタイミングは自分で選べます。";
+"Summarize Document" = "書類を要約";
+"Prepare a summary request in Chat for you to review and send." = "チャットで要約の依頼を準備します。内容を確認してから送信できます。";
+"Show Outline" = "アウトラインを表示";
+"Show the headings of the current document." = "現在の書類の見出しを表示します。";
+"Open a document and finish any dialogs or pending chat requests, then try again." = "書類を開き、ダイアログを閉じて、処理中のチャットが完了してからやり直してください。";
