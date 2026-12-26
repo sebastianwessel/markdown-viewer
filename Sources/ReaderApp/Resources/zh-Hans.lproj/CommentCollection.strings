@@ -1,0 +1,15 @@
+"comments" = "评论";
+"status" = "评论状态";
+"open" = "未完成";
+"noMatch" = "没有匹配的评论";
+"empty" = "暂无评论";
+"commentSelection" = "为所选内容添加评论…";
+"back" = "返回工作区";
+"selected" = "已选 %ld 条";
+"reference" = "已保存的段落";
+"imported" = "已导入";
+"edit" = "编辑文档";
+"finish" = "仅为我标为已完成";
+"more" = "评论操作";
+"unavailable" = "无法加载评论。请检查访问权限后刷新。";
+"updateFailed" = "无法更新此评论。请查看最新版本后重试。";

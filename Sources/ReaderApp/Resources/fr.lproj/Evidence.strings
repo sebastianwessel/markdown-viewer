@@ -1,0 +1,11 @@
+"compare" = "Comparer les passages";
+"expand" = "Agrandir l’aperçu";
+"context" = "Voir le contexte";
+"review" = "À vérifier";
+"related" = "Passage associé";
+"previous" = "Passage précédent";
+"next" = "Passage suivant";
+"position" = "Passage %1$ld sur %2$ld";
+"definition" = "Définition";
+"read" = "Lire le document";
+"controls" = "Faites glisser ou utilisez les flèches pour vous déplacer. Utilisez + ou − pour zoomer, 0 pour tout afficher et Retour pour lire le passage sélectionné.";

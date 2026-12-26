@@ -20,6 +20,8 @@ struct PullUpdatePreview: Sendable {
     let pendingCommit: String?
     let pendingMessage: String?
     let base: GitHubReviewClient.Pull.Branch
+    var unsavedTabs = 0
+    var topics: [PullUpdateTopic] = []
 
     var selectedFiles: [PullUpdateFile] {
         guard selection.last.map({ $0 < files.count }) != false else { return [] }
@@ -27,6 +29,7 @@ struct PullUpdatePreview: Sendable {
     }
 
     var message: String {
+        if let first = topics.first { return first.message }
         if let pendingMessage { return pendingMessage }
         if selection.count == 1, let file = selectedFiles.first {
             return String(
@@ -50,6 +53,18 @@ struct PullUpdatePreview: Sendable {
         return result
     }
 
+    /// Keep a handoff from approved drafts exact even if a different tab is active.
+    mutating func selectOnly(_ urls: Set<URL>) throws {
+        let paths = Set(urls.map { Data($0.standardizedFileURL.path.utf8) })
+        let matching = IndexSet(
+            files.indices.filter {
+                paths.contains(Data(root.appendingPathComponent(files[$0].path).path.utf8))
+            })
+        guard !matching.isEmpty, matching.count == paths.count, pendingCommit == nil || matching == selection
+        else { throw PullUpdateError.updateChanged }
+        selection = matching
+    }
+
     static func isValidSummary(_ summary: String) -> Bool {
         !summary.isEmpty && summary.count <= 256 && summary.rangeOfCharacter(from: .controlCharacters) == nil
             && !summary.contains(where: \.isNewline)
@@ -66,17 +81,19 @@ enum PullUpdateResult: Equatable, Sendable {
 }
 
 enum PullUpdateError: String, LocalizedError {
-    case checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged, ambiguousPull,
+    case authorRequired, checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged,
+        ambiguousPull,
         invalidSummary, unsavedDraft, selectFiles, updateTooLarge, branchSupport, branchExists, invalidBranch,
-        baseNotPushed, creationChanged, noProposedFiles, invalidDetails
-    var errorDescription: String? { pullRequestString(rawValue) }
+        baseNotPushed, creationChanged, noProposedFiles, reviewPendingCommits
+    case missingTitle, invalidTitle, descriptionTooLong, invalidDescription
+    var errorDescription: String? { self == .authorRequired ? handoffString(rawValue) : pullRequestString(rawValue) }
 }
 
 extension GitHubReviewClient.Pull {
     func withHead(_ sha: String) -> Self {
         Self(
             number: number, title: title, state: state,
-            head: Branch(ref: head.ref, sha: sha, repo: head.repo), base: base)
+            head: Branch(ref: head.ref, sha: sha, repo: head.repo), base: base, user: user)
     }
 }
 
@@ -122,23 +139,36 @@ extension GitHubReviewClient {
             throw PullUpdateError.checkoutRequired
         }
         let author = try commitAuthor()
+        guard pull.user?.login.lowercased() == author.login.lowercased() else {
+            throw PullUpdateError.authorRequired
+        }
         let pending = checkout.head == pull.head.sha ? nil : checkout.head
         let pendingMessage = try pending.map { try local.summary(of: $0) }
-        let files = try local.reviewFiles(at: pull.head.sha, pending: pending, active: path, saved: saved)
+        let files = try local.reviewFiles(
+            at: pull.head.sha, pending: pending, active: path, saved: saved,
+            newPaths: pending == nil ? try PullUpdateGit.untrackedMarkdown(in: root) : nil)
         let selection: IndexSet
         if pending != nil {
             selection = IndexSet(files.indices)
-        } else if let index = files.firstIndex(where: { $0.path.utf8.elementsEqual(path.utf8) }) {
+        } else if let index = files.firstIndex(where: { $0.original != nil && $0.path.utf8.elementsEqual(path.utf8) }) {
             selection = [index]
         } else {
             selection = []
         }
-        let preview = PullUpdatePreview(
+        var preview = PullUpdatePreview(
             root: root, files: files, selection: selection, repository: checkout.repository, number: pull.number,
             branch: branch, head: pull.head.sha, login: author.login, email: author.email,
             pendingCommit: pending, pendingMessage: pendingMessage, base: pull.base)
         try local.validateCheckout(preview, commit: pending)
-        if let pending { try local.verifyCommit(pending, for: preview) }
+        if let pending {
+            try preview.recoverTopics(local)
+            do {
+                try local.verifyCommit(pending, for: preview)
+            } catch PullUpdateError.checkoutRequired {
+                // A net diff alone cannot establish which changes were approved per commit.
+                throw PullUpdateError.reviewPendingCommits
+            }
+        }
         return preview
     }
 
@@ -151,47 +181,68 @@ extension GitHubReviewClient {
         guard !preview.selectedFiles.isEmpty else { throw PullUpdateError.selectFiles }
         let pending = retry ?? preview.pendingCommit
         let summary = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard PullUpdatePreview.isValidSummary(summary) else { throw PullUpdateError.invalidSummary }
+        guard PullUpdatePreview.isValidSummary(summary),
+            preview.topics.first.map({ $0.message.utf8.elementsEqual(summary.utf8) }) != false
+        else { throw PullUpdateError.invalidSummary }
         guard root == preview.root, try origin() == preview.repository else { throw PullUpdateError.updateChanged }
-        guard let number = preview.number, !preview.selectedFiles.contains(where: { $0.original == nil }) else {
+        guard let number = preview.number else {
             throw PullUpdateError.updateChanged
         }
         let target = try PullRequestTarget(input: String(number), repository: preview.repository)
-        func remoteRevisions() throws -> (pull: String, branch: String) {
+        func remoteRevisions(observing commit: String?) throws -> (pull: String, branch: String) {
             let author = try commitAuthor()
             let pull = try pullRequest(target)
             guard author.login == preview.login, author.email == preview.email,
+                pull.user?.login.lowercased() == author.login.lowercased(),
                 isSource(pull, repository: preview.repository, branch: preview.branch),
                 preview.base.matches(pull.base), try origin() == preview.repository
             else { throw PullUpdateError.updateChanged }
-            return (pull.head.sha, try remoteRevision(repository: preview.repository, branch: preview.branch))
+            if let commit, pull.head.sha == commit { preview.rememberPush(commit) }
+            let branch = try remoteRevision(repository: preview.repository, branch: preview.branch)
+            if let commit, branch == commit { preview.rememberPush(commit) }
+            return (pull.head.sha, branch)
         }
-        func remoteHead() throws -> String {
-            let revisions = try remoteRevisions()
-            guard revisions.pull == revisions.branch else { throw PullUpdateError.updateChanged }
-            return revisions.pull
-        }
-        let remote: String
+        let remote: (pull: String, branch: String)
         do {
-            remote = try remoteHead()
-        } catch GitHubReviewError.cannotRead {
-            if let pending { return .uncertain(pending) }
-            throw GitHubReviewError.cannotRead
+            remote = try remoteRevisions(observing: pending)
+        } catch let failure as GitHubReviewError {
+            // The previous push may already have succeeded. A failed read is
+            // never permission to send it again or create a second commit.
+            if let pending,
+                [.cannotRead, .offline, .rateLimited, .insufficientAccess, .notFound, .signIn, .missingCLI]
+                    .contains(failure)
+            {
+                return .uncertain(pending)
+            }
+            throw failure
         }
         try local.validate(preview, commit: pending)
         let tracking = local.trackingTip(preview)
         func confirmed(_ commit: String) -> PullUpdateResult {
+            preview.clearTopics(commit)
             if let tracking { local.recordPush(preview, commit: commit, replacing: tracking) }
             return .pushed(commit)
         }
-        if let pending, remote == pending { return confirmed(pending) }
-        guard remote == preview.head else { throw PullUpdateError.updateChanged }
+        // A retry can see the same GitHub lag as the original push. Once
+        // either endpoint has our commit, only read until both agree.
+        if remote.pull != remote.branch {
+            guard let pending, Set([remote.pull, remote.branch]) == Set([preview.head, pending]) else {
+                throw PullUpdateError.updateChanged
+            }
+            return await confirmDelivery(pending, rejected: false)
+        }
+        if let pending, remote.pull == pending { return confirmed(pending) }
+        guard remote.pull == preview.head else { throw PullUpdateError.updateChanged }
+        if let pending, preview.pushAccepted(pending) {
+            return await confirmDelivery(pending, rejected: false)
+        }
         let sha: String
         if let pending {
             sha = pending
         } else {
             do {
                 sha = try local.commit(preview, message: summary)
+                preview.rememberTopics(sha)
             } catch let failure as PullUpdateGit.Incomplete {
                 return .indexFailure(failure.commit)
             }
@@ -200,27 +251,37 @@ extension GitHubReviewClient {
         // If the local commit succeeded, nothing below may roll it back or make another commit.
         do {
             if pending == nil {
-                let latest = try remoteHead()
-                if latest == sha { return confirmed(sha) }
-                guard latest == preview.head else { return .committed(sha) }
+                let latest = try remoteRevisions(observing: sha)
+                if latest.pull == sha && latest.branch == sha { return confirmed(sha) }
+                if preview.pushAccepted(sha) { return await confirmDelivery(sha, rejected: false) }
+                guard latest.pull == preview.head, latest.branch == preview.head else { return .committed(sha) }
             }
             try local.validate(preview, commit: sha)
             guard try origin() == preview.repository else { return .committed(sha) }
         } catch { return .committed(sha) }
         // A dropped connection can race a successful ref update. Check both the PR and the branch.
         let sent = (try? push(preview, sha)) != nil
-        // GitHub may publish the branch tip before the PR catches up. Only
-        // repeat reads while both endpoints still name the two reviewed commits.
-        for delay in [0, 350, 900] {
-            if delay > 0 {
-                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return .uncertain(sha) }
+        if sent { preview.rememberPush(sha) }
+        return await confirmDelivery(sha, rejected: !sent)
+
+        func confirmDelivery(_ sha: String, rejected: Bool) async -> PullUpdateResult {
+            // GitHub may publish the branch tip before the PR catches up. Only
+            // repeat reads while both endpoints still name the two reviewed commits.
+            for delay in [0, 350, 900] {
+                if delay > 0 {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return .uncertain(sha) }
+                }
+                guard let actual = try? remoteRevisions(observing: sha) else { return .uncertain(sha) }
+                if actual.pull == sha && actual.branch == sha { return confirmed(sha) }
+                if rejected && actual.pull == preview.head && actual.branch == preview.head
+                    && !preview.pushAccepted(sha)
+                {
+                    return .committed(sha)
+                }
+                guard [actual.pull, actual.branch].allSatisfy({ $0 == preview.head || $0 == sha })
+                else { return .uncertain(sha) }
             }
-            guard let actual = try? remoteRevisions() else { return .uncertain(sha) }
-            if actual.pull == sha && actual.branch == sha { return confirmed(sha) }
-            if !sent && actual.pull == preview.head && actual.branch == preview.head { return .committed(sha) }
-            guard [actual.pull, actual.branch].allSatisfy({ $0 == preview.head || $0 == sha })
-            else { return .uncertain(sha) }
+            return .uncertain(sha)
         }
-        return .uncertain(sha)
     }
 }

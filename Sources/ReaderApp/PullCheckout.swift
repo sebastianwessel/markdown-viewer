@@ -1,5 +1,14 @@
 import Foundation
 
+/// Only immutable object IDs are used for comparison. No working tree,
+/// destination branch or local checkout permission belongs to this request.
+struct PullDownload: Sendable {
+    let root: URL
+    let repository: String
+    let pull: GitHubReviewClient.Pull
+    let currentHead: String
+}
+
 /// The sheet pins the selected GitHub revisions and the two relevant local refs.
 /// Fetching is deferred until the author confirms the repository and branch.
 struct PullCheckout: Sendable {
@@ -11,6 +20,10 @@ struct PullCheckout: Sendable {
     let currentHead: String
     let localHead: String?
     let needsFetch: Bool
+
+    var download: PullDownload {
+        PullDownload(root: root, repository: repository, pull: pull, currentHead: currentHead)
+    }
 
     var isCurrent: Bool {
         currentBranch.utf8.elementsEqual(pull.head.ref.utf8) && currentHead == pull.head.sha
@@ -55,9 +68,39 @@ extension GitHubReviewClient {
         return login
     }
 
+    /// Explicitly download a pinned pair for comparison. Local changes, an
+    /// active editor and the current branch are independent of this operation.
+    func downloadForComparison(
+        _ pull: Pull, fetch: @Sendable (PullDownload) throws -> Void = { try PullCheckoutGit.fetch($0) }
+    ) throws {
+        try Task.checkCancellation()
+        let current = try checkout()
+        guard pull.supportsCheckout(in: current.repository), GitInspection.isCommitID(current.head),
+            GitInspection.isCommitID(pull.base.sha), pull.base.sha.utf8.count == pull.head.sha.utf8.count
+        else { throw PullCheckoutError.checkoutUnsupported }
+        let local = PullCheckoutGit(root: root)
+        try local.checkNames(pull)
+        let login = try verifyCheckoutTarget(pull, repository: current.repository)
+        try Task.checkCancellation()
+        if !local.hasCommit(pull.head.sha) || !local.hasCommit(pull.base.sha) {
+            do {
+                try fetch(
+                    PullDownload(root: root, repository: current.repository, pull: pull, currentHead: current.head))
+            } catch {
+                try Task.checkCancellation()
+                throw PullCheckoutError.checkoutFetchFailed
+            }
+        }
+        try Task.checkCancellation()
+        guard try verifyCheckoutTarget(pull, repository: current.repository) == login else {
+            throw PullCheckoutError.checkoutChanged
+        }
+        try requireRevisions(pull)
+    }
+
     func checkOut(
         _ preview: PullCheckout,
-        fetch: @Sendable (PullCheckout) throws -> Void = { try PullCheckoutGit.fetch($0) }
+        fetch: @Sendable (PullCheckout) throws -> Void = { try PullCheckoutGit.fetch($0.download) }
     ) async throws {
         try Task.checkCancellation()
         guard preview.root == root, preview.repository == (try origin()) else {

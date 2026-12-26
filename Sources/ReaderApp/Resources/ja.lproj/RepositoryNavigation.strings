@@ -1,0 +1,17 @@
+"branches" = "ブランチ";
+"pulls" = "プルリクエスト";
+"branchesHelp" = "ローカルまたは取得済みのブランチと比較";
+"pullsHelp" = "GitHubのオープンなプルリクエストを表示";
+"branchFailure" = "リポジトリを読み取れませんでした。フォルダを確認してやり直してください。";
+"manual" = "番号またはURL…";
+"loadingBranches" = "ブランチを読み込み中…";
+"loadingPulls" = "PRを読み込み中…";
+"emptyPulls" = "オープンなプルリクエストなし";
+"emptyBranches" = "ほかのブランチなし";
+"fetchHint" = "Gitクライアントでブランチをフェッチし、ここを開き直してください。";
+"retry" = "もう一度試す";
+"active" = "現在の比較";
+"filter" = "ブランチを絞り込む";
+"filterHelp" = "ブランチ名の一部を入力します。矢印キーで選び、Returnで比較します。";
+"noMatches" = "一致するブランチなし";
+"resume" = "#%ld  %@を再開";

@@ -1,0 +1,66 @@
+[
+  {
+    "selection": "If a webhook delivery fails, how long do we have to fix our endpoint before the events are lost?",
+    "heading": "Receiving payment events",
+    "related": "We retry unsuccessful payment webhooks for 72 hours. After that, merchants can replay individual events from the dashboard for another week.",
+    "otherHeading": "Retries and manual replay",
+    "expect": "meaning",
+    "distractor": "# Ticket sales\n\nIf delivery of a ticket fails, contact the venue before the event starts. Lost tickets can be reissued at the box office."
+  },
+  {
+    "selection": "The last person leaving the coworking space must set the alarm, even when the cleaners are still upstairs.",
+    "heading": "Closing the office",
+    "related": "Wait until the cleaning crew has left both floors before arming the office alarm. Their motion sensors share a single circuit.",
+    "otherHeading": "Evening access for contractors",
+    "expect": "conflict",
+    "distractor": "# Kitchen equipment\n\nThe dishwasher sounds an alarm when the rinse tank is empty. The cleaners keep spare detergent upstairs."
+  },
+  {
+    "selection": "Wie lange kann ich die Mietbox behalten, wenn mein Umzug länger dauert als geplant?",
+    "heading": "Umzug mit Mehrwegboxen",
+    "related": "Die Leihfrist für unsere Umzugskisten lässt sich einmalig um sieben Tage verlängern. Melden Sie sich dafür vor dem vereinbarten Abholtermin.",
+    "otherHeading": "Verlängerung der Miete",
+    "expect": "meaning",
+    "distractor": "# Nachsendeauftrag\n\nWenn der Umzug länger dauert als geplant, können Sie den Beginn der Nachsendung bis drei Werktage vor dem Start verschieben."
+  },
+  {
+    "selection": "Beim Import der Kundendaten überschreiben leere Felder die bisherigen Werte.",
+    "heading": "Kontakte aus einer CSV-Datei einlesen",
+    "related": "Das Adressbuch ignoriert leere Spaltenwerte beim CSV-Import. Zum Löschen eines vorhandenen Werts tragen Sie in der betreffenden Zelle NULL ein.",
+    "otherHeading": "Bestehende Kontakte aktualisieren",
+    "expect": "conflict",
+    "distractor": "# Lagerbestände abgleichen\n\nBeim Import der Inventurliste überschreiben leere Felder die bisherigen Werte für den Mindestbestand."
+  },
+  {
+    "selection": "Mon train arrive après la fermeture de la réception. Comment récupérer les clés de ma chambre ?",
+    "heading": "Arrivée tardive à l’hôtel",
+    "related": "Après 22 h, utilisez le coffre à clés situé à droite de l’entrée de l’hôtel. Le jour de votre arrivée, nous vous enverrons le code par SMS.",
+    "otherHeading": "Accès de nuit",
+    "expect": "meaning",
+    "distractor": "# Objets trouvés en gare\n\nPour récupérer des clés oubliées dans un train, présentez-vous au guichet des objets trouvés avant la fermeture."
+  },
+  {
+    "selection": "Les achats de logiciels doivent être validés par le responsable du service au-delà du plafond mensuel.",
+    "heading": "Dépenses informatiques",
+    "related": "Le plafond mensuel pour les licences logicielles est de 500 € par équipe. Les renouvellements automatiques sont inclus dans le calcul.",
+    "otherHeading": "Budget des abonnements",
+    "expect": "meaning",
+    "distractor": "# Carte de déplacement\n\nLe responsable du service peut relever le plafond mensuel de la carte pour les achats de billets de train."
+  },
+  {
+    "selection": "¿Puedo recoger el pedido en otra tienda si ya recibí el aviso de que está listo?",
+    "heading": "Compra en línea con recogida en tienda",
+    "related": "Una vez enviada la notificación de disponibilidad, no podemos cambiar el punto de recogida. Puedes cancelar la compra y hacer un nuevo pedido en la sucursal que prefieras.",
+    "otherHeading": "Cambios después de la preparación",
+    "expect": "meaning",
+    "distractor": "# Devoluciones en persona\n\nPuedes devolver un pedido en cualquier tienda de la cadena, aunque lo hayas comprado en otra sucursal."
+  },
+  {
+    "selection": "La copia de seguridad de cada portátil se inicia a las ocho de la tarde, aunque el equipo esté usando la batería.",
+    "heading": "Protección de los equipos de trabajo",
+    "related": "El agente de copias de seguridad solo se ejecuta cuando el portátil está enchufado. Si a las 20:00 sigue desconectado, la tarea queda pendiente hasta que reciba corriente.",
+    "otherHeading": "Condiciones para la copia diaria",
+    "expect": "conflict",
+    "distractor": "# Ahorro de energía\n\nA las ocho de la tarde se reduce el brillo de la pantalla de cada portátil, incluso si el equipo está conectado a la corriente."
+  }
+]

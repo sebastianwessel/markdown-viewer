@@ -9,6 +9,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
 
     let controls = NSStackView()
     let scroll = ReviewScrollView()
+    var onDimensionsChanged: (() -> Void)?
     private let canvas = GridView()
     private let rows = NSStepper()
     private let columns = NSStepper()
@@ -18,6 +19,11 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
     private var alignment: [NSPopUpButton] = []
 
     var firstField: NSTextField? { fields.first?.first }
+    var removesContent: Bool {
+        fields.contains { row in
+            row.contains { $0.isHidden && !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+    }
     private let rowHeight = ReaderChrome.actionSize + 4
     var preferredHeight: CGFloat {
         let visibleRows = min(6, max(4, rows.integerValue + 2))
@@ -57,7 +63,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             stepper.valueWraps = false
             stepper.setAccessibilityLabel(title)
             stepper.target = self
-            stepper.action = #selector(resize)
+            stepper.action = #selector(changeDimensions(_:))
             count.alignment = .right
             count.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
             count.widthAnchor.constraint(equalToConstant: 20).isActive = true
@@ -113,6 +119,26 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         return true
     }
 
+    @objc private func changeDimensions(_ sender: NSStepper) {
+        // Commit the active field editor before its cell can disappear.
+        if let window = canvas.window, window.firstResponder is NSTextView {
+            window.makeFirstResponder(nil)
+        }
+        let previous = canvas.bounds.size
+        let origin = scroll.documentVisibleRect.origin
+        resize()
+        // The clip view can also shift horizontally during a vertical resize
+        // in right-to-left layouts. Preserve the user's original position on
+        // the other axis and reveal the new edge in the final viewport.
+        let viewport = scroll.contentSize
+        if sender === columns, canvas.bounds.width > previous.width {
+            canvas.scroll(NSPoint(x: canvas.bounds.maxX - viewport.width, y: origin.y))
+        } else if sender === rows, canvas.bounds.height > previous.height {
+            canvas.scroll(NSPoint(x: origin.x, y: canvas.bounds.maxY - viewport.height))
+        }
+        onDimensionsChanged?()
+    }
+
     /// Keep hidden fields so a step back restores their contents and alignment.
     @objc private func resize() {
         let width = columns.integerValue
@@ -120,10 +146,17 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         columnCount.integerValue = width
         rowCount.integerValue = height - 1
         let inset = ReaderChrome.gap
-        let cellWidth = max(136, floor((scroll.contentSize.width - inset) / CGFloat(width)))
+        // Fit complete columns so an edge never starts with just the arrows
+        // from the previous column's alignment menu.
+        let minimumWidth: CGFloat = 136
+        let available = scroll.contentSize.width - inset
+        let capacity = max(1, floor(available / minimumWidth))
+        let cellWidth =
+            CGFloat(width) > capacity
+            ? max(minimumWidth, ceil(available / capacity))
+            : max(minimumWidth, floor(available / CGFloat(width)))
         let size = NSSize(
             width: cellWidth * CGFloat(width) + inset, height: CGFloat(height + 1) * rowHeight + inset)
-        if canvas.frame.size != size { canvas.setFrameSize(size) }
         while alignment.count < width {
             let choice = NSPopUpButton()
             choice.target = self
@@ -164,6 +197,10 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
                     width: cellWidth - inset, height: field.intrinsicContentSize.height)
             }
         }
+        // Adding a conventional scrollbar can change the clip width and
+        // synchronously trigger another resize. Publish the canvas size last
+        // so that pass lays out the cells using the final visible width.
+        if canvas.frame.size != size { canvas.setFrameSize(size) }
         canvas.window?.recalculateKeyViewLoop()
     }
 }

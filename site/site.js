@@ -22,7 +22,7 @@ document.addEventListener('keydown', event => {
 });
 
 const views = {
-  source: ['Markdown source with numbered steps and a task list', 'write', 'Explore the editor',
+  source: ['Markdown source for the checklist, rollback table and TypeScript example', 'write', 'Explore the editor',
     'Press ⇧⌘R to switch between Source and Live without losing your edits.'],
   review: ['The seventh Atlas revision adds an instruction to keep the previous index until the next handover.', 'timeline', 'Explore the timeline',
     'Follow a file or select a passage to trace just those lines.'],
@@ -145,6 +145,12 @@ function setupScreenshots() {
     pointers.clear();
     window.removeEventListener('resize', render);
     trigger.focus({preventScroll: true});
+    // A window resize can move the original figure several sections away.
+    const rect = trigger.getBoundingClientRect();
+    const top = select('header')?.getBoundingClientRect().bottom ?? 0;
+    if (rect.bottom <= top || rect.top >= innerHeight) {
+      trigger.scrollIntoView({block: 'center', behavior: 'instant'});
+    }
   };
   function enable(button, source) {
     button.disabled = false;

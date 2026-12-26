@@ -1,21 +1,132 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
+
+private let suggestionHeading = NSAttributedString.Key("SuggestionHeading")
 
 /// Non-URL values keep clicks inside the transcript, even for text that looks like a link.
 private final class Citation: NSObject, NSCopying {
     let turn: Int
     let number: Int
+    let file: String?
 
-    init(turn: Int, number: Int) {
+    init(turn: Int, number: Int, file: String? = nil) {
         self.turn = turn
         self.number = number
+        self.file = file
     }
 
     func copy(with zone: NSZone? = nil) -> Any { self }
 }
 
+/// A disclosure belongs to the attributed answer. It retains only the checked
+/// quotes and their display labels, never a document or an executable URL.
+private final class SourceDisclosure: NSObject, NSCopying {
+    let details: NSAttributedString
+    var expanded = false
+
+    init(_ details: NSAttributedString) { self.details = details }
+    func copy(with zone: NSZone? = nil) -> Any { self }
+
+    @MainActor var label: NSAttributedString {
+        let title = assistantString(expanded ? "Hide sources" : "View sources")
+        let spacing = NSMutableParagraphStyle()
+        spacing.paragraphSpacingBefore = 8
+        spacing.paragraphSpacing = 6
+        return NSAttributedString(
+            string: title,
+            attributes: [.link: self, .paragraphStyle: spacing, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
+    }
+}
+
 @MainActor
 private final class TranscriptTextView: NSTextView {
+    private(set) var controller: NSHostingController<TranscriptEvidenceView>?
+    var widget: NSView? { controller?.view }
+    var attachmentOffset: Int? { didSet { needsLayout = true } }
+
+    func display(_ pages: EvidencePages?, prepare: EvidenceAction? = nil) {
+        guard let pages else {
+            widget?.removeFromSuperview()
+            controller = nil
+            attachmentOffset = nil
+            return
+        }
+        let content = TranscriptEvidenceView(pages: pages, prepare: prepare)
+        if let controller {
+            controller.rootView = content
+        } else {
+            let controller = NSHostingController(rootView: content)
+            controller.sizingOptions = []
+            let host = controller.view
+            host.identifier = .init("ExploreEvidenceWidget")
+            host.isHidden = true
+            addSubview(host)
+            host.setAccessibilityParent(enclosingScrollView)
+            self.controller = controller
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        positionWidget()
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        positionWidget()
+    }
+
+    override func scrollToEndOfDocument(_ sender: Any?) {
+        super.scrollToEndOfDocument(sender)
+        // TextKit can consider the last attachment visible underneath the
+        // floating composer, especially when a short answer just fits.
+        guard let scroll = enclosingScrollView, scroll.contentInsets.bottom > 0 else { return }
+        let clip = scroll.contentView
+        let end = bounds.maxY - clip.bounds.height + scroll.contentInsets.bottom
+        guard end > clip.bounds.minY else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: end))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// A verified suggestion can replace a shorter comparison after the reply
+    /// has settled. Expose a partially visible final card once, without
+    /// jumping to the end of a long reply or following subsequent scrolling.
+    func revealFinalCard() {
+        guard let widget, let offset = attachmentOffset, offset + 1 == textStorage?.length,
+            selectedRange().length == 0, let scroll = enclosingScrollView, scroll.contentInsets.bottom > 0
+        else { return }
+        // TextKit's scroll-to-end can use an estimated height. Let the text
+        // view finish laying out its attachment before measuring the overlap.
+        layoutSubtreeIfNeeded()
+        positionWidget()
+        let clip = scroll.contentView
+        let bottom = clip.bounds.maxY - scroll.contentInsets.bottom
+        guard !widget.isHidden, widget.frame.minY >= clip.bounds.minY,
+            widget.frame.minY < bottom, widget.frame.maxY > bottom
+        else { return }
+        let shift = min(widget.frame.minY - clip.bounds.minY, widget.frame.maxY - bottom + textContainerInset.height)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + shift))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func positionWidget() {
+        guard let widget else { return }
+        guard let offset = attachmentOffset, let layout = textLayoutManager, let content = layout.textContentManager,
+            let location = content.location(content.documentRange.location, offsetBy: offset),
+            let fragment = layout.textLayoutFragment(for: location)
+        else {
+            widget.isHidden = true
+            return
+        }
+        let origin = textContainerOrigin
+        let box = fragment.layoutFragmentFrame
+        let frame = fragment.frameForTextAttachment(at: location)
+            .offsetBy(dx: origin.x + box.minX, dy: origin.y + box.minY)
+        if widget.frame != frame { widget.frame = frame }
+        widget.isHidden = frame.isEmpty
+    }
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard let layout = textLayoutManager, let content = layout.textContentManager,
@@ -45,28 +156,187 @@ private final class TranscriptTextView: NSTextView {
                 NSBezierPath(roundedRect: box.insetBy(dx: -1.5, dy: -0.5), xRadius: 5, yRadius: 5).fill()
             }
         }
+        storage.enumerateAttribute(suggestionHeading, in: visible) { token, range, _ in
+            guard token != nil else { return }
+            segments(NSRange(location: range.location, length: 1)) { box in
+                let width = max(0, bounds.width - 2 * origin.x)
+                let y = box.minY.rounded() - 8
+                NSColor.separatorColor.setFill()
+                NSRect(x: origin.x, y: y, width: width, height: 1).fill()
+                NSColor.controlAccentColor.setFill()
+                let x = userInterfaceLayoutDirection == .rightToLeft ? origin.x + width - 32 : origin.x
+                NSRect(x: x, y: y - 1, width: 32, height: 3).fill()
+            }
+        }
     }
 }
 
-/// Selectable text only. Neither provider replies nor shared content enter
-/// the document renderer, which can resolve links and load external images.
+/// Provider replies and shared content remain inert selectable text. Only
+/// the app can add a verified local action or a source disclosure.
 @MainActor
 final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemValidation {
     private let transcript = TranscriptTextView(usingTextLayoutManager: true)
     var textView: NSTextView { transcript }
     var onCitation: ((Int, Int) -> Void)?
+    var previewsCitations = false
+    private(set) var citationPreview: NSPopover?
+
+    // NSTextView exposes its attributed string as one accessibility element.
+    // Keep the embedded controls reachable alongside it, like reader media.
+    override func accessibilityChildren() -> [Any]? {
+        let native = super.accessibilityChildren() ?? []
+        guard let widget = transcript.widget, !widget.isHidden, !native.contains(where: { $0 as AnyObject === widget })
+        else { return native }
+        return native + [widget]
+    }
 
     private struct Thread: Equatable {
         let turns: [AssistantConversation.Turn]
         let provider: String
         let pending: String?
+        let revision: Data?
+        let stale: Bool
     }
 
     private var thread: Thread?
     private var lastQuestion = 0
     private var reveal: (question: Int, reply: Int)?
-    private var previewStart: Int?
+    // The pending question and streamed text always occupy the tail. Earlier
+    // disclosures and evidence cards can reflow without changing these lengths.
+    private struct PendingMessage {
+        var questionLength = 0
+        var previewLength = 0
+        var preview = ""
+    }
+
+    private var pendingMessage = PendingMessage()
     private let inset: CGFloat = 16
+    private var evidence: EvidencePages?
+    private var citedEnd: Int?
+    private var evidenceRange: NSRange?
+    private var prepare: EvidenceAction?
+
+    func offerPreparation(_ enabled: Bool, perform: @escaping () -> Void) {
+        guard enabled != (prepare != nil) else { return }
+        prepare =
+            enabled
+            ? EvidenceAction(title: assistantDecisionString("prepare"), symbol: "square.and.pencil", perform: perform)
+            : nil
+        refreshEvidence()
+    }
+
+    var offersPreparation: Bool {
+        prepare != nil && evidenceRange != nil && evidence?.fixAction == nil
+    }
+
+    /// Render only the latest verified reply's local affordance. A streaming
+    /// answer has no citations yet and cannot displace an earlier one.
+    func setEvidence(_ pages: EvidencePages?) {
+        let old = evidence
+        if old?.decision !== pages?.decision {
+            old?.decision?.onDispositionChange = nil
+            pages?.decision?.onDispositionChange = { [weak self] in self?.refreshEvidence() }
+        }
+        evidence = pages
+        if let old, let pages, evidenceRange != nil, old.sameInlineText(as: pages) {
+            transcript.display(pages, prepare: prepare)
+            return
+        }
+        refreshEvidence()
+    }
+
+    private func refreshEvidence() {
+        guard let storage = transcript.textStorage, evidenceRange != nil || citedEnd != nil else { return }
+        let prior = documentVisibleRect.origin
+        let followingEnd = contentView.bounds.maxY - contentInsets.bottom + 8 >= textView.bounds.maxY
+        storage.beginEditing()
+        removeEvidence(from: storage)
+        insertEvidence(in: storage)
+        storage.endEditing()
+        if followingEnd, let evidenceRange, NSMaxRange(evidenceRange) == storage.length,
+            textView.selectedRange().length == 0
+        {
+            textView.scrollToEndOfDocument(nil)
+        } else {
+            textView.scroll(prior)
+        }
+        transcript.revealFinalCard()
+    }
+
+    private func shiftOffsets(after start: Int, by delta: Int) {
+        if lastQuestion > start { lastQuestion += delta }
+        if let target = reveal {
+            if target.question > start { reveal?.question += delta }
+            if target.reply > start { reveal?.reply += delta }
+        }
+        if let citedEnd, citedEnd > start { self.citedEnd = citedEnd + delta }
+        if var range = evidenceRange, range.location > start {
+            range.location += delta
+            evidenceRange = range
+            transcript.attachmentOffset = NSMaxRange(range) - 1
+        }
+    }
+
+    private func removeEvidence(from storage: NSTextStorage) {
+        guard let range = evidenceRange else { return }
+        evidenceRange = nil
+        transcript.display(nil)
+        storage.deleteCharacters(in: range)
+        shiftOffsets(after: range.location, by: -range.length)
+    }
+
+    private func insertEvidence(in storage: NSTextStorage) {
+        guard evidenceRange == nil, let pages = evidence, thread?.stale == false, let index = citedEnd else { return }
+        let content = NSMutableAttributedString(string: "\n", attributes: Self.body)
+        // Keep the before/after pair outside provider prose and inside the
+        // same searchable text flow. Signs and labels work without color.
+        if let fix = pages.fix, pages.decision?.declined != true {
+            let heading = NSMutableParagraphStyle()
+            heading.paragraphSpacingBefore = 18
+            heading.paragraphSpacing = 4
+            content.append(
+                NSAttributedString(
+                    string: suggestionString("heading") + "\n",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 16, weight: .semibold),
+                        .foregroundColor: NSColor.labelColor, .paragraphStyle: heading, suggestionHeading: true,
+                    ]))
+            var detail = Self.body
+            detail[.font] = NSFont.systemFont(ofSize: 13)
+            detail[.foregroundColor] = NSColor.secondaryLabelColor
+            if let decision = pages.decision, !decision.destination.isReview {
+                content.append(NSAttributedString(string: suggestionString("draft") + "\n", attributes: detail))
+            } else {
+                content.append(NSAttributedString(string: knowledgeFixString("check") + "\n", attributes: detail))
+            }
+            let passageLabel = NSMutableParagraphStyle()
+            passageLabel.paragraphSpacingBefore = 8
+            passageLabel.paragraphSpacing = 3
+            func passage(_ quote: String, added: Bool) {
+                let title = (added ? "+ " : "− ") + suggestionString(added ? "after" : "before")
+                content.append(
+                    NSAttributedString(
+                        string: title + "\n",
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                            .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: passageLabel,
+                        ]))
+                var attributes = Self.body
+                let color = added ? NSColor.systemGreen : NSColor.systemRed
+                attributes[.backgroundColor] = color.withAlphaComponent(0.13)
+                content.append(NSAttributedString(string: quote + "\n", attributes: attributes))
+            }
+            passage(fix.source.quote, added: false)
+            passage(fix.replacement, added: true)
+        }
+        transcript.display(pages, prepare: prepare)
+        let attachment = TranscriptEvidence(controller: transcript.controller)
+        content.append(NSAttributedString(attachment: attachment))
+        storage.insert(content, at: index)
+        shiftOffsets(after: index, by: content.length)
+        evidenceRange = NSRange(location: index, length: content.length)
+        transcript.attachmentOffset = index + content.length - 1
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -108,45 +378,104 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        guard textView === transcript, let token = link as? Citation,
-            let storage = transcript.textStorage, charIndex >= 0, charIndex < storage.length,
-            storage.attribute(.link, at: charIndex, effectiveRange: nil) as? Citation === token
+        guard textView === transcript, let storage = transcript.textStorage,
+            charIndex >= 0, charIndex < storage.length
         else { return true }
-        onCitation?(token.turn, token.number)
+        var span = NSRange()
+        let current = storage.attribute(.link, at: charIndex, effectiveRange: &span) as AnyObject?
+        if let citation = link as? Citation, current === citation {
+            if !preview(citation, at: span) { onCitation?(citation.turn, citation.number) }
+        } else if let sources = link as? SourceDisclosure, current === sources {
+            if sources.expanded { span.length += sources.details.length }
+            sources.expanded.toggle()
+            let replacement = NSMutableAttributedString(attributedString: sources.label)
+            if sources.expanded { replacement.append(sources.details) }
+            let delta = replacement.length - span.length
+            // Preserve offsets for subsequent turns and an in-flight reply.
+            shiftOffsets(after: span.location, by: delta)
+            reveal = nil
+            let origin = documentVisibleRect.origin
+            storage.replaceCharacters(in: span, with: replacement)
+            textView.scroll(origin)
+        }
+        return true
+    }
+
+    /// Explore can involve many tabs. A checked quote is readable in place,
+    /// while opening its source still goes through the normal revision check.
+    private func preview(_ citation: Citation, at span: NSRange) -> Bool {
+        guard previewsCitations, let window = textView.window, let thread, !thread.stale,
+            thread.turns.indices.contains(citation.turn), let file = citation.file,
+            let item = thread.turns[citation.turn].evidence.first(where: { $0.number == citation.number })
+        else { return false }
+        let frame = window.convertFromScreen(textView.firstRect(forCharacterRange: span, actualRange: nil))
+        let rect = textView.convert(frame, from: nil)
+        guard rect.intersects(textView.visibleRect) else { return false }
+        citationPreview?.close()
+        let popover = NSPopover()
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.behavior = .transient
+        let view = CitationPreview(file: file, quote: item.quote) { [weak self, weak popover] in
+            guard let self, let popover, self.citationPreview === popover, popover.isShown else { return }
+            popover.close()
+            self.onCitation?(citation.turn, citation.number)
+        }
+        let controller = NSHostingController(rootView: view)
+        controller.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = controller
+        citationPreview = popover
+        popover.show(relativeTo: rect, of: textView, preferredEdge: .maxY)
         return true
     }
 
     func showSharedContent(_ text: String) {
         textView.setAccessibilityLabel(assistantString("Review Shared Content"))
         guard thread != nil || !textView.string.utf8.elementsEqual(text.utf8) else { return }
+        citationPreview?.close()
+        citationPreview = nil
         thread = nil
-        previewStart = nil
+        transcript.display(nil)
+        evidenceRange = nil
+        citedEnd = nil
+        pendingMessage = PendingMessage()
         reveal = nil
         textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: Self.body))
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scrollToBeginningOfDocument(nil)
     }
 
-    func show(_ turns: [AssistantConversation.Turn], provider: String, pending: String?) {
+    func show(
+        _ turns: [AssistantConversation.Turn], provider: String, pending: String?, project: AssistantProject? = nil,
+        stale: Bool = false
+    ) {
         textView.setAccessibilityLabel(assistantString("Conversation"))
-        let next = Thread(turns: turns, provider: provider, pending: pending)
+        let next = Thread(
+            turns: turns, provider: provider, pending: pending, revision: project.map { Data($0.revision) },
+            stale: stale)
         guard next != thread, let storage = textView.textStorage else { return }
-        // Append only the new messages. In particular, keep the pending
-        // question in place when its answer arrives.
+        citationPreview?.close()
+        citationPreview = nil
+        // A stopped request, a corrected question or a finished analysis
+        // changes only the pending message. Keep the reader's history intact.
         let preceding = thread?.turns.count ?? 0
         let append =
-            thread?.provider == provider && turns.starts(with: thread?.turns ?? [])
-            && (thread?.pending == nil || turns.dropFirst(preceding).first?.question == thread?.pending)
-        let answering = append && thread?.pending?.isEmpty == false
-        let readingHistory = answering && browsingEarlierMessages
+            thread?.provider == provider && thread?.revision == next.revision && turns.starts(with: thread?.turns ?? [])
+        let answering =
+            append && pendingMessage.questionLength > 0
+            && turns.dropFirst(preceding).first?.question == thread?.pending
+        let readingHistory = append && thread?.pending != nil && browsingEarlierMessages
+        let unchangedHistory = append && turns.count == preceding && pending?.isEmpty != false
         let prior = documentVisibleRect.origin
         thread = next
         storage.beginEditing()
-        if let previewStart, previewStart <= storage.length {
-            storage.deleteCharacters(in: NSRange(previewStart..<storage.length))
+        let discard = pendingMessage.previewLength + (answering ? 0 : pendingMessage.questionLength)
+        if append, discard > 0 {
+            storage.deleteCharacters(in: NSRange(location: storage.length - discard, length: discard))
         }
-        previewStart = nil
+        pendingMessage = PendingMessage()
+        if stale || !append { removeEvidence(from: storage) }
         if !append {
+            citedEnd = nil
             storage.setAttributedString(NSAttributedString())
         }
         var reply = 0
@@ -158,6 +487,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                 addQuestion(turn.question, to: storage)
             }
             reply = addSpeaker(provider, user: false, to: storage)
+            var cited = false
             if turn.analysis || !turn.proposals.isEmpty {
                 // Findings and verified actions live in the foldable review. A
                 // conversation needs only the outcome, never the wire format.
@@ -170,17 +500,50 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                     storage.append(Self.answer(summary, index: index))
                 }
             } else {
-                storage.append(Self.answer(turn, index: index))
+                let answer = Self.answer(turn, index: index, includeSources: !previewsCitations, project: project)
+                answer.enumerateAttribute(.link, in: NSRange(location: 0, length: answer.length)) { link, _, stop in
+                    if link is Citation {
+                        cited = true
+                        stop.pointee = true
+                    }
+                }
+                storage.append(answer)
+            }
+            if !turn.uncitedFiles.isEmpty {
+                let files = AssistantLanguage.fileList(turn.uncitedFiles)
+                let notice = String(format: overviewString("uncitedFiles"), files)
+                storage.append(
+                    NSAttributedString(
+                        string: "\n" + notice,
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor,
+                            .paragraphStyle: Self.quoteStyle,
+                        ]))
+            }
+            if cited {
+                reply -= evidenceRange?.length ?? 0
+                removeEvidence(from: storage)
+                citedEnd = storage.length
             }
         }
-        if let pending, !pending.isEmpty {
-            addQuestion(pending, to: storage)
+        if let citedEnd, evidenceRange == nil {
+            insertEvidence(in: storage)
+            if citedEnd < reply { reply += evidenceRange?.length ?? 0 }
+        }
+        if let pending {
+            let start = storage.length
+            if pending.isEmpty {
+                lastQuestion = start
+            } else {
+                addQuestion(pending, to: storage)
+            }
+            pendingMessage.questionLength = storage.length - start
             reply = lastQuestion
         }
         storage.endEditing()
         transcript.needsDisplay = true
         if !append { textView.setSelectedRange(NSRange(location: 0, length: 0)) }
-        if readingHistory {
+        if readingHistory || unchangedHistory {
             reveal = nil
             textView.scroll(prior)
         } else {
@@ -190,20 +553,24 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     }
 
     func preview(_ text: String) {
-        guard let thread, thread.pending != nil, let storage = textView.textStorage else { return }
+        guard let thread, thread.pending != nil, let storage = textView.textStorage,
+            !pendingMessage.preview.utf8.elementsEqual(text.utf8)
+        else { return }
         let prior = documentVisibleRect.origin
         let follow =
             !browsingEarlierMessages && textView.selectedRange().length == 0
-            && (previewStart == nil || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
-        let start = previewStart ?? storage.length
+            && (pendingMessage.previewLength == 0 || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
+        let start = storage.length - pendingMessage.previewLength
         let selected = textView.selectedRange()
         storage.beginEditing()
         storage.deleteCharacters(in: NSRange(start..<storage.length))
-        previewStart = start
         if !text.isEmpty {
             _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
-            storage.append(AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body)))
+            storage.append(
+                AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body), size: Self.textSize))
         }
+        pendingMessage.previewLength = storage.length - start
+        pendingMessage.preview = text
         storage.endEditing()
         reveal = nil
         if follow {
@@ -218,7 +585,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         lastQuestion = addSpeaker(assistantString("You"), user: true, to: text)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
-        paragraph.alignment = .right
+        paragraph.alignment = userInterfaceLayoutDirection == .rightToLeft ? .left : .right
         paragraph.firstLineHeadIndent = 22
         paragraph.headIndent = 22
         var style = Self.body
@@ -231,13 +598,14 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         let start = text.length
         let style = NSMutableParagraphStyle()
         style.paragraphSpacingBefore = start == 0 ? 0 : (user ? 24 : 14)
-        style.alignment = user ? .right : .natural
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        style.alignment = (user != rtl) ? .right : .left
         style.paragraphSpacing = 4
         text.append(
             NSAttributedString(
                 string: name + "\n",
                 attributes: [
-                    .paragraphStyle: style, .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                    .paragraphStyle: style, .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
                     .foregroundColor: user ? NSColor.labelColor : NSColor.secondaryLabelColor,
                 ]))
         return start
@@ -274,37 +642,93 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         // question leaves room for the opening lines of the new answer.
         let y = max(paragraphTop(target.question) ?? 0, reply - contentSize.height * 0.4)
         textView.scroll(NSPoint(x: 0, y: max(0, y)))
+        transcript.revealFinalCard()
     }
 
     private typealias Attributes = [NSAttributedString.Key: Any]
+    private static let textSize: CGFloat = 16
     private static let body: Attributes = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         paragraph.paragraphSpacing = 2
-        return [.font: NSFont.systemFont(ofSize: 14), .paragraphStyle: paragraph, .foregroundColor: NSColor.textColor]
+        return [
+            .font: NSFont.systemFont(ofSize: textSize), .paragraphStyle: paragraph, .foregroundColor: NSColor.textColor,
+        ]
     }()
-    private static let code = body.merging([.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)]) {
-        _, new in new
-    }
-
-    private static func answer(_ turn: AssistantConversation.Turn, index: Int) -> NSAttributedString {
+    private static let quoteStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = 8
+        style.lineSpacing = 2
+        return style
+    }()
+    private static func answer(
+        _ turn: AssistantConversation.Turn, index: Int, includeSources: Bool = false, project: AssistantProject? = nil
+    ) -> NSAttributedString {
         // Mark only verified UTF-16 ranges, before removing any Markdown delimiters.
         // An identical number elsewhere in the answer is always ordinary text.
         let source = turn.answer
         let original = NSMutableAttributedString(string: source, attributes: body)
+        let details = NSMutableAttributedString()
         for evidence in turn.evidence {
             let range = evidence.markerRange
             guard evidence.number > 0, range.location >= 0, range.length > 0,
                 range.location <= original.length - range.length,
                 (source as NSString).substring(with: range) == "[\(evidence.number)]"
             else { continue }
+            let file = project?.sourceFile(for: evidence)
+            if project != nil && file == nil { continue }
             let tooltip = assistantString("Show source") + " · " + evidence.quote
             original.addAttributes(
                 [
-                    .link: Citation(turn: index, number: evidence.number), .toolTip: tooltip,
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                    .link: Citation(
+                        turn: index, number: evidence.number, file: file.flatMap { project?.displayName($0) }),
+                    .toolTip: tooltip,
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold),
                 ], range: range)
+            guard includeSources else { continue }
+            let name = file.flatMap { project?.displayName($0) } ?? ""
+            let link = Citation(turn: index, number: evidence.number)
+            details.append(NSAttributedString(string: "\n", attributes: body))
+            details.append(
+                NSAttributedString(
+                    string: "[\(evidence.number)]" + (name.isEmpty ? "" : " " + name),
+                    attributes: [.link: link, .toolTip: tooltip, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
+            )
+            // Quoted Markdown is literal. In particular it cannot mint a second link.
+            details.append(
+                NSAttributedString(
+                    string: (name.isEmpty ? "  " : "\n") + evidence.quote,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor,
+                        .paragraphStyle: Self.quoteStyle,
+                    ]))
         }
-        return AssistantMarkdown.render(original)
+        let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original, size: textSize))
+        if details.length > 0 {
+            answer.append(NSAttributedString(string: "\n", attributes: body))
+            answer.append(SourceDisclosure(details).label)
+        }
+        return answer
+    }
+}
+
+private struct CitationPreview: View {
+    let file: String
+    let quote: String
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(file, systemImage: "doc.text").font(.headline).lineLimit(2).truncationMode(.middle)
+            ReaderPopoverScroll(limit: 220) {
+                Text(verbatim: quote).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button(assistantString("Show source"), action: open).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding()
+        .frame(width: 320)
     }
 }

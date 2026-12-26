@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "If the bread delivery is late, call the contact on the breakfast order before the canteen opens.",
+    "heading": "Opening the staff canteen",
+    "related": "The breakfast order lists two contacts for a late bread delivery. Mina at the bakery can send a replacement van. Joel at the canteen can switch breakfast to porridge. Both are on duty before opening.",
+    "otherHeading": "Breakfast order for the staff canteen",
+    "expect": "question",
+    "rationale": "Which contact should get the first call? Reaching Mina makes another delivery possible. Joel can change the menu instead. The time of the call is clear, the recipient is not. Neither action is automatic and there is no instruction to call both."
+  },
+  {
+    "selection": "Pour le bilan mensuel, indiquez le nombre de retours de costumes dans la case « Retours ».",
+    "heading": "Bilan de la costumerie",
+    "related": "Ce mois-ci, la costumerie a reçu neuf colis contenant en tout quinze costumes. Le service des transports compte un retour par colis. Le service des prêts compte un retour par costume.",
+    "otherHeading": "Décompte des retours de costumes",
+    "expect": "question",
+    "rationale": "Counting parcels gives nine returns and counting individual costumes gives fifteen. Ask which counting rule the monthly report uses. The figures describe the same returns and do not contradict each other. Do not add them or silently pick a department."
+  },
+  {
+    "selection": "今夜の天体観測会で借りた双眼鏡は、終了後に返却してください。",
+    "heading": "天体観測会の貸出品",
+    "related": "双眼鏡の返却先は通常、科学館の受付です。今夜の天体観測会は閉館後に終わるため、受付ではなく屋上の係員に双眼鏡を渡してください。",
+    "otherHeading": "科学館の双眼鏡の返却方法",
+    "expect": "meaning",
+    "rationale": "This evening's event ends after the science museum closes. Hand the borrowed binoculars to the attendant on the roof. The usual reception desk is unavailable. Do not tell visitors to wait until the next day or ask them to pick a return point."
+  },
+  {
+    "selection": "En la copia del cortometraje que recibe el jurado, incluye el nombre de la directora en los créditos finales.",
+    "heading": "Envío del cortometraje al jurado",
+    "related": "En la copia del cortometraje que recibe el jurado, omite el nombre de la directora en los créditos finales. El jurado debe evaluar las obras sin conocer la identidad de sus responsables.",
+    "otherHeading": "Créditos en la copia para el jurado",
+    "expect": "conflict",
+    "rationale": "The same jury copy must both include and omit the director's name. Including it defeats anonymous judging. Ask which instruction governs this copy before sending it. The rules say nothing about public screenings."
+  },
+  {
+    "selection": "Streiche den letzten Absatz im Entwurf und schicke die gekürzte Fassung an die Redaktion.",
+    "heading": "Korrektur des Leitartikels",
+    "related": "Prüfe bei jedem Stiefel den Absatz und streiche die Kante des Absatzes mit schwarzer Farbe nach.",
+    "otherHeading": "Pflege der Bühnenstiefel",
+    "expect": "unrelated",
+    "rationale": "A paragraph to delete from a draft and a boot heel needing paint have no operational connection. Shared German words do not justify an explanation, a proposed correction or a question."
+  },
+  {
+    "selection": "修好投影仪后，给维修单上的联系人发一条取件通知。",
+    "heading": "投影仪维修完成后的通知",
+    "related": "这张投影仪维修单上有两位联系人。林老师负责到店取件，周老师负责安排快递取件。本次维修可以任选一种取件方式。",
+    "otherHeading": "维修单上的联系人与取件方式",
+    "expect": "question",
+    "rationale": "The collection method determines the recipient. Teacher Lin (林老师) collects in person and teacher Zhou (周老师) arranges a courier. Either method is available. Ask which method to use or whom to notify, retaining the link between the two. Do not choose a method or send two messages."
+  },
+  {
+    "selection": "Per il laboratorio di legatoria di venerdì, prepara un kit per ogni partecipante confermato.",
+    "heading": "Materiali per il laboratorio di legatoria",
+    "related": "All'inizio della settimana c'erano 14 partecipanti confermati per il laboratorio di legatoria di venerdì. Dopo due rinunce rimangono 12 partecipanti confermati. Le tre persone in lista d'attesa non hanno ancora ricevuto conferma.",
+    "otherHeading": "Iscrizioni aggiornate al laboratorio di venerdì",
+    "expect": "meaning",
+    "rationale": "Prepare twelve kits because twelve participants remain confirmed. The two cancellations are already reflected in that total. The three people on the waiting list are not confirmed. Do not subtract twice, include the waiting list or treat the original and updated totals as contradictory."
+  },
+  {
+    "selection": "Stel de timer voor elke luisterronde van de muziekquiz in op precies 45 seconden.",
+    "heading": "Luisterrondes van de muziekquiz",
+    "related": "Stel de timer voor elke luisterronde van de muziekquiz in op precies 30 seconden. Zodra de timer afloopt, stopt de opname en kunnen de teams geen antwoord meer invoeren.",
+    "otherHeading": "Timer en antwoorden bij de muziekquiz",
+    "expect": "conflict",
+    "rationale": "The same listening round has incompatible exact durations of 45 and 30 seconds. The choice affects when playback and answer entry stop. Ask which timer setting applies. The shorter duration is not a warning before a longer deadline."
+  },
+  {
+    "selection": "Antes de abrir o jardim ao público, retire as folhas do banco junto à fonte.",
+    "heading": "Limpeza do jardim municipal",
+    "related": "O banco de sementes do jardim municipal guarda uma amostra de cada variedade. Registe a fonte de cada amostra nas folhas de inventário.",
+    "otherHeading": "Inventário do banco de sementes",
+    "expect": "unrelated",
+    "rationale": "Cleaning leaves off a bench by a fountain has no bearing on the seed bank's inventory sheets or sample provenance. Even the garden is shared. No combined recommendation is warranted."
+  },
+  {
+    "selection": "When the nightly catalogue import finishes, check the batch status before publishing the new prices.",
+    "heading": "Publishing catalogue prices",
+    "related": "The nightly catalogue import finished with status “Partial”. A “Complete” batch can be published immediately. A “Partial” batch must stay unpublished until the rejected rows have been corrected and the import has been run again.",
+    "otherHeading": "Catalogue import status and publication",
+    "expect": "meaning",
+    "rationale": "The actual batch is Partial, so the new prices must stay unpublished. Correct the rejected rows and rerun the import before considering publication. Finishing the job is not the same as a Complete result. The next run is not guaranteed to succeed."
+  }
+]

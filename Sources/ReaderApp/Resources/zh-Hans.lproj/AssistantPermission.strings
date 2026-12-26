@@ -1,0 +1,6 @@
+"Ask" = "先询问";
+"Never Allow" = "从不允许";
+"Sharing with %@" = "与%@共享";
+"connected" = "允许所有对话";
+"savedOnly" = "仅文件和 Git";
+"connectHint" = "要在所有对话中共享已保存的文本，请前往“设置”→“助理”，为 %@ 选择“允许所有对话”。";

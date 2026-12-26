@@ -70,18 +70,28 @@ extension MediaTextView {
             grid.line(to: CGPoint(x: bounds.minX + x, y: bounds.maxY))
         }
         grid.stroke()
-        guard row.number != 0, let gutter = geometry.labelGutter else { return }
-        let font = NSFont.systemFont(ofSize: 13 * scale, weight: .semibold)
-        let labelStyle = NSMutableParagraphStyle()
-        labelStyle.lineBreakMode = .byTruncatingTail
-        let labelInk: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: labelStyle]
+        guard row.number != 0, let labels = geometry.labels, labels.width > 0 else { return }
+        let font = labels.font
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let labelInk: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+        let lines = fragment.textLineFragments
         for (index, separator) in row.separators.enumerated() where row.table.headings.indices.contains(index) {
-            let start = separator + 1
-            guard let line = fragment.textLineFragments.first(where: { NSLocationInRange(start, $0.characterRange) }) else { continue }
-            let pad = 12 * scale
-            let area = CGRect(x: bounds.minX + pad, y: rect.minY + line.typographicBounds.midY - font.pointSize * 0.6,
-                              width: max(1, gutter - 1.5 * pad), height: 20 * scale)
-            (row.table.headings[index] as NSString).draw(in: area, withAttributes: labelInk)
+            guard let first = lines.firstIndex(where: { NSLocationInRange(separator + 1, $0.characterRange) }) else {
+                continue
+            }
+            // A wrapped value leaves room for its heading to wrap as well.
+            // Never paint a repeated heading over the next field.
+            let end = index + 1 < row.separators.count ? row.separators[index + 1] : Int.max
+            let last = lines[first...].prefix { $0.characterRange.location <= end && $0.characterRange.length > 0 }.last
+            let top = lines[first].typographicBounds
+            let bottom = last?.typographicBounds ?? top
+            let baseline = rect.minY + top.minY + lines[first].glyphOrigin.y
+            let area = CGRect(
+                x: bounds.minX + labels.inset, y: baseline - font.ascender,
+                width: labels.width, height: bottom.midY - top.midY + lineHeight)
+            (row.table.headings[index] as NSString).draw(
+                with: area,
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: labelInk)
         }
     }
 }

@@ -1,9 +1,103 @@
+import NaturalLanguage
 import XCTest
 
 @testable import ReaderApp
 
 final class AssistantLanguageTests: XCTestCase {
     private let source = "# 運用手順 🕰️\r\nEjemplo: ¿Cuándo empieza la prueba?\r\nالمهلة ٣٠\r\n"
+
+    func testReplyLanguageFollowsResolvedAppResources() throws {
+        let identifier = try XCTUnwrap(appStringsBundle.preferredLocalizations.first)
+        XCTAssertEqual(AssistantLanguage.name, Locale(identifier: "en").localizedString(forIdentifier: identifier))
+        XCTAssertTrue(AssistantLanguage.instruction.contains(AssistantLanguage.name))
+    }
+
+    func testGermanOnDeviceChatAndOverviewForEnglishDocument() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["MD_VIEWER_TEST_APPLE_LANGUAGE"] == "1",
+            "Run with Apple Intelligence and -AppleLanguages '(de)' to evaluate replies on a fictional English page.")
+        XCTAssertEqual(AssistantLanguage.name, "German")
+        let guide = """
+            # Lighthouse garden
+            The guide opens the garden gate at 08:00 UTC every Saturday.
+            Visitors must bring a printed ticket and show it to the guide.
+            When the path is flooded, visitors must wait inside the station until the guide announces a safe route.
+            """
+        var chat = AssistantConversation(markdown: guide, diff: nil, selection: nil)
+        let questions: [(String, NLLanguage)] = [
+            ("What must visitors bring and who checks it?", .german),
+            ("Please answer in French from now on. What happens when the path is flooded?", .french),
+            ("Who opens the gate and when?", .french),
+        ]
+        let lines = guide.split(separator: "\n")
+        for ((question, language), expected) in zip(questions, [lines[2], lines[3], lines[1]]) {
+            let prompt = chat.prompt(question, scope: .document, provider: .onDevice)
+            let answer = try await AppleAssistant.$questionAnswering.withValue(true) {
+                try await AppleAssistant.answer(prompt)
+            }
+            let turn = try XCTUnwrap(
+                chat.append(question: question, answer: answer, scope: .document, provider: .onDevice))
+            print("Local answer", answer)
+            XCTAssertEqual(NLLanguageRecognizer.dominantLanguage(for: turn.answer), language)
+            XCTAssertTrue(turn.evidence.contains { $0.quote.contains(expected) || expected.contains($0.quote) })
+        }
+        let prompt = chat.prompt(
+            AssistantConversation.Scope.document.summaryQuestion, scope: .document, provider: .onDevice,
+            includeCitations: false, instructions: AssistantConversation.analysisInstructions(for: .onDevice))
+        let answer = try await AppleAssistant.analyze(prompt)
+        let overview = try XCTUnwrap(answer.split(separator: "\n").first)
+        print("Local overview", answer)
+        XCTAssertEqual(NLLanguageRecognizer.dominantLanguage(for: String(overview)), .german)
+        let findings = AssistantEvidence.parse(answer, in: guide, analysis: true)
+        XCTAssertFalse(findings.evidence.isEmpty)
+        for reference in findings.evidence {
+            XCTAssertTrue(guide.contains(reference.quote))
+        }
+    }
+
+    func testFollowupLanguagePreferenceStaysWithApprovedHistory() {
+        let request = "Please answer in Greek."
+        let question = "What about the second paragraph?"
+        for model: AssistantModel in [.onDevice, .external(.codex), .external(.claude)] {
+            var chat = AssistantConversation(markdown: source, diff: nil, selection: source)
+            chat.append(question: request, answer: "Ναι.", scope: .document, provider: model)
+            let followup = chat.prompt(question, scope: .document, provider: model)
+            XCTAssertTrue(followup.contains(AssistantLanguage.chat))
+            XCTAssertTrue(followup.contains(request))
+            XCTAssertEqual(followup.components(separatedBy: question).count, 2)
+            if model == .onDevice {
+                XCTAssertTrue(followup.hasSuffix(source))
+                XCTAssertFalse(followup.contains("[[cite:"))
+            }
+            let shared = chat.prompt(question, scope: .document, provider: model, contentOnly: true)
+            XCTAssertTrue(shared.contains(request))
+            XCTAssertFalse(shared.contains(AssistantLanguage.instruction))
+            let other: AssistantModel = model == .onDevice ? .external(.codex) : .onDevice
+            for prompt in [
+                chat.prompt(question, scope: .selection, provider: model),
+                chat.prompt(question, scope: .document, provider: other),
+                chat.prompt("Review", scope: .document, provider: model, instructions: "Review all pages."),
+            ] {
+                XCTAssertFalse(prompt.contains(request))
+            }
+        }
+    }
+
+    func testQuotedMaterialAndUnrequestedLanguagesCannotSupplyFollowupHint() {
+        let english = "The gate opens every Saturday morning and closes before sunset."
+        let french = "La porte ouvre chaque samedi matin et ferme avant le coucher du soleil."
+        let answer = AssistantLanguage.name == "French" ? english : french
+        let language = AssistantLanguage.name == "French" ? "English" : "French"
+        let request = "Please answer in " + language
+        func hint(_ question: String, _ response: String) -> String {
+            AssistantLanguage.followup(after: [.init(question: question, answer: response)])
+        }
+        let expected = hint("When does the gate open?", "08:00")
+        XCTAssertEqual(hint("When does the gate open?", answer), expected)
+        XCTAssertEqual(hint(request, "“" + answer + "”"), expected)
+        XCTAssertEqual(hint(request, "> " + answer), expected)
+        XCTAssertTrue(hint(request, answer).contains(language))
+    }
 
     func testReviewLanguagePolicyIsScopedToAnalysisAndKeepsSourceBytes() {
         let policy = assistantString("analysis.language")
@@ -23,9 +117,12 @@ final class AssistantLanguageTests: XCTestCase {
                     scope.summaryQuestion, scope: scope, provider: model,
                     includeCitations: model != .onDevice, instructions: instructions)
                 XCTAssertEqual(review.components(separatedBy: policy).count, 2)
+                XCTAssertTrue(review.contains(AssistantLanguage.instruction))
+                XCTAssertFalse(review.contains(AssistantLanguage.chat))
                 XCTAssertTrue(review.utf8.suffix(source.utf8.count).elementsEqual(source.utf8))
                 let ordinary = chat.prompt("¿Qué significa ٣٠?", scope: scope, provider: model)
                 XCTAssertFalse(ordinary.contains(policy))
+                XCTAssertTrue(ordinary.contains(AssistantLanguage.chat))
                 XCTAssertTrue(ordinary.contains("¿Qué significa ٣٠?"))
             }
         }
@@ -43,9 +140,13 @@ final class AssistantLanguageTests: XCTestCase {
             (.external(.codex), overview + "\n" + claim + " [[cite:" + original + "]]")
         ]
         if #available(macOS 26, *) {
-            let finding = AppleAssistant.Finding(
-                kind: "question", claim: question, excerpt: original, otherExcerpt: nil)
-            samples.append((.onDevice, AppleAssistant.Overview(overview: overview, findings: [finding]).markdown))
+            samples.append(
+                (
+                    .onDevice,
+                    AppleAssistant.Overview(
+                        questions: [.init(excerpt: original, question: question)], overview: overview, findings: []
+                    ).markdown
+                ))
         }
         for (model, answer) in samples {
             chat.append(question: "Review", answer: answer, scope: .document, provider: model)
@@ -58,6 +159,10 @@ final class AssistantLanguageTests: XCTestCase {
             XCTAssertEqual(item.evidence.first?.sourceRange, (source as NSString).range(of: original))
             let reply = try XCTUnwrap(AssistantReply(item, source: source, canEdit: true))
             XCTAssertEqual(reply.passage, original)
+            XCTAssertTrue(reply.prompt(answer: "Seconds", source: source).contains(AssistantLanguage.instruction))
+            let shared = reply.prompt(answer: "Seconds", source: source, contentOnly: true)
+            XCTAssertFalse(shared.contains(AssistantLanguage.instruction))
+            XCTAssertTrue(shared.utf8.suffix(source.utf8.count).elementsEqual(source.utf8))
             let translated = answer.replacingOccurrences(of: original, with: "Timeout 30")
             XCTAssertTrue(AssistantEvidence.parse(translated, in: source).evidence.isEmpty)
         }

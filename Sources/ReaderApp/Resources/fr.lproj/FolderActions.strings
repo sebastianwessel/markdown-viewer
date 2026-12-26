@@ -1,0 +1,12 @@
+"accept" = "Accepter";
+"adjust" = "Ajuster";
+"wording" = "Votre formulation";
+"oneLine" = "La correction doit tenir sur une seule ligne.";
+"details" = "Ajouter des précisions";
+"done" = "Marquer comme terminée";
+"answer" = "Votre réponse";
+"field" = "Champ";
+"instruction" = "Préciser la consigne";
+"table" = "Utilisez une seule ligne sans barre verticale pour préserver le tableau.";
+"apply" = "Appliquer au brouillon";
+"unsaved" = "Vérifiez ou annulez la modification avant d’enregistrer le brouillon.";

@@ -73,6 +73,7 @@ final class ReviewSidebarTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(outline.numberOfRows, 6)
+        try await captureExploreWindow(window, named: "files-status")
         let code = try row(0, in: outline)
         XCTAssertEqual(code.textField?.textColor, .secondaryLabelColor)
         XCTAssertTrue(code.toolTip?.contains(changes) == true)
@@ -112,6 +113,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setChangedFiles([(notes, .deleted)], root: root, other: [script.path: .modified], showChanges: true)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("Changed files"))
         XCTAssertEqual(outline.numberOfRows, 3)
+        try await captureExploreWindow(window, named: "files-changes")
         for i in [0, 1] {
             XCTAssertTrue(try row(i, in: outline).toolTip?.contains(changes) == true)
             XCTAssertTrue(try row(i, in: outline).toolTip?.contains(history) == true)
@@ -148,7 +150,8 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertGreaterThan(badge.frame.width, 6)
             let rect = badge.convert(badge.bounds, to: cell)
             XCTAssertLessThanOrEqual(rect.maxX, cell.bounds.maxX)
-            XCTAssertGreaterThan(rect.minX, 30)
+            let label = try XCTUnwrap(cell.textField)
+            XCTAssertFalse(rect.intersects(label.convert(label.bounds, to: cell)))
             XCTAssertEqual(cell.textField?.accessibilityLabel(), cell.accessibilityLabel())
             XCTAssertEqual(cell.textField?.stringValue, url.lastPathComponent)
             shapes.insert(try XCTUnwrap(badge.image?.tiffRepresentation))
@@ -314,6 +317,51 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row.minY, outline.visibleRect.minY - 1)
     }
 
+    func testFolderTitleReclaimsSpaceWithoutMovingFilterOrNewDocument() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = directory.appendingPathComponent("Gallery", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = root.appendingPathComponent("Exhibits.md")
+        try Data().write(to: document)
+        let sidebar = ReviewSidebar()
+        sidebar.onNewDocument = { _ in }
+        sidebar.checkFolder = {}
+        sidebar.findFolder = {}
+        let (filter, _) = try controls(sidebar)
+        let window = NSWindow(contentViewController: sidebar)
+        defer { window.close() }
+        sidebar.setRepositoryRoot(root)
+        sidebar.view.layoutSubtreeIfNeeded()
+        let title = sidebar.locations.menu
+        let favorite = try XCTUnwrap(
+            sidebar.view.subviews.first { $0.identifier?.rawValue == "favoriteDocument" } as? NSButton)
+        let create = try XCTUnwrap(sidebar.view.subviews.first { $0.identifier?.rawValue == "newDocument" })
+        let initialTitle = title.frame
+        let originalFilter = filter.frame
+        let originalCreate = create.frame
+        XCTAssertTrue(favorite.isHidden)
+        XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width)
+        try await captureExploreWindow(window, named: "files-folder")
+        sidebar.revealFile(document)
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertFalse(favorite.isHidden)
+        XCTAssertFalse(title.frame.intersects(favorite.frame))
+        XCTAssertFalse(create.frame.intersects(filter.frame))
+        XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width)
+        XCTAssertFalse(filter.frame.intersects(favorite.frame))
+        XCTAssertLessThan(title.frame.width, initialTitle.width)
+        XCTAssertEqual(filter.frame, originalFilter)
+        XCTAssertEqual(create.frame, originalCreate)
+        try await captureExploreWindow(window, named: "files-document")
+        sidebar.fileMoved(from: document, to: nil)
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(favorite.isHidden)
+        XCTAssertEqual(title.frame, initialTitle)
+    }
+
     func testFileFilterStaysInPlaceWhenWindowHeightChanges() throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
@@ -322,6 +370,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setRepositoryRoot(root)
         sidebar.setChangedFiles([(root.appendingPathComponent("Notes.md"), .modified)], root: root)
         XCTAssertEqual(menu.numberOfItems, 4)
+        XCTAssertEqual(menu.toolTip, sidebarString("All files"))
         menu.selectItem(at: 1)
         try activate(menu)
         for height: CGFloat in [720, 420] {
@@ -330,9 +379,38 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertFalse(menu.isHidden)
             XCTAssertTrue(sidebar.isShowingChangedFiles)
             XCTAssertEqual(menu.selectedItem?.toolTip, sidebarString("Changed files") + " (1)")
+            XCTAssertEqual(menu.toolTip, menu.selectedItem?.toolTip)
             XCTAssertEqual(outline.numberOfRows, 1)
-            XCTAssertLessThanOrEqual(sidebar.locations.menu.frame.maxX, menu.frame.minX)
+            let location = sidebar.locations.menu.frame
+            if sidebar.view.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertLessThanOrEqual(menu.frame.maxX, location.minX)
+            } else {
+                XCTAssertLessThanOrEqual(location.maxX, menu.frame.minX)
+            }
         }
+        sidebar.setChangedFiles(nil, root: root, loading: true)
+        XCTAssertEqual(menu.toolTip, localized("comparison.loading"))
+        menu.selectItem(at: 3)
+        try activate(menu)
+        XCTAssertEqual(menu.toolTip, sidebarString("Favorites"))
+        XCTAssertEqual(menu.accessibilityHelp(), sidebarString("Favorites"))
+    }
+
+    func testFolderSearchTracksItsAvailabilityWhileTheFolderStaysOpen() throws {
+        _ = NSApplication.shared
+        let sidebar = ReviewSidebar()
+        sidebar.setRepositoryRoot(URL(fileURLWithPath: "/sample-docs", isDirectory: true))
+        var requests = 0
+        sidebar.findFolder = { requests += 1 }
+        let find = try XCTUnwrap(
+            sidebar.view.subviews.compactMap { $0 as? NSStackView }
+                .flatMap(\.arrangedSubviews).compactMap { $0 as? NSButton }
+                .first { $0.accessibilityLabel() == flowString("find") })
+        XCTAssertFalse(find.isHidden)
+        try activate(find)
+        XCTAssertEqual(requests, 1)
+        sidebar.findFolder = nil
+        XCTAssertTrue(find.isHidden)
     }
 
     func testAllFilesMergesDiskAndGitAndRespectsScopeAndNotes() async throws {
@@ -593,7 +671,11 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertFalse(create.isHidden)
         XCTAssertNotNil(create.image)
         XCTAssertTrue(create.toolTip?.contains("⌘N") == true)
-        XCTAssertGreaterThan(sidebar.locations.menu.bounds.width, 60)
+        let locations = sidebar.locations.menu
+        XCTAssertFalse(locations.visibleRect.isEmpty)
+        XCTAssertFalse(
+            locations.convert(locations.bounds, to: sidebar.view).intersects(
+                create.convert(create.bounds, to: sidebar.view)))
         let center = NSPoint(x: create.frame.midX, y: create.frame.midY)
         XCTAssertTrue(sidebar.view.hitTest(sidebar.view.convert(center, to: sidebar.view.superview)) === create)
         XCTAssertEqual(sidebar.draftDirectory?.path, root.path)
@@ -603,18 +685,117 @@ final class ReviewSidebarTests: XCTestCase {
         try activate(create)
         let folderMenu = try menu(at: 0, in: outline)
         let item = try XCTUnwrap(folderMenu.item(withTitle: writingString("newDocument")))
+        XCTAssertNil(item.subtitle)
         folderMenu.performActionForItem(at: folderMenu.index(of: item))
         XCTAssertEqual(outline.selectedRow, 2)
         outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         try activate(outline)
         try activate(create)
         XCTAssertEqual(requests.map(\.path), [parent.path, target.path, target.path])
+        sidebar.onOpenSeparately = { _, _ in XCTFail("New Document should create a sibling") }
+        sidebar.onRenameFile = { _ in XCTFail("New Document should leave the original in place") }
+        sidebar.onTrashFile = { _ in XCTFail("New Document should leave the original in place") }
+        let fileMenu = try menu(at: 2, in: outline)
+        let sibling = try XCTUnwrap(fileMenu.item(withTitle: writingString("newDocument")))
+        XCTAssertEqual(fileMenu.items.first?.title, sidebarString("Open in New Tab"))
+        XCTAssertEqual(fileMenu.items.last?.title, localized("trash", table: "Files"))
+        let rename = try XCTUnwrap(fileMenu.item(withTitle: localized("rename", table: "Files")))
+        XCTAssertLessThan(fileMenu.index(of: rename), fileMenu.index(of: sibling))
+        XCTAssertEqual(sibling.subtitle, parent.lastPathComponent)
+        XCTAssertEqual(sibling.toolTip, parent.path)
+        fileMenu.performActionForItem(at: fileMenu.index(of: sibling))
+        XCTAssertEqual(requests.map(\.path), [parent.path, target.path, target.path, parent.path])
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertEqual(sidebar.draftDirectory?.path, target.path)
         try FileManager.default.removeItem(at: target)
         try FileManager.default.createSymbolicLink(at: target, withDestinationURL: root.deletingLastPathComponent())
         folderMenu.performActionForItem(at: folderMenu.index(of: item))
-        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(requests.count, 4)
         XCTAssertEqual(sidebar.draftDirectory?.path, parent.path)
         try FileManager.default.removeItem(at: current)
+        XCTAssertEqual(sidebar.draftDirectory?.path, root.path)
+    }
+
+    func testFolderActionsFollowTheSelectedFolderThroughRefresh() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: temporary)
+        }
+        let root = temporary.appendingPathComponent("Library", isDirectory: true)
+        let folder = root.appendingPathComponent("Workshops", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("Welcome.md")
+        try Data("# Welcome".utf8).write(to: file)
+        try Data("# Schedule".utf8).write(to: folder.appendingPathComponent("Schedule.md"))
+        let sidebar = ReviewSidebar(defaults: defaults)
+        let (_, outline) = try controls(sidebar)
+        let window = NSWindow(contentViewController: sidebar)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 235, height: 320))
+        var drafts = [URL]()
+        sidebar.onNewDocument = { drafts.append($0) }
+        sidebar.onRenameFile = { _ in XCTFail("Folders cannot be renamed as documents") }
+        sidebar.onTrashFile = { _ in XCTFail("Folders cannot be trashed as documents") }
+        sidebar.setRepositoryRoot(root)
+        sidebar.revealFile(file)
+        for _ in 0..<100 where outline.selectedRow != 1 { try await Task.sleep(for: .milliseconds(10)) }
+        let menu = try menu(at: 0, in: outline)
+        let copy = try XCTUnwrap(menu.item(withTitle: localized("copyPath", table: "Files")))
+        let reveal = try XCTUnwrap(menu.item(withTitle: localized("Show in Finder")))
+        for item in [copy, reveal] {
+            let target = try XCTUnwrap(item.representedObject as? URL)
+            XCTAssertEqual(target.path, folder.path)
+            XCTAssertTrue(target.hasDirectoryPath)
+            XCTAssertNotNil(item.image)
+        }
+        XCTAssertNil(menu.item(withTitle: localized("rename", table: "Files")))
+        XCTAssertNil(menu.item(withTitle: localized("trash", table: "Files")))
+        XCTAssertEqual(outline.selectedRow, 1)
+        outline.selectRowIndexes([0], byExtendingSelection: false)
+        try activate(outline)
+        sidebar.setChangedFiles([(file, .modified)], root: root)
+        XCTAssertEqual(outline.selectedRow, 0)
+        sidebar.refreshFiles()
+        for _ in 0..<100 where outline.selectedRow < 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(outline.selectedRow, 0)
+        let item = try XCTUnwrap(outline.item(atRow: 0))
+        XCTAssertFalse(outline.isItemExpanded(item))
+        let files = try XCTUnwrap(sidebar.children.compactMap { $0 as? RepoFilesSidebar }.first)
+        XCTAssertNil(files.outlineView(outline, pasteboardWriterForItem: item))
+        XCTAssertTrue(window.makeFirstResponder(outline))
+        let create = try XCTUnwrap(
+            sidebar.view.subviews.first { $0.identifier?.rawValue == "newDocument" } as? NSButton)
+        try activate(create)
+        XCTAssertEqual(drafts, [folder])
+
+        // Check the actual shortcut without touching the user's clipboard.
+        let shortcut = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: copy.keyEquivalentModifierMask, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: copy.keyEquivalent,
+                charactersIgnoringModifiers: copy.keyEquivalent, isARepeat: false, keyCode: 8))
+        var copied = [URL]()
+        let dispatch = files.fileCommand
+        files.fileCommand = { command, url in
+            XCTAssertEqual(command, .copyPath)
+            copied.append(url)
+            return true
+        }
+        XCTAssertTrue(outline.performKeyEquivalent(with: shortcut))
+        XCTAssertEqual(copied, [folder])
+        files.fileCommand = dispatch
+        // The native selection material requires a compositor. Capture the
+        // refreshed, unselected tree for offline layout review.
+        outline.deselectAll(nil)
+        try await captureExploreWindow(window, named: "files-folder-refresh")
+        outline.selectRowIndexes([0], byExtendingSelection: false)
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertNil(outline.menu(for: shortcut))
         XCTAssertEqual(sidebar.draftDirectory?.path, root.path)
     }
 
@@ -862,9 +1043,9 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertEqual(outline.numberOfRows, 1)
         }
         defaults.set("keep", forKey: "ReaderRecentFilesPreference")
-        XCTAssertTrue(ReviewSidebar.hasRecents(defaults: defaults))
-        ReviewSidebar.clearRecents(defaults: defaults)
-        XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+        XCTAssertTrue(WorkspaceFiles.hasRecents(defaults: defaults))
+        WorkspaceFiles.clearRecents(defaults: defaults)
+        XCTAssertFalse(WorkspaceFiles.hasRecents(defaults: defaults))
         XCTAssertEqual(defaults.string(forKey: "ReaderRecentFilesPreference"), "keep")
         for sidebar in sidebars {
             let (scope, outline) = try controls(sidebar)

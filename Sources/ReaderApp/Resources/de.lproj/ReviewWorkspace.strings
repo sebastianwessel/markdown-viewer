@@ -93,3 +93,5 @@
 "No requests in this comparison" = "Keine Anfragen in diesem Vergleich";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "Stelle in einer geänderten Datei eine Frage oder bitte darum, etwas zu ändern oder beizubehalten. Beende den Vergleich, um ein Review für den ganzen Ordner vorzubereiten.";
 "Wait for the comparison to load, then reopen Prepare Review." = "Warte, bis der Vergleich geladen ist, und öffne „Feedback vorbereiten“ erneut.";
+"Linked requests" = "Verknüpfte Anfragen";
+"Check linked passages" = "Verknüpfte Textstellen prüfen";

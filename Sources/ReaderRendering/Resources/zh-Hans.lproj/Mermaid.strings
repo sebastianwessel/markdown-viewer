@@ -1,0 +1,10 @@
+"parse" = "Mermaid 无法读取此图。";
+"draw" = "Mermaid 无法绘制此图。";
+"configuration" = "此图使用应用的布局和主题，未采用自定义设置。";
+"interaction" = "已停用 Mermaid 交互式链接和操作。";
+"missingBrace" = "请用 } 结束 accDescr 块。";
+"sequenceStatement" = "时序图中有不支持的语句。";
+"styling" = "此图采用应用的颜色和线条样式。";
+"flowchart" = "流程图";
+"sequence" = "时序图";
+"line" = "Mermaid，第 %d 行";

@@ -1,0 +1,3 @@
+"chooseRepository" = "Choisir un dépôt";
+"repositoryHint" = "Choisissez le dossier local de votre dépôt GitHub.";
+"authorizeFolder" = "Choisissez « %@ » pour parcourir ses fichiers Markdown ou sélectionnez un autre dossier.";

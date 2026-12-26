@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class AnnotationStateTests: XCTestCase {
-    func testAnnotationCommandsFollowReadingContextAndAvoidDuplicateHighlight() throws {
+    func testCommentCommandsRespectReadingContextAndExistingPrivateReferences() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -29,28 +29,29 @@ final class AnnotationStateTests: XCTestCase {
         let comment = review.makeCommentItem(identifier: .init("comment"))
         let menu = NSMenu()
         review.populateMenu(menu)
-        let highlight = try XCTUnwrap(menu.item(withTitle: reviewString("Highlight Privately")))
+        XCTAssertNil(menu.item(withTitle: "Highlight Privately"))
+        let add = try XCTUnwrap(menu.item(withTitle: reviewString("Add Comment…")))
         let delete = try XCTUnwrap(menu.items.first { $0.title == reviewString("Delete Annotation") })
         let store = ReviewStore(document: url)
 
         XCTAssertFalse(comment.isEnabled)
-        XCTAssertFalse(review.validateMenuItem(highlight))
+        XCTAssertFalse(review.validateMenuItem(add))
         let selection = (reader.textView.string as NSString).range(of: "ridge")
         reader.textView.selectedRanges = [NSValue(range: NSRange(location: 1, length: 3)), NSValue(range: selection)]
         XCTAssertNil(reader.selectionActions?())
         XCTAssertFalse(comment.isEnabled)
-        XCTAssertFalse(review.validateMenuItem(highlight))
+        XCTAssertFalse(review.validateMenuItem(add))
         XCTAssertEqual(comment.toolTip, guidanceString("Select one continuous passage to comment."))
         reader.textView.setSelectedRange(selection)
         XCTAssertTrue(comment.isEnabled)
-        XCTAssertTrue(review.validateMenuItem(highlight))
-        for _ in 0..<2 {
-            sidebar.setNotesVisible(false)
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(highlight.action), to: highlight.target, from: highlight))
-            XCTAssertTrue(sidebar.isShowingNotes)
-            XCTAssertEqual(sidebar.selectedNote, try store.load().first)
-            XCTAssertEqual(reader.textView.selectedRange(), selection)
-        }
+        XCTAssertTrue(review.validateMenuItem(add))
+        // References saved by older versions stay private and navigable.
+        let prior = try XCTUnwrap(ReviewCaptureContext(reader: reader, raw: source).capture())
+        try store.update { $0.append(prior) }
+        review.reload()
+        sidebar.setNotesVisible(true)
+        sidebar.revealNote(prior.id)
+        XCTAssertEqual(reader.textView.selectedRange(), selection)
         let saved = try XCTUnwrap(store.load().first)
         XCTAssertEqual(try store.load().count, 1)
         XCTAssertFalse(ReviewDraft.shareable(saved))
@@ -64,7 +65,7 @@ final class AnnotationStateTests: XCTestCase {
         XCTAssertFalse(comment.isEnabled)
         XCTAssertEqual(
             comment.toolTip, reviewString("Select a passage in one revision. Use Side by Side for removed text."))
-        XCTAssertFalse(review.validateMenuItem(highlight))
+        XCTAssertFalse(review.validateMenuItem(add))
         XCTAssertFalse(review.validateMenuItem(delete))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(delete.action), to: delete.target, from: delete))
         XCTAssertEqual(try store.load(), [saved])
@@ -76,7 +77,10 @@ final class AnnotationStateTests: XCTestCase {
         let oldRange = (source as NSString).range(of: "ridge")
         earlier.textView.setSelectedRange(oldRange)
         XCTAssertTrue(comment.isEnabled)
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(highlight.action), to: highlight.target, from: highlight))
+        let older = try XCTUnwrap(before.capture())
+        try store.update { $0.append(older) }
+        review.reload()
+        sidebar.revealNote(older.id)
         let snapshot = try XCTUnwrap(sidebar.selectedNote)
         XCTAssertNotEqual(saved.id, snapshot.id)
         XCTAssertEqual(snapshot.source?.side, "previous")
@@ -109,7 +113,7 @@ final class AnnotationStateTests: XCTestCase {
         let whitespace = (reader.textView.string as NSString).range(of: " ")
         reader.textView.setSelectedRange(whitespace)
         XCTAssertFalse(comment.isEnabled)
-        XCTAssertFalse(review.validateMenuItem(highlight))
+        XCTAssertFalse(review.validateMenuItem(add))
         review.closeDocument()
         XCTAssertFalse(comment.isEnabled)
         var actions: [String] = []

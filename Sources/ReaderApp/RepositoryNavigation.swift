@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ReaderRendering
 
 private func navigationString(_ key: String) -> String {
     localized(key, table: "RepositoryNavigation")
@@ -11,7 +12,7 @@ private func navigationString(_ key: String) -> String {
 final class RepositoryNavigation: NSObject {
     final class Item: NSObject {
         enum Kind {
-            case branches, pulls, files, group, manual, retry, failure, status, filter
+            case branches, pulls, files, group, manual, setup, retry, failure, status, filter
             case branch(GitComparisonBranch)
             case pull(GitHubReviewClient.Pull)
         }
@@ -20,6 +21,7 @@ final class RepositoryNavigation: NSObject {
         var title: String
         var help: String?
         var children: [Item]
+        var messageHeight: CGFloat?
         var needsLoad = true
         var task: Task<Void, Never>?
 
@@ -38,6 +40,7 @@ final class RepositoryNavigation: NSObject {
     }
 
     var onOpenPull: ((GitHubReviewClient.Pull?) -> Void)?
+    var onSetup: (() -> Void)?
     var onCompare: ((GitComparisonBranch) -> Void)?
     private let onRootChange: () -> Void
 
@@ -214,7 +217,30 @@ final class RepositoryNavigation: NSObject {
         outline.insertItems(
             at: IndexSet(integersIn: start..<section.children.count), inParent: section, withAnimation: [])
         outline.endUpdates()
+        if let first = rows.first, case .failure = first.kind { resizeMessages() }
         for row in rows where !row.children.isEmpty { outline.expandItem(row) }
+    }
+
+    // AppKit caches row heights. Measure after insertion, when the actual
+    // column width and indentation are available, outside the height delegate.
+    func resizeMessages() {
+        var changed = IndexSet()
+        // A failure replaces the list. Only Pull Requests keeps its manual entry above it.
+        for item in [branches.children.first, pulls.children.dropFirst().first, fileStatus].compactMap({ $0 }) {
+            if item !== fileStatus {
+                guard case .failure = item.kind else { continue }
+            }
+            let row = outline.row(forItem: item)
+            guard row >= 0 else { continue }
+            let width = outline.frameOfCell(atColumn: 0, row: row).width
+            guard width > 0, let cell = messageLabel(item).cell else { continue }
+            let size = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude))
+            let height = max(ReaderChrome.actionSize, ceil(size.height))
+            guard item.messageHeight != height else { continue }
+            item.messageHeight = height
+            changed.insert(row)
+        }
+        if !changed.isEmpty { outline.noteHeightOfRows(withIndexesChanged: changed) }
     }
 
     private func load(_ section: Item) {
@@ -246,12 +272,17 @@ final class RepositoryNavigation: NSObject {
                     children = [hint]
                 }
             } catch {
-                let message =
-                    showPulls
-                    ? (error as? GitHubReviewError ?? .cannotRead).message : navigationString("branchFailure")
+                let failure = error as? GitHubReviewError ?? .cannotRead
+                let message = showPulls ? failure.message : navigationString("branchFailure")
+                children = [Item(.failure, message)]
+                #if !APP_STORE
+                    if showPulls, self?.onSetup != nil, PullRequestGuide.Issue(failure)?.tools == true {
+                        children.append(Item(.setup, assistantString("setup.open")))
+                    }
+                #endif
                 let retry = Item(.retry, navigationString("retry"))
                 retry.help = message
-                children = [Item(.failure, message), retry]
+                children.append(retry)
             }
             guard !Task.isCancelled, let self, let section, self.root == root, outline.isItemExpanded(section) else {
                 return
@@ -291,6 +322,7 @@ final class RepositoryNavigation: NSObject {
         case .branch(let branch): onCompare?(branch)
         case .pull(let pull): onOpenPull?(pull)
         case .manual: onOpenPull?(nil)
+        case .setup: onSetup?()
         case .retry:
             guard let section = outline.parent(forItem: item) as? Item else { return }
             reset(section)
@@ -304,14 +336,17 @@ final class RepositoryNavigation: NSObject {
         if expanded { load(item) } else { reset(item) }
     }
 
+    private func messageLabel(_ item: Item) -> NSTextField {
+        let reason = NSTextField(wrappingLabelWithString: item.title)
+        reason.font = .preferredFont(forTextStyle: .callout)
+        reason.textColor = .secondaryLabelColor
+        reason.toolTip = item.title
+        return reason
+    }
+
     func rowView(_ item: Item) -> NSView {
-        if case .failure = item.kind {
-            let reason = NSTextField(wrappingLabelWithString: item.title)
-            reason.font = .preferredFont(forTextStyle: .callout)
-            reason.textColor = .secondaryLabelColor
-            reason.toolTip = item.title
-            return reason
-        }
+        if item === fileStatus { return messageLabel(item) }
+        if case .failure = item.kind { return messageLabel(item) }
         if case .status = item.kind {
             let message = NSTextField(labelWithString: item.title)
             message.font = .systemFont(ofSize: 11)
@@ -334,17 +369,20 @@ final class RepositoryNavigation: NSObject {
             return field
         }
         let entry: NSButton
-        if case .branch = item.kind {
+        switch item.kind {
+        case .branch:
             let button = BranchButton(title: item.title, target: self, action: #selector(press(_:)))
             button.navigation = self
             button.focusRingType = .exterior
             entry = button
-        } else {
+        case .setup, .manual, .retry:
+            entry = ReaderActionButton(title: item.title, target: self, action: #selector(press(_:)))
+        default:
             entry = NSButton(title: item.title, target: self, action: #selector(press(_:)))
         }
         entry.isBordered = false
         entry.isEnabled = isEnabled || item === files
-        entry.alignment = .left
+        entry.alignment = entry.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
         entry.toolTip = item.help ?? item.title
         entry.cell?.lineBreakMode = .byTruncatingMiddle
         entry.setAccessibilityLabel(item.title)
@@ -358,6 +396,9 @@ final class RepositoryNavigation: NSObject {
         case .branch(let branch):
             entry.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: nil)
             entry.toolTip = String(format: localized("branchPicker.compareWith"), branch.name)
+        case .setup:
+            entry.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+            entry.contentTintColor = .controlAccentColor
         case .retry:
             entry.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
             entry.contentTintColor = .controlAccentColor

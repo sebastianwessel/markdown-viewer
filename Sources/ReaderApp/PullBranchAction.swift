@@ -54,12 +54,7 @@ struct PullBranchAction {
         let pull = preview.pull
         let title = preview.isCurrent ? "fetchPRTitle" : "switchPRTitle"
         alert.messageText = String(format: pullRequestString(title), pull.number)
-        var details = ["\(preview.repository)  ·  @\(preview.login)"]
-        if !preview.isCurrent {
-            details.append(String(format: pullRequestString("switchPRFrom"), preview.currentBranch))
-        }
-        details.append(String(format: pullRequestString("switchPRTo"), pull.head.ref, String(pull.head.sha.prefix(12))))
-        details.append("")
+        var details = [String]()
         if preview.needsFetch { details.append(pullRequestString("fetchPRDetail")) }
         if !preview.isCurrent {
             details.append(
@@ -67,9 +62,28 @@ struct PullBranchAction {
                     preview.localHead == nil
                         ? "switchPRNew" : preview.localHead == pull.head.sha ? "switchPRExisting" : "switchPRAdvance"))
         }
-        alert.informativeText = details.joined(separator: "\n")
-        alert.addButton(withTitle: pullRequestString(preview.isCurrent ? "fetchPR" : "switchPR"))
-        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
+        alert.informativeText = details.joined(separator: " ")
+        // Keep the consequences above the exact, selectable destination. Isolate
+        // names so punctuation and revision IDs stay with the right branch in RTL.
+        var destination = ["\u{2068}\(preview.repository) · @\(preview.login)\u{2069}"]
+        if !preview.isCurrent {
+            destination.append(
+                String(format: pullRequestString("switchPRFrom"), "\u{2068}\(preview.currentBranch)\u{2069}"))
+        }
+        destination.append(
+            String(
+                format: pullRequestString("switchPRTo"), "\u{2068}\(pull.head.ref)\u{2069}",
+                "\u{2066}\(pull.head.sha.prefix(12))\u{2069}"))
+        let context = NSTextField(wrappingLabelWithString: destination.joined(separator: "\n"))
+        context.isSelectable = true
+        context.preferredMaxLayoutWidth = 340
+        context.frame.size = NSSize(width: context.preferredMaxLayoutWidth, height: context.intrinsicContentSize.height)
+        alert.accessoryView = context
+        let confirm = alert.addButton(withTitle: pullRequestString(preview.isCurrent ? "fetchPR" : "switchPR"))
+        let cancel = alert.addButton(withTitle: reviewString("Cancel"))
+        alert.layout()
+        confirm.keyEquivalent = "\r"
+        cancel.keyEquivalent = "\u{1b}"
         return alert
     }
 }

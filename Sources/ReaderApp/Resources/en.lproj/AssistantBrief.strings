@@ -1,0 +1,17 @@
+"proposals" = "Proposed edits";
+"conflicts" = "Contradictions";
+"questions" = "Open questions";
+"risks" = "Risks";
+"tasks" = "Tasks";
+"updates" = "What changed";
+"decisions" = "Decisions and clarifications";
+"facts" = "Key facts and context";
+"close" = "Close overview";
+"open" = "Open overview";
+"pull" = "Pull request · Current file";
+"answer" = "Answer in chat";
+"clarify" = "Clarify in chat";
+"ask" = "Explain in chat";
+"openCount" = "%ld open";
+"nextOpen" = "Next open item";
+"finished" = "No open findings in this review. Recheck the text after editing.";

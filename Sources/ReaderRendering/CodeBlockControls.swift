@@ -36,7 +36,7 @@ struct ReaderCodeBlock {
 }
 
 @MainActor
-final class CodeCopyButton: NSButton {
+final class CodeCopyButton: ReaderActionButton {
     private let block: ReaderCodeBlock
     private var feedback: Task<Void, Never>?
 

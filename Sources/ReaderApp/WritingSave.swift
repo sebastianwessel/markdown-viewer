@@ -4,7 +4,12 @@ import ReaderRendering
 extension WritingWindow {
     func activate() {
         if NSApp.isRunning || host?.isVisible == true { host?.makeKeyAndOrderFront(nil) }
-        if host?.attachedSheet == nil { host?.makeFirstResponder(editor) }
+        guard let owner = readerOwner, owner.writer === self, owner.canVisitWorkspaceSource else { return }
+        if owner.workspaceDestination != .work { owner.showWorkspace(.work) }
+        guard owner.workspaceDestination == .work else { return }
+        owner.closeReviewBrief()
+        showEditor()
+        host?.makeFirstResponder(visibleText)
     }
 
     @objc func saveMarkdown(_ sender: Any?) { save(asCopy: false) { _ in } }
@@ -16,6 +21,7 @@ extension WritingWindow {
 
     var canRevertToSaved: Bool {
         canPerformCommands && editor.isEditable && hasChanges && readerOwner?.writer === self
+            && readerOwner?.workspaceDestination == .work && readerOwner?.reviewContent == nil
     }
 
     @objc func revertToSaved(_ sender: Any?) {
@@ -23,7 +29,7 @@ extension WritingWindow {
         let original = draft
         let text = editor.string
         let untitled = original.fileURL == nil
-        let action = writingString(untitled ? "discardAction" : "revertAction")
+        let action = writingString("discardAction")
         let alert = NSAlert.reviewConfirmation(
             String(format: writingString("discardQuestion"), window.title),
             detail: writingString(untitled ? "discardDetail" : "revertDetail"),
@@ -41,6 +47,7 @@ extension WritingWindow {
                 else { return }
                 do {
                     let saved = try result.get()
+                    showEditor()
                     let offset = min(editor.selectedRange().location, saved.text.utf16.count)
                     let caret = NSRange(location: offset, length: 0)
                     adoptRevertedDraft(saved)
@@ -58,13 +65,24 @@ extension WritingWindow {
                     editor.scrollRangeToVisible(editor.selectedRange())
                     updateWritingToolbar()
                 } catch {
-                    let failure = NSAlert()
-                    failure.messageText = writingString("revertFailed")
-                    failure.informativeText = error.localizedDescription
-                    _ = await failure.beginSheetModal(for: window)
+                    guard let url = original.fileURL else { return }
+                    offerCopy(of: url, title: "revertFailed", detail: error.localizedDescription) { _ in }
                 }
             }
         }
+    }
+
+    static func suggestedName(for source: String, fallback: String) -> String {
+        guard let heading = ReaderDraftOutline(source: source).headings.first(where: { $0.level == 1 }) else {
+            return fallback
+        }
+        let unsafe = CharacterSet(charactersIn: "/:").union(.controlCharacters)
+        let name = heading.title.components(separatedBy: unsafe).flatMap { $0.split(whereSeparator: \.isWhitespace) }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        guard !name.isEmpty else { return fallback }
+        let filename = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+        return filename.utf8.count <= NAME_MAX ? filename : fallback
     }
 
     func save(asCopy: Bool, completion: @escaping (Bool) -> Void) {
@@ -76,12 +94,17 @@ extension WritingWindow {
             write(to: url, completion: completion)
             return
         }
+        chooseDestination(startingAt: draft.fileURL, in: window, completion: completion)
+    }
+
+    private func chooseDestination(startingAt url: URL?, in window: NSWindow, completion: @escaping (Bool) -> Void) {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
-        panel.directoryURL = draft.fileURL?.deletingLastPathComponent() ?? directory
+        panel.directoryURL = url?.deletingLastPathComponent() ?? directory
         panel.allowedContentTypes = ReaderView.markdownContentTypes
         // AppKit supplies the preferred Markdown extension for an untitled draft.
-        panel.nameFieldStringValue = draft.fileURL?.lastPathComponent ?? window.title
+        panel.nameFieldStringValue =
+            url?.lastPathComponent ?? Self.suggestedName(for: editor.string, fallback: window.title)
         panel.isExtensionHidden = false
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else {
@@ -92,58 +115,91 @@ extension WritingWindow {
         }
     }
 
+    // This is a suggestion only. The system panel still confirms replacement
+    // and write(to:) rechecks the chosen destination against open editors.
+    nonisolated static func suggestedCopy(of url: URL) -> URL {
+        let folder = url.deletingLastPathComponent()
+        var stem = url.deletingPathExtension().lastPathComponent
+        var number = 2
+        while true {
+            let suffix = " \(number).\(url.pathExtension)"
+            while stem.utf8.count + suffix.utf8.count > NAME_MAX, !stem.isEmpty { stem.removeLast() }
+            let candidate = folder.appendingPathComponent(stem + suffix)
+            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            number += 1
+        }
+    }
+
+    private func offerCopy(of url: URL, title: String, detail: String, completion: @escaping (Bool) -> Void) {
+        guard let window = host else { return completion(false) }
+        let alert = NSAlert()
+        alert.messageText = String(format: writingString(title), "⁨" + url.lastPathComponent + "⁩")
+        alert.informativeText = detail
+        alert.addButton(withTitle: writingString("saveAs"))
+        alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return completion(false) }
+            Task { @MainActor in
+                let copy = await Task.detached(priority: .userInitiated) { Self.suggestedCopy(of: url) }.value
+                guard let self, self.host === window, self.canPerformCommands else { return completion(false) }
+                self.chooseDestination(startingAt: copy, in: window, completion: completion)
+            }
+        }
+    }
+
     func write(to url: URL, replacing: Bool = false, completion: @escaping (Bool) -> Void) {
-        guard let window = host, !isSaving, !editor.hasMarkedText() else {
+        guard host != nil, !isSaving, !editor.hasMarkedText() else {
             completion(false)
             return
         }
         guard maySave?(url) != false else {
-            let alert = NSAlert()
-            alert.messageText = writingString("alreadyEditing")
-            alert.informativeText = writingString("alreadyEditingDetail")
-            alert.beginSheetModal(for: window) { _ in completion(false) }
+            offerCopy(
+                of: url, title: "alreadyEditing", detail: writingString("alreadyEditingDetail"), completion: completion)
             return
         }
         let current = draft
         let text = editor.string
         pendingDestination = url
+        guidance?.updateProgress()
         editor.isEditable = false
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     var updated = current
-                    try updated.save(text, to: url, replacingExisting: replacing)
-                    return updated
+                    let previous = try updated.save(text, to: url, replacingExisting: replacing)
+                    return (updated, previous)
                 }
             }.value
             pendingDestination = nil
+            guidance?.updateProgress()
             editor.isEditable = true
             switch result {
-            case .success(let saved):
+            case .success(let (saved, previous)):
                 didSave(saved)
+                if previous != saved.savedBytes {
+                    readerOwner?.checkSavedChanges([.init(url: url, before: previous, after: saved.savedBytes)])
+                }
                 editor.breakUndoCoalescing()
                 completion(!hasChanges)
             case .failure(let error):
-                let alert = NSAlert()
-                alert.messageText = writingString("saveFailed")
-                alert.informativeText = error.localizedDescription
-                alert.addButton(withTitle: writingString("saveAs"))
-                alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
-                alert.beginSheetModal(for: window) { response in
-                    guard response == .alertFirstButtonReturn else {
-                        completion(false)
-                        return
-                    }
-                    DispatchQueue.main.async { self.save(asCopy: true, completion: completion) }
-                }
+                let changed = error as? MarkdownDraft.Failure == .conflict && current.fileURL == url
+                let detail = changed ? writingString("saveConflict") : error.localizedDescription
+                offerCopy(of: url, title: "saveFailed", detail: detail, completion: completion)
             }
         }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
+    func windowShouldClose(_ sender: NSWindow, afterConfirmation: @escaping () -> Void = {}) -> Bool {
         guard canPerformCommands else { return false }
         guard hasChanges else { return true }
-        confirmClose { [weak self] close in if close { self?.host?.close() } }
+        confirmClose { [weak self] close in
+            guard close, let host = self?.host else { return }
+            // AppKit can still have the confirmation sheet attached here.
+            DispatchQueue.main.async {
+                afterConfirmation()
+                host.close()
+            }
+        }
         return false
     }
 
@@ -258,7 +314,18 @@ final class WritingSessions {
     }
 
     func filterPullUpdate(_ preview: PullUpdatePreview, sheetHost: NSWindow?) throws -> PullUpdatePreview {
-        try preview.filteringFiles { canInclude($0, root: preview.root, sheetHost: sheetHost) }
+        var result = try preview.filteringFiles { canInclude($0, root: preview.root, sheetHost: sheetHost) }
+        // A tab edited only in memory has no Git diff. Count these too, without
+        // putting draft text or unrelated paths into the publication preview.
+        let checkout = key(preview.root)
+        result.unsavedTabs =
+            windows.values.filter { writer in
+                guard writer.hasChanges || writer.editor.hasMarkedText(), let url = writer.draft.fileURL,
+                    key(url).hasPrefix(checkout + "/")
+                else { return false }
+                return GitInspection.root(containing: url.deletingLastPathComponent()).map(key) == checkout
+            }.count
+        return result
     }
 
     func pullUpdateWriters(_ preview: PullUpdatePreview) -> [String: ObjectIdentifier] {
@@ -287,7 +354,7 @@ final class WritingSessions {
     func didPublishPullUpdate(
         _ preview: PullUpdatePreview, head: String, sheetHost: NSWindow?, skipSource: ReaderWindow? = nil
     ) {
-        let included = Set(preview.selectedFiles.map(\.path))
+        let included = preview.fullyIncludedPaths
         var refreshed = Set<ObjectIdentifier>()
         for writer in windows.values {
             guard let pull = writer.reviewPull, pull.number == preview.number,

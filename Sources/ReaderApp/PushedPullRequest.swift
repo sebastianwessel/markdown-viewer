@@ -11,14 +11,30 @@ struct PushedPullRequest {
 
 extension GitHubReviewClient {
     struct GitReference: Decodable {
-        struct Object: Decodable { let sha: String }
+        struct Object: Decodable {
+            let sha: String
+            let type: String
+        }
+        let ref: String
         let object: Object
+
+        var isBranch: Bool {
+            ref.hasPrefix("refs/heads/") && object.type == "commit" && GitInspection.isCommitID(object.sha)
+                && !object.sha.allSatisfy({ $0 == "0" })
+        }
+
+        func matches(branch: String) -> Bool {
+            isBranch && ref.utf8.elementsEqual(("refs/heads/" + branch).utf8)
+        }
     }
 
+    /// Two branches can point to the same commit. Check the returned byte
+    /// spelling before using a ref to authorize a checkout, push or retry.
     func remoteRevision(repository: String, branch: String) throws -> String {
         guard let path = branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
         else { throw PullRequestWorkspaceError.invalid }
         let ref: GitReference = try read("repos/\(repository)/git/ref/heads/\(path)")
+        guard ref.matches(branch: branch) else { throw GitHubReviewError.stale }
         return ref.object.sha
     }
 
@@ -65,14 +81,12 @@ extension GitHubReviewClient {
     }
 
     func createPushedPullRequest(_ draft: PushedPullRequest, title: String, body: String) throws -> URL {
+        if let issue = PullCreationDetails.contentIssue(title: title, body: body) { throw issue }
         let current = try preparePushedPullRequest()
         guard current.repository == draft.repository, current.base.utf8.elementsEqual(draft.base.utf8),
             current.head.utf8.elementsEqual(draft.head.utf8),
             current.baseSHA == draft.baseSHA, current.headSHA == draft.headSHA, current.login == draft.login
         else { throw GitHubReviewError.stale }
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw PullRequestWorkspaceError.invalid
-        }
         return try publishPullRequest(draft, title: title, body: body)
     }
 }

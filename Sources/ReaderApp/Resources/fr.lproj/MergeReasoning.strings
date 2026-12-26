@@ -1,0 +1,12 @@
+"explain" = "Expliquer ce choix";
+"scope" = "Ce passage uniquement, en trois versions";
+"task" = "Explique l’effet des deux modifications sur les lecteurs. Que doit décider l’équipe ? Propose une formulation pour chaque option.";
+"original" = "Original";
+"proposed" = "Pull request";
+"team" = "Branche cible";
+"interpretation" = "Interprétation de l’assistant";
+"ifProposed" = "Si nous gardons la proposition";
+"ifTeam" = "Si nous gardons la règle de l’équipe";
+"edit" = "Modifier comme brouillon privé";
+"unverified" = "Impossible de vérifier l’explication à partir des deux versions. Comparez les passages ou réessayez.";
+"reviewConflict" = "Examiner le conflit";

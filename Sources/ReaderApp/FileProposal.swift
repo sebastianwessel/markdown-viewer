@@ -20,40 +20,32 @@ struct FileProposal: Sendable {
     let baseCommit: String
 
     @MainActor
-    func creationConfirmation(file: URL, branch: String, login: String?) throws -> NSAlert {
+    static func creationReceipt(_ url: URL, pasteboard: NSPasteboard = .general) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = proposalString("createTitle")
-        let account = login.map { "@" + $0 } ?? proposalString("accountUnavailable")
-        alert.informativeText = [
-            "\(repository) • \(branch) → \(self.branch)", account, "Add \(path)",
-            proposalString(login == nil ? "detail" : "createDetail"),
-        ].joined(separator: "\n")
-        let preview = ReaderView()
-        preview.frame.size = NSSize(width: 440, height: 160)
-        preview.allowsRemoteImages = false
-        preview.setAccessibilityLabel(proposalString("preview"))
-        try preview.showDocument(markdown, at: file)
-        let source = NSTextView.scrollableTextView()
-        source.frame.size = NSSize(width: 440, height: 120)
-        let text = source.documentView as! NSTextView
-        text.isEditable = false
-        text.isRichText = false
-        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.string = markdown
-        text.setAccessibilityLabel(proposalString("preview"))
-        let stack = NSStackView(views: [preview, source])
-        stack.orientation = .vertical
-        stack.spacing = 8
-        stack.frame.size = NSSize(width: 440, height: 288)
-        preview.widthAnchor.constraint(equalToConstant: 440).isActive = true
-        preview.heightAnchor.constraint(equalToConstant: 160).isActive = true
-        source.widthAnchor.constraint(equalToConstant: 440).isActive = true
-        source.heightAnchor.constraint(equalToConstant: 120).isActive = true
-        alert.accessoryView = stack
-        if login != nil { alert.addButton(withTitle: proposalString("createAction")) }
-        alert.addButton(withTitle: proposalString("continue"))
-        alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+        alert.messageText = proposalString("created")
+        alert.icon = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+        alert.informativeText = localized("browserError", table: "ProblemReporter")
+        alert.accessoryView = CopyableAlertValue(url.absoluteString, pasteboard: pasteboard)
+        alert.addButton(withTitle: sidebarString("Done"))
         return alert
+    }
+
+    @MainActor
+    func checkUnconfirmedCreation(
+        branch: String, open: (URL) -> Bool = { NSWorkspace.shared.open($0) },
+        present: (NSAlert) async -> NSApplication.ModalResponse
+    ) async {
+        let alert = NSAlert()
+        alert.messageText = proposalString("creationFailed")
+        alert.informativeText = proposalString("creationUncertain") + "\n\n\u{2068}\(repository) • \(branch)\u{2069}"
+        alert.addButton(withTitle: proposalString("openRepository"))
+        alert.addButton(withTitle: sidebarString("Done")).keyEquivalent = "\u{1b}"
+        guard await present(alert) == .alertFirstButtonReturn,
+            let url = URL(string: "https://github.com/\(repository)/branches"), !open(url)
+        else { return }
+        let fallback = ProblemReporter.browserError(url)
+        fallback.informativeText = alert.informativeText
+        _ = await present(fallback)
     }
 
     @MainActor
@@ -69,6 +61,128 @@ struct FileProposal: Sendable {
         guard url == current.url, markdown.utf8.elementsEqual(current.markdown.utf8) else { throw Failure.changed }
         guard copy(markdown) else { throw Failure.clipboard }
         guard open(url) else { throw Failure.browser }
+    }
+}
+
+/// Switching the presentation keeps each scroll position and does not
+/// restart the outgoing check. Both public choices require an explicit action.
+@MainActor
+final class FileProposalSheet: NSObject {
+    enum Decision { case publish, copyAndOpen }
+
+    let panel = NSPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 456),
+        styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    let destination = NSTextField(wrappingLabelWithString: "")
+    let choice = NSSegmentedControl()
+    let rendered = ReaderView()
+    let source = NSTextView.scrollableTextView()
+    let publish = ReviewSubmissionButton()
+    let copyAndOpen = NSButton()
+    let cancel = NSButton()
+    private(set) var decision: Decision?
+
+    init(
+        proposal: FileProposal, file: URL, branch: String, login: String?, integrity: PullIntegrityBar? = nil
+    ) throws {
+        super.init()
+        panel.isReleasedWhenClosed = false
+        panel.title = login == nil ? pullRequestString("createButton") : proposalString("createTitle")
+        let title = NSTextField(labelWithString: panel.title)
+        title.font = ReviewSheetLayout.headingFont
+        let account = login.map { "@" + $0 } ?? proposalString("accountUnavailable")
+        let target = login == nil ? proposal.branch : "\(branch) → \(proposal.branch)"
+        destination.stringValue = "\(proposal.repository) • \(target)\n\(account)"
+        destination.isSelectable = true
+        let detail = NSTextField(wrappingLabelWithString: proposalString(login == nil ? "detail" : "createDetail"))
+        detail.textColor = .secondaryLabelColor
+
+        let name = NSTextField(labelWithString: proposal.path)
+        name.toolTip = proposal.path
+        name.font = .preferredFont(forTextStyle: .headline)
+        name.lineBreakMode = .byTruncatingMiddle
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        DocumentChangesView.configureRendering(
+            choice, revision: proposalString("preview"), target: self, action: #selector(switchPreview))
+        let header = NSStackView(views: [name, NSView(), choice])
+        header.alignment = .centerY
+        header.spacing = ReaderChrome.gap
+        let size = NSSize(width: 440, height: 202)
+        let box = NSView(frame: NSRect(origin: .zero, size: size))
+        for view in [rendered, source] {
+            view.frame = box.bounds
+            view.autoresizingMask = [.width, .height]
+            box.addSubview(view)
+        }
+        rendered.allowsRemoteImages = false
+        rendered.setAccessibilityLabel(DocumentChangesView.RenderMode.rendered.title)
+        try rendered.showDocument(proposal.markdown, at: file)
+        if let text = source.documentView as? NSTextView {
+            text.isEditable = false
+            text.isRichText = false
+            text.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            text.textContainerInset = NSSize(width: ReaderChrome.gap, height: ReaderChrome.gap)
+            text.string = proposal.markdown
+            text.setAccessibilityLabel(DocumentChangesView.RenderMode.raw.title)
+        }
+        switchPreview()
+        cancel.title = writingString("cancel")
+        cancel.target = self
+        cancel.action = #selector(closeSheet)
+        cancel.keyEquivalent = "\u{1b}"
+        copyAndOpen.title = proposalString("continue")
+        copyAndOpen.target = self
+        copyAndOpen.action = #selector(confirm(_:))
+        publish.title = proposalString("createAction")
+        publish.target = self
+        publish.action = #selector(confirm(_:))
+        publish.isHidden = login == nil
+        let actions = ReviewSheetLayout.footer(
+            leading: login == nil ? [] : [copyAndOpen], cancel: cancel, primary: login == nil ? copyAndOpen : publish)
+        let stack = NSStackView(views: [title, destination, detail, header, box])
+        if let integrity {
+            stack.addArrangedSubview(integrity)
+            integrity.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+        }
+        stack.addArrangedSubview(actions)
+        ReviewSheetLayout.install(stack, in: panel)
+        for row in stack.arrangedSubviews {
+            row.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        box.heightAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
+        let width = max(panel.contentLayoutRect.width, actions.fittingSize.width + 2 * ReviewSheetLayout.insets.left)
+        panel.setContentSize(NSSize(width: width, height: panel.contentLayoutRect.height))
+        panel.contentMinSize = panel.contentLayoutRect.size
+        if let integrity {
+            integrity.changed = { [weak self, weak integrity] in
+                guard let self, let integrity else { return }
+                let permitted = integrity.permits(proposal)
+                publish.isEnabled = permitted
+                copyAndOpen.isEnabled = permitted
+            }
+            integrity.changed()
+        }
+        publish.bezelColor = .controlAccentColor
+    }
+
+    @objc private func confirm(_ sender: NSButton) {
+        guard let parent = panel.sheetParent, sender.isEnabled, !sender.isHidden,
+            sender === publish || sender === copyAndOpen, panel.beginReviewAction()
+        else { return }
+        decision = sender === publish ? .publish : .copyAndOpen
+        parent.endSheet(panel, returnCode: .OK)
+    }
+
+    @objc private func closeSheet() {
+        panel.sheetParent?.endSheet(panel, returnCode: .cancel)
+    }
+
+    @objc private func switchPreview() {
+        let raw = choice.selectedSegment == DocumentChangesView.RenderMode.raw.rawValue
+        rendered.isHidden = raw
+        source.isHidden = !raw
     }
 }
 

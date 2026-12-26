@@ -87,10 +87,13 @@ final class ReaderAppearanceTests: XCTestCase {
                 longest = max(longest, run)
             }
             let pixelsPerPoint = CGFloat(bitmap.pixelsHigh) / bounds.height
-            let header = try XCTUnwrap((text as? MediaTextView)?.codePanels(in: bounds).first?.header)
-            let bodyHeight = CGFloat(longest) / pixelsPerPoint - header.height
-            XCTAssertGreaterThan(bodyHeight, 32, name.rawValue)
-            XCTAssertLessThan(bodyHeight, 64)
+            let panel = try XCTUnwrap((text as? MediaTextView)?.codePanels(in: bounds).first)
+            for token in ["let n", "let s"] {
+                let y = try XCTUnwrap(reader.verticalPosition(for: (text.string as NSString).range(of: token)))
+                XCTAssertTrue((panel.frame.minY...panel.frame.maxY).contains(y))
+            }
+            // Rasterizing a rounded frame can lose a fractional pixel at either edge.
+            XCTAssertEqual(CGFloat(longest), panel.frame.height * pixelsPerPoint, accuracy: 2, name.rawValue)
         }
     }
 

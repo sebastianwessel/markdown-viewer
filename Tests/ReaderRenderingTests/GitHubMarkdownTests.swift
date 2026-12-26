@@ -175,12 +175,18 @@ final class GitHubMarkdownTests: XCTestCase {
             let link = try XCTUnwrap(text.attribute(.link, at: index, effectiveRange: nil) as? URL)
             XCTAssertTrue(reader.textView(reader.textView, clickedOnLink: link, at: index))
         }
-        let start = reader.contentView.bounds.minY
-        try click(at: (text.string as NSString).range(of: "First1").location + 5)
-        let noteOffset = reader.contentView.bounds.minY
-        XCTAssertGreaterThan(noteOffset, start + 100)
+        let reference = (text.string as NSString).range(of: "First1")
+        let definition = (text.string as NSString).range(of: "Definition.")
+        func visible(_ range: NSRange) throws -> Bool {
+            let y = try XCTUnwrap(reader.verticalPosition(for: range))
+            return (reader.documentVisibleRect.minY...reader.documentVisibleRect.maxY).contains(y)
+        }
+        XCTAssertFalse(try visible(definition))
+        try click(at: NSMaxRange(reference) - 1)
+        XCTAssertTrue(try visible(definition))
+        XCTAssertFalse(try visible(reference))
         try click(at: (text.string as NSString).range(of: "↩").location)
-        XCTAssertLessThan(reader.contentView.bounds.minY, noteOffset - 100)
+        XCTAssertTrue(try visible(reference))
     }
 
     @MainActor

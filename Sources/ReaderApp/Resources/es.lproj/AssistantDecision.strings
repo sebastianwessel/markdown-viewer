@@ -1,0 +1,13 @@
+"prepare" = "Preparar cambios";
+"request" = "Propón solo los cambios necesarios según los pasajes citados. Pregúntame si falta una decisión.";
+"unknown" = "archivo desconocido";
+"unmatched" = "No se pudieron localizar %ld cambios propuestos en %@. Solo se pueden aplicar los cambios que aparecen abajo.";
+"pending" = "Listo para guardar · %@";
+"save" = "Guardar y comprobar (%ld)";
+"checked" = "Borradores guardados y verificados en disco · %ld";
+"skipped" = "Omitidos · %@";
+"changed" = "Archivos modificados o no disponibles · %@";
+"recheck" = "Verificar cambios guardados";
+"recheckQuestion" = "Comprueba si hay contradicciones en los textos guardados en estos archivos. Cita cada pasaje pertinente e indica qué decisiones quedan pendientes.";
+"checkedAt" = "Última comprobación el %@";
+"return" = "Volver al asistente";

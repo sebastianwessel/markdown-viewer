@@ -35,6 +35,8 @@ Review vendored LibYAML, emoji data, Inter and the standalone actionlint binary 
 
 ## Verify the experience
 
+Test the behavior a reader relies on. For instance, check that a destination is visible after a jump and a cancelled command has stopped. When a number matters, name the source of the limit or link to a reproducible baseline. Keep elapsed times and aggregate coverage in the report. CI fails if coverage data is missing, invalid or shows no production execution. A percentage alone cannot establish that a workflow works.
+
 The build script creates an ad-hoc-signed app and archive in `build/`. Run `xcrun swift scripts/check-launch.swift` in a logged-in desktop session. If your change affects packaging or channel-specific behavior, follow the [release checks](docs/releasing.md#check-both-builds). See [manual verification](specs/verification.md) for Finder, keyboard navigation, appearance and printing.
 
 Follow [AGENTS.md](AGENTS.md) for behavior changes. Add focused regression tests and update the [reader guide](docs/reader-guide.md) when behavior changes. Use mock services for network tests. Never submit a review, send a prompt or publish a release as part of routine verification.

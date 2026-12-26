@@ -22,7 +22,9 @@ final class AssistantPreviewTests: XCTestCase {
 
     func testPartialProseNeverLinksAnUnverifiedPassage() {
         let prefix = "[risk] Risk [[cite:old]]\n- [question] Unit?"
-        for suffix in [" [", " [[ci", " [[cite:abc\nnext", " [[cite:abc]]", "\n[ques"] {
+        for suffix in [
+            " [[exc", " [[excerpt:A quote]]", " [", " [[ci", " [[cite:abc\nnext", " [[cite:abc]]", "\n[ques",
+        ] {
             XCTAssertEqual(AssistantPreview.prose(prefix + suffix, analysis: true), "• Risk\n• Unit?")
         }
         XCTAssertEqual(
@@ -76,6 +78,7 @@ final class AssistantPreviewTests: XCTestCase {
         XCTAssertEqual(chat.analysis.findings.items.first?.kind, .question)
         XCTAssertEqual(include.title, String(format: localized("replyWith", table: "AssistantRelated"), "settings.md"))
         include.performClick(nil)
+        try await wait { chat.project != nil }
         XCTAssertEqual(chat.project?.files.map(\.url), [file, linked])
         XCTAssertEqual(panel.replyTitle.stringValue, "Which unit?")
         XCTAssertFalse(panel.replyBanner.isHidden)

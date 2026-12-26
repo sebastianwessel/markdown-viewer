@@ -4,6 +4,25 @@ import XCTest
 @testable import ReaderApp
 
 final class AssistantInstallationTests: XCTestCase {
+    @MainActor
+    func testLeavingDuringLocalDiscoverySkipsExternalInstallationChecks() async {
+        let scan = Task {
+            await AssistantInstallation.scan(
+                availability: {
+                    XCTAssertFalse(Thread.isMainThread)
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return .available
+                },
+                installations: {
+                    XCTFail("Cancelled discovery should not start looking for external tools")
+                    return []
+                })
+        }
+        let (_, providers) = await scan.value
+        XCTAssertTrue(scan.isCancelled)
+        XCTAssertTrue(providers.isEmpty)
+    }
+
     func testProviderNamesAndUnrelatedAppleSignedBinaries() {
         XCTAssertEqual(AssistantProvider.allCases.map(\.title), ["Claude Code", "Codex"])
         let systemTool = URL(fileURLWithPath: "/usr/bin/true")
@@ -48,9 +67,13 @@ final class AssistantInstallationTests: XCTestCase {
         }
 
         private func discover(_ authenticate: (AssistantInstallation) throws -> Void) -> [AssistantInstallation] {
-            AssistantInstallation.discover(
-                home: home, prefixes: [home.appendingPathComponent("brew")],
-                applications: [home.appendingPathComponent("Applications")], authenticate: authenticate)
+            AssistantProvider.allCases.compactMap { provider in
+                let result = AssistantInstallation.location(
+                    of: provider, home: home, prefixes: [home.appendingPathComponent("brew")],
+                    applications: [home.appendingPathComponent("Applications")], authenticate: authenticate)
+                guard case .installed(let file) = result else { return nil }
+                return AssistantInstallation(provider: provider, executable: file)
+            }
         }
 
         func testNativeLinksAreResolvedAndUntrustedCandidatesCannotShadowAValidInstall() throws {
@@ -112,6 +135,28 @@ final class AssistantInstallationTests: XCTestCase {
             try files.createSymbolicLink(at: link, withDestinationURL: wrapper)
             XCTAssertEqual(discover { _ in }, [.init(provider: .codex, executable: native)])
             XCTAssertTrue(discover { try $0.verify() }.isEmpty)
+        }
+
+        func testDesktopPresenceCannotProvideAnAssistantWithoutAVerifiedCLI() throws {
+            let folders = [home.appendingPathComponent("Applications")]
+            func source(_ provider: AssistantProvider, _ file: URL? = nil) -> AssistantInstallation.Source? {
+                AssistantInstallation.source(of: provider, executable: file, applications: folders)
+            }
+            XCTAssertNil(source(.codex))
+            let desktop = try fixture("Applications/ChatGPT.app/Contents/MacOS/ChatGPT")
+            XCTAssertEqual(source(.codex), .desktopOnly)
+            XCTAssertTrue(discover { _ in XCTFail("Desktop app executable must not be used") }.isEmpty)
+            let bundled = try fixture("Applications/ChatGPT.app/Contents/Resources/codex")
+            XCTAssertEqual(source(.codex, bundled), .bundled("ChatGPT"))
+            XCTAssertEqual(source(.codex, desktop), .standalone)
+            let cli = try fixture("brew/bin/codex")
+            let selected = try XCTUnwrap(discover { _ in }.first)
+            XCTAssertEqual(selected.executable, cli)
+            XCTAssertEqual(source(.codex, selected.executable), .standalone)
+            let claude = try fixture("Applications/Claude.app/Contents/Resources/claude")
+            XCTAssertEqual(source(.claude, claude), .bundled("Claude"))
+            XCTAssertEqual(SetupTool.claude.title, "Claude Code CLI")
+            XCTAssertEqual(SetupTool.codex.title, "Codex CLI")
         }
 
         func testDesktopNativeFallbackSkipsScriptsDirectoriesAndNonExecutables() throws {

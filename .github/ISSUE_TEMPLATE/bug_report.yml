@@ -29,7 +29,7 @@ body:
     attributes:
       label: App version or commit
       description: Choose About Markdown Viewer in the app menu. For a local build, include the commit if available.
-      placeholder: e.g. 1.0.0 (42)
+      placeholder: e.g. 0.4.0 (42)
     validations:
       required: true
   - type: input

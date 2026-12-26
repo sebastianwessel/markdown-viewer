@@ -1,0 +1,3 @@
+"chooseRepository" = "选择仓库";
+"repositoryHint" = "请选择 GitHub 仓库的本地文件夹。";
+"authorizeFolder" = "选择“%@”以浏览其中的 Markdown 文件，或选择其他文件夹。";

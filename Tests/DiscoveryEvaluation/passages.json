@@ -1,0 +1,66 @@
+[
+  {
+    "selection": "Return every borrowed bicycle to the rack marked with your booking colour.",
+    "heading": "Lakeside cycle hire · Returns",
+    "related": "Bookings with a green wristband use the north rack beside the fountain.",
+    "otherHeading": "Lakeside cycle hire · Green bookings",
+    "expect": "meaning",
+    "rationale": "The rack assignment tells green wristband holders where to return their bicycles. It does not apply to other colours."
+  },
+  {
+    "selection": "Use the side entrance for the Saturday dance class.",
+    "heading": "Town hall · Saturday dance class",
+    "related": "The town hall has two side entrances, one on Birch Street and one on Mill Lane.",
+    "otherHeading": "Town hall · Access",
+    "expect": "question",
+    "rationale": "There are two possible entrances. Ask which one the class should use."
+  },
+  {
+    "selection": "Leave the lid open throughout the rinse cycle.",
+    "heading": "Countertop washer · Delicate fabrics",
+    "related": "Keep the lid closed throughout the rinse cycle.",
+    "otherHeading": "Countertop washer · Delicate fabrics",
+    "expect": "conflict",
+    "rationale": "The lid cannot stay both open and closed during the same rinse cycle on the same setting."
+  },
+  {
+    "selection": "Pack six paper cups in each picnic box.",
+    "heading": "River walk · Picnic supplies",
+    "related": "Pack eight paper napkins in each picnic box.",
+    "otherHeading": "River walk · Picnic supplies",
+    "expect": "unrelated",
+    "rationale": "The instructions count different supplies. Both can be followed together and the napkin count says nothing about the cups."
+  },
+  {
+    "selection": "Water the fern when the top layer of soil feels dry.",
+    "heading": "Houseplants · Fern care",
+    "related": "For this fern, the top layer means the first 2 cm below the surface.",
+    "otherHeading": "Houseplants · Fern care",
+    "expect": "meaning",
+    "rationale": "The definition specifies how deep to check the soil before watering."
+  },
+  {
+    "selection": "Each team must submit exactly three photos for the scavenger hunt.",
+    "heading": "Family festival · Scavenger hunt entries",
+    "related": "Each team must submit exactly five photos for the scavenger hunt.",
+    "otherHeading": "Family festival · Scavenger hunt entries",
+    "expect": "conflict",
+    "rationale": "The same team submission cannot contain exactly three and exactly five photos."
+  },
+  {
+    "selection": "Collect your parcel from the locker using the code in your email.",
+    "heading": "Market square · Parcel collection",
+    "related": "The collection email lists a building access code and a separate customer reference code.",
+    "otherHeading": "Market square · Collection email",
+    "expect": "question",
+    "rationale": "Neither code is explicitly identified as the locker code. Ask which code opens the locker."
+  },
+  {
+    "selection": "Attach a red ribbon to each prize basket.",
+    "heading": "Autumn fair · This year's prize display",
+    "related": "Last year we attached a blue ribbon to each prize basket.",
+    "otherHeading": "Autumn fair · Archive",
+    "expect": "unrelated",
+    "rationale": "A description of last year's display is not a competing instruction for this year."
+  }
+]

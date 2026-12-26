@@ -42,3 +42,4 @@
 "moreDetail" = "Show wording";
 "reviewed" = "Reviewed";
 "proposedEdit" = "Proposed edit";
+"uncitedFiles" = "No verified citation for %@. Check the original before deciding.";

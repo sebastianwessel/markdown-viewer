@@ -108,9 +108,15 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         XCTAssertFalse(
             details.string.contains(notesUIString("Select the replacement text, then click the link button.")))
         sidebar.display([previous, current], ranges: ranges)
-        XCTAssertTrue(try label(0).contains(reviewString("Passage unavailable")))
+        let unavailable = try label(0)
+        XCTAssertTrue(unavailable.contains(reviewString("Passage unavailable")))
+        XCTAssertTrue(unavailable.contains(localized("changes.before")))
+        XCTAssertFalse(try label(1).contains(reviewString("Passage unavailable")))
         XCTAssertTrue(
             details.string.contains(notesUIString("Select the replacement text, then click the link button.")))
+        sidebar.display([previous, current], ranges: ranges, revealable: [previous.id])
+        XCTAssertTrue(try label(0).contains(localized("changes.before")))
+        XCTAssertFalse(try label(0).contains(reviewString("Passage unavailable")))
         XCTAssertEqual(revealed, [previous.id])
     }
 

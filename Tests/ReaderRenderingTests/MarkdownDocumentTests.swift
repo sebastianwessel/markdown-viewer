@@ -4,6 +4,50 @@ import XCTest
 
 final class MarkdownDocumentTests: XCTestCase {
     @MainActor
+    func testContinuationSelectionsSurviveListAndQuoteIndentChanges() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        reader.frame = NSRect(x: 0, y: 0, width: 380, height: 500)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("orchard.md")
+        for newline in ["\n", "\r\n"] {
+            let source = """
+                - [ ] Mark the crates
+                - Count ripe pears
+                Reserve three for tasting.
+                  Keep **two** cold.
+
+                103. North field
+                🐝 Check the [hives](bees.md) today.
+                 **Repeat** after rain.
+
+                > Close the gate
+                Walk back.
+                > Leave a note.
+
+                - Harvest
+                  - Inventory
+                `A34` is ready.
+                    Recheck bins.
+                """.replacingOccurrences(of: "\n", with: newline)
+            try reader.showDocument(source, at: file)
+            reader.layoutSubtreeIfNeeded()
+            let text = reader.textView.string as NSString
+            for phrase in [
+                "Count ripe pears", "Reserve three for tasting.", "Reserve", "Keep", "two", "cold.",
+                "🐝 Check", "hives", "today.", "Repeat", "after rain.", "Walk back.", "Leave a note.",
+                "A34", "is ready.", "Recheck bins.",
+            ] {
+                let selected = text.range(of: phrase)
+                let raw = (source as NSString).range(of: phrase)
+                XCTAssertNotEqual(selected.location, NSNotFound, phrase)
+                reader.textView.setSelectedRange(selected)
+                XCTAssertEqual(reader.sourceRange(for: reader.textView.selectedRange()), raw, phrase)
+                XCTAssertEqual(reader.displayRange(forSourceRange: raw), selected, phrase)
+            }
+        }
+    }
+
+    @MainActor
     func testNativeSelectionMapsAcrossUnicodeAndFormatting() throws {
         let source = "# Review\n\nBefore 🦊 **listen** [carefully](https://example.com) now."
         let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)

@@ -1,0 +1,10 @@
+"Create Decision Record…" = "إنشاء سجل قرار…";
+"Decision title" = "عنوان القرار";
+"Decision and rationale" = "القرار ومبرراته";
+"Markdown preview" = "معاينة Markdown";
+"Proposed" = "مقترح";
+"Context" = "السياق";
+"I verified the fix in the document." = "تحقّقت من التصحيح في المستند.";
+"Save Proposal…" = "حفظ المقترح…";
+"Reopen the request and check that it is still resolved." = "أعد فتح الطلب وتأكّد من أنه ما زال محلولًا.";
+"Choose a new Markdown file. Existing files cannot be replaced." = "اختر ملف Markdown جديدًا. لا يمكن استبدال الملفات الحالية.";

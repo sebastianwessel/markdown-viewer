@@ -1,0 +1,17 @@
+"branches" = "Ramas";
+"pulls" = "Pull requests";
+"branchesHelp" = "Comparar con una rama local o descargada";
+"pullsHelp" = "Explorar las pull requests abiertas en GitHub";
+"branchFailure" = "No se ha podido leer el repositorio. Revisa la carpeta y vuelve a intentarlo.";
+"manual" = "Número o URL…";
+"loadingBranches" = "Cargando ramas…";
+"loadingPulls" = "Cargando pull requests…";
+"emptyPulls" = "No hay pull requests abiertas";
+"emptyBranches" = "No hay otras ramas";
+"fetchHint" = "Descarga las ramas en tu cliente Git y vuelve a abrir esta sección.";
+"retry" = "Reintentar";
+"active" = "Comparación activa";
+"filter" = "Filtrar ramas";
+"filterHelp" = "Escribe parte del nombre de la rama. Usa las flechas para explorar y Retorno para comparar.";
+"noMatches" = "No hay ramas coincidentes";
+"resume" = "Reanudar n.º %ld  %@";

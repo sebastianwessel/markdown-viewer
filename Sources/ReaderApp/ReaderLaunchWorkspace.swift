@@ -6,19 +6,58 @@ import ReaderRendering
 @MainActor
 struct ReaderLaunchWorkspace {
     private static let key = "ReaderLastWorkspace"
+    private static let authorization = "ReaderLastProjectIdentity"
     let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
+    // Check before restoring, which can discard an expired workspace on upgrade.
+    func shouldShowFirstSteps(recentDocuments: [URL]) -> Bool {
+        !defaults.bool(forKey: "ReaderHasOpenedWindow") && !hasSavedRoot && recentDocuments.isEmpty
+            && defaults.object(forKey: "NSWindow Frame Reader") == nil
+            && defaults.object(forKey: "ReaderTheme") == nil && defaults.object(forKey: "ReaderTextSize") == nil
+    }
+
+    func recordLaunch() {
+        defaults.set(true, forKey: "ReaderHasOpenedWindow")
+    }
+
     var hasSavedRoot: Bool { defaults.string(forKey: Self.key) != nil }
 
-    func clear() { defaults.removeObject(forKey: Self.key) }
+    func clear() {
+        defaults.removeObject(forKey: Self.key)
+        defaults.removeObject(forKey: Self.authorization)
+    }
 
-    func remember(_ folder: URL) {
+    func remember(_ reader: ReaderWindow) {
+        guard let folder = reader.treeRoot else { return }
+        if let opened = reader.openedProjectRoot, reader.projectAccessCurrent,
+            folder.pathComponents.starts(with: opened.pathComponents)
+        {
+            // Search and review tabs may be rooted at a nested checkout.
+            remember(opened, authorizedBy: reader.projectIdentity)
+        } else {
+            remember(folder)
+        }
+    }
+
+    func restoredGrant(for folder: URL) -> ProjectFolderIdentity? {
+        guard defaults.string(forKey: Self.key) == folder.path,
+            let data = defaults.data(forKey: Self.authorization),
+            let grant = try? JSONDecoder().decode(ProjectFolderIdentity.self, from: data)
+        else { return nil }
+        return ProjectFolderIdentity(folder) == grant ? grant : nil
+    }
+
+    func remember(_ folder: URL, authorizedBy grant: ProjectFolderIdentity? = nil) {
         guard let root = accessibleRoot(folder) else { return }
+        defaults.removeObject(forKey: Self.authorization)
         defaults.set(root.path, forKey: Self.key)
+        if let grant, ProjectFolderIdentity(root) == grant {
+            defaults.set(try? JSONEncoder().encode(grant), forKey: Self.authorization)
+        }
     }
 
     func restore(recentDocuments: [URL]) -> URL? {
@@ -50,7 +89,7 @@ struct ReaderLaunchWorkspace {
     }
 
     #if !APP_STORE
-        static func repositoryRoot(for folder: URL) -> URL? {
+        nonisolated static func repositoryRoot(for folder: URL) -> URL? {
             guard folder.isFileURL, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             else { return nil }
             return GitInspection.root(containing: folder)

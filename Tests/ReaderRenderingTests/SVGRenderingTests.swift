@@ -94,21 +94,25 @@ final class SVGRenderingTests: XCTestCase {
             let thumbnail = page.thumbnail(of: info.paperSize, for: .mediaBox)
             return try pixels(info.paperSize) { thumbnail.draw(in: NSRect(origin: .zero, size: info.paperSize)) }
         }
-        var blue = 0
-        var nightBackground = 0
+        // Match the authored day marker (#0058AC) and the actual night background.
+        // The area covered by either color depends on print scale and page placement.
+        let marker = NSColor(srgbRed: 0, green: 88 / 255, blue: 172 / 255, alpha: 1)
+        func matches(_ ink: NSColor, _ target: NSColor) -> Bool {
+            abs(ink.redComponent - target.redComponent) < 0.04
+                && abs(ink.greenComponent - target.greenComponent) < 0.04
+                && abs(ink.blueComponent - target.blueComponent) < 0.04
+        }
+        var foundMarker = false
+        var foundNight = false
         for y in stride(from: 0, to: paper.pixelsHigh, by: 4) {
             for x in stride(from: 0, to: paper.pixelsWide, by: 4) {
                 guard let ink = paper.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if ink.blueComponent > 0.55 && ink.redComponent < 0.15 { blue += 1 }
-                if abs(ink.redComponent - background.redComponent) < 0.05,
-                    abs(ink.blueComponent - background.blueComponent) < 0.05
-                {
-                    nightBackground += 1
-                }
+                foundMarker = foundMarker || matches(ink, marker)
+                foundNight = foundNight || matches(ink, background)
             }
         }
-        XCTAssertGreaterThan(blue, 30, "The daytime marker should be blue on paper.")
-        XCTAssertLessThan(nightBackground, 10, "The night background should stay off the printed page.")
+        XCTAssertTrue(foundMarker, "The daytime marker should be blue on paper.")
+        XCTAssertFalse(foundNight, "The night background should stay off the printed page.")
         XCTAssertTrue(attachment.resolvedImage === dark)
     }
 

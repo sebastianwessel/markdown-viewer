@@ -25,6 +25,38 @@ final class AssistantTranscriptTests: XCTestCase {
         }
     }
 
+    func testPartialRecheckNamesTheMissingDocumentOutsideTheAnswer() {
+        let view = makeTranscript()
+        var turn = Turn(question: "Both?", answer: "They agree.")
+        turn.uncitedFiles = ["2 · Handbuch.md"]
+        view.show([turn], provider: "Test", pending: nil)
+        XCTAssertTrue(view.textView.string.contains(String(format: overviewString("uncitedFiles"), "2 · Handbuch.md")))
+        XCTAssertFalse(turn.answer.contains("Handbuch.md"))
+        turn.uncitedFiles = []
+        view.show([turn], provider: "Test", pending: nil)
+        XCTAssertFalse(view.textView.string.contains("Handbuch.md"))
+    }
+
+    func testSpeakerLabelsRemainOppositeForMixedDirectionConversations() throws {
+        for rtl in [true, false] {
+            let view = makeTranscript()
+            view.userInterfaceLayoutDirection = rtl ? .rightToLeft : .leftToRight
+            let question = "ما الذي تغيّر في Terms.md؟"
+            view.show([Turn(question: question, answer: "The price changed.")], provider: "Test", pending: nil)
+            let text = view.textView.attributedString()
+            func alignment(_ value: String) throws -> NSTextAlignment {
+                let start = (text.string as NSString).range(of: value).location
+                let index = try XCTUnwrap(start == NSNotFound ? nil : start)
+                return try XCTUnwrap(
+                    text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
+                ).alignment
+            }
+            XCTAssertEqual(try alignment(assistantString("You")), rtl ? .left : .right)
+            XCTAssertEqual(try alignment(question), rtl ? .left : .right)
+            XCTAssertEqual(try alignment("Test"), rtl ? .right : .left)
+        }
+    }
+
     func testFocusedTranscriptRoutesReaderFindCommandsToNativeFindBar() throws {
         let view = makeTranscript()
         let panel = NSPanel(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -89,9 +121,32 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(text.string.hasSuffix("Amber\n\n• Run a search.\n• Compare results.\n\n# Literal\n- Example"))
         let start = (text.string as NSString).range(of: "Amber").location
         let font = try XCTUnwrap(text.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
-        XCTAssertGreaterThan(font.pointSize, 14)
+        let body = (text.string as NSString).range(of: "Run a search.").location
+        let bodyFont = try XCTUnwrap(text.attribute(.font, at: body, effectiveRange: nil) as? NSFont)
+        XCTAssertGreaterThan(font.pointSize, bodyFont.pointSize)
         view.showSharedContent(reply)
         XCTAssertEqual(view.textView.string, reply)
+    }
+
+    func testReplySizeIsStableFromPreviewToFormattedAnswerAndPlainFollowUp() throws {
+        let view = makeTranscript()
+        func font(_ fragment: String) throws -> NSFont {
+            let text = view.textView.attributedString()
+            let range = try XCTUnwrap(text.string.range(of: fragment))
+            let index = NSRange(range, in: text.string).location
+            return try XCTUnwrap(text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+        }
+        let first = Turn(question: "What changed?", answer: "**Heading** and `timeout`")
+        view.show([], provider: "Test", pending: first.question)
+        view.preview(first.answer)
+        let size = try font("Heading").pointSize
+        XCTAssertGreaterThan(size, NSFont.systemFontSize)
+        XCTAssertEqual(try font("What changed?").pointSize, size)
+        view.show([first, Turn(question: "Why?", answer: "Answer")], provider: "Test", pending: nil)
+        XCTAssertEqual(try font("Heading").pointSize, size)
+        XCTAssertEqual(try font("Answer").pointSize, size)
+        XCTAssertTrue(try font("timeout").isFixedPitch)
+        XCTAssertGreaterThanOrEqual(try font("timeout").pointSize, NSFont.systemFontSize)
     }
 
     func testCitationsPreserveMarkdownOffsetsAndActivateEarlierTurns() throws {
@@ -120,7 +175,10 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(formatted.string.contains("🧭 Amber\n\n• Rollback [1]\n• Check service [2]."))
         var links = [(Any, NSRange)]()
         formatted.enumerateAttribute(.link, in: NSRange(location: 0, length: formatted.length)) { link, range, _ in
-            if let link { links.append((link, range)) }
+            guard let link else { return }
+            if (formatted.string as NSString).substring(with: range) != assistantString("View sources") {
+                links.append((link, range))
+            }
         }
         XCTAssertEqual(links.count, 3)
         guard links.count == 3 else { return }
@@ -177,6 +235,54 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertEqual(clicks, 2)
     }
 
+    func testSourcePreviewKeepsQuotesLiteralAndPreservesStreamingFollowUp() async throws {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Refunds.md")
+        let quote = "Retour sous **14 jours**. [Formulaire](https://example.org)"
+        try quote.write(to: url, atomically: true, encoding: .utf8)
+        let project = try XCTUnwrap(AssistantProject([url]))
+        let answer = "Customers have **14 days** to return the item. [1]"
+        let item = AssistantEvidence(
+            number: 1, quote: quote, sourceRange: (project.source as NSString).range(of: quote),
+            markerRange: (answer as NSString).range(of: "[1]"))
+        let turn = Turn(question: "How long do customers have?", answer: answer, evidence: [item])
+        let text = view.textView
+        var opened = [Int]()
+        view.onCitation = { _, number in opened.append(number) }
+        func click(_ label: String) throws {
+            let at = (text.string as NSString).range(of: label).location
+            guard at != NSNotFound else { return XCTFail("Missing " + label) }
+            let link = try XCTUnwrap(text.attributedString().attribute(.link, at: at, effectiveRange: nil))
+            text.clicked(onLink: link, at: at)
+        }
+        view.show([turn], provider: "Codex", pending: nil, project: project)
+        XCTAssertFalse(text.string.contains(quote))
+        try click(assistantString("View sources"))
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertNil(
+            text.attributedString().attribute(
+                .link, at: (text.string as NSString).range(of: "https").location, effectiveRange: nil))
+        XCTAssertTrue(opened.isEmpty)
+        try await captureExploreWindow(window, named: "answer-sources")
+        try click("Refunds.md")
+        XCTAssertEqual(opened, [1])
+        view.show([turn], provider: "Codex", pending: "Are there exceptions?", project: project)
+        view.preview("Partial")
+        try click(assistantString("Hide sources"))
+        view.preview("Complete")
+        XCTAssertTrue(text.string.hasSuffix("Complete"))
+        XCTAssertFalse(text.string.contains("Partial"))
+        XCTAssertFalse(text.string.contains(quote))
+        view.show([], provider: "Claude Code", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
+    }
+
     func testInvalidRangesCannotTurnOrdinaryTextIntoActions() {
         let view = makeTranscript()
         let turn = Turn(
@@ -214,6 +320,60 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertFalse(text.string.contains("Claude Code"))
         XCTAssertTrue(text.string.contains("Codex"))
         view.show([], provider: "Codex", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
+    }
+
+    func testStopAndAnalysisKeepExpandedSourcesAndSelectionInEarlierReplies() throws {
+        let view = makeTranscript()
+        let text = view.textView
+        let quote = "Exclure les jours fériés."
+        let answer = "Skip holidays. [1]"
+        let evidence = AssistantEvidence(
+            number: 1, quote: quote, sourceRange: NSRange(location: 0, length: quote.utf16.count),
+            markerRange: (answer as NSString).range(of: "[1]"))
+        let first = Turn(question: "What counts?", answer: answer, evidence: [evidence])
+        view.show([first], provider: "Test", pending: "What about Sundays?")
+        view.preview("An incomplete reply")
+        let source = (text.string as NSString).range(of: assistantString("View sources"))
+        XCTAssertNotEqual(source.location, NSNotFound)
+        guard source.location != NSNotFound else { return }
+        let disclosure = try XCTUnwrap(
+            text.attributedString().attribute(.link, at: source.location, effectiveRange: nil))
+        text.clicked(onLink: disclosure, at: source.location)
+        let selected = try XCTUnwrap(text.string.range(of: quote))
+        let range = NSRange(selected, in: text.string)
+        text.setSelectedRange(range)
+        view.show([first], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertEqual(text.selectedRange(), range)
+        XCTAssertFalse(text.string.contains("Sundays"))
+        XCTAssertFalse(text.string.contains("incomplete"))
+
+        var summary = Turn(question: "Analyze", answer: "The returns policy needs clarification.")
+        summary.analysis = true
+        view.show([first], provider: "Test", pending: "")
+        view.preview("A provisional summary")
+        view.show([first, summary], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertEqual(text.selectedRange(), range)
+        XCTAssertFalse(text.string.contains("provisional"))
+        XCTAssertTrue(text.string.hasSuffix(summary.answer))
+    }
+
+    func testRepeatedPartialTextPreservesSelectionAndRevisedReplyReplacesIt() throws {
+        let view = makeTranscript()
+        view.show([], provider: "Test", pending: "Which port?")
+        let text = view.textView
+        view.preview("The port is **Ålesund**.")
+        let name = try XCTUnwrap(text.string.range(of: "Ålesund"))
+        let selection = NSRange(name, in: text.string)
+        text.setSelectedRange(selection)
+        view.preview("The port is **Ålesund**.")
+        XCTAssertEqual(text.selectedRange(), selection)
+        view.preview("The port is **Bergen**.")
+        XCTAssertTrue(text.string.hasSuffix("The port is Bergen."))
+        XCTAssertFalse(text.string.contains("Ålesund"))
+        view.show([], provider: "Test", pending: nil)
         XCTAssertTrue(text.string.isEmpty)
     }
 
@@ -262,7 +422,8 @@ final class AssistantTranscriptTests: XCTestCase {
         let opening = try position("Opening line")
         XCTAssertGreaterThan(question, view.documentVisibleRect.minY)
         XCTAssertLessThan(opening, view.documentVisibleRect.maxY)
-        XCTAssertLessThan(opening - view.documentVisibleRect.minY, view.documentVisibleRect.height * 0.75)
+        XCTAssertGreaterThan(opening, question)
+        XCTAssertLessThan(try position("More details."), view.documentVisibleRect.maxY)
         let long = Turn(
             question: String(repeating: "Long question\n", count: 120),
             answer: "Next answer\n" + String(repeating: "Reply\n", count: 30))

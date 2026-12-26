@@ -8,6 +8,11 @@ struct ReaderHistory {
         var readingViewport: CGPoint?
     }
 
+    struct ReadingPlace: Equatable {
+        let passage: PassagePosition
+        let digest: Data
+    }
+
     struct Entry: Equatable {
         let url: URL
         var fragment: String?
@@ -16,11 +21,22 @@ struct ReaderHistory {
         // A link may leave the original project. Back and Forward should
         // restore the folder the reader was browsing, even across checkouts.
         var browsingRoot: URL?
+        // Tie a Discover return to this visit, even if a document is visited repeatedly.
+        var discoveryReturn: UUID?
+        // The source tab keeps its own history. Only this visit can return to
+        // the pinned investigation, even when the same URL is opened again.
+        var exploreVisit: UUID?
+        // The reader can inspect local wording while reviewing a proposal.
+        // Never carry author privileges or a comment anchor to this copy.
+        var reviewingSource = false
+        var readingPlace: ReadingPlace?
         // A path selected from Git may have no corresponding file or folder on disk.
         let snapshotRoot: URL?
 
-        init(url: URL, fragment: String? = nil, viewport: CGPoint? = nil,
-             review: Review? = nil, snapshotRoot: URL? = nil) {
+        init(
+            url: URL, fragment: String? = nil, viewport: CGPoint? = nil,
+            review: Review? = nil, snapshotRoot: URL? = nil
+        ) {
             self.url = url.standardizedFileURL
             self.fragment = fragment
             self.viewport = viewport
@@ -33,8 +49,21 @@ struct ReaderHistory {
     private var back: [Entry] = []
     private var forward: [Entry] = []
 
+    var position: Int { back.count }
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
+
+    mutating func rememberReviewingSource(_ reviewing: Bool) {
+        current?.reviewingSource = reviewing
+    }
+
+    mutating func rememberExploreVisit(_ id: UUID) {
+        current?.exploreVisit = id
+    }
+
+    mutating func rememberReadingPlace(_ place: ReadingPlace?) {
+        current?.readingPlace = place
+    }
 
     mutating func rememberBrowsingRoot(_ root: URL) {
         current?.browsingRoot = root
@@ -62,8 +91,11 @@ struct ReaderHistory {
     mutating func setReview(_ baseline: GitComparisonBaseline?, readingViewport: CGPoint) {
         guard var entry = current, entry.review?.baseline != baseline else { return }
         if let baseline {
-            entry.review = entry.review ?? Review(baseline: baseline, readingFragment: entry.fragment,
-                                                   readingViewport: readingViewport)
+            entry.review =
+                entry.review
+                ?? Review(
+                    baseline: baseline, readingFragment: entry.fragment,
+                    readingViewport: readingViewport)
             entry.review?.baseline = baseline
             entry.fragment = nil
             entry.viewport = nil

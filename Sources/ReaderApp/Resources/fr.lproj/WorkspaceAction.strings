@@ -1,0 +1,13 @@
+"share" = "Préparer un commentaire de PR…";
+"changed" = "Le passage ou le commentaire a changé, ou le document est inaccessible. Vérifiez la source et réessayez.";
+"busy" = "Terminez d’abord votre message en cours.";
+"open" = "Lire les modifications et participer à la discussion.";
+"create" = "Vérifier ensemble vos modifications avant de consulter l’équipe.";
+"update" = "Vérifier les modifications et mettre à jour votre demande.";
+"collect" = "Reprendre une question ou préparer un retour pour l’équipe.";
+"propose" = "Que faut-il modifier ? Proposez un texte pour les passages concernés et signalez les questions en suspens.";
+"discuss" = "Résumez les points importants et proposez une réponse.";
+"quotes" = "À partir des extraits et commentaires enregistrés, explique ce qu’il faut clarifier et rédige une réponse. Le texte d’origine a pu changer.";
+"saveCreate" = "Enregistrer et vérifier pour une nouvelle pull request…";
+"saveUpdate" = "Enregistrer et vérifier pour une mise à jour…";
+"saveFirst" = "Toutes les modifications de %@ sont enregistrées sur ce Mac. Vous choisissez ensuite ce que vous souhaitez partager.";

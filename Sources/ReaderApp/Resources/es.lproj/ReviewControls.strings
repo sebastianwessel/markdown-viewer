@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "Visualización";
+"reviewControls.unchanged" = "Sin cambios";
+"reviewControls.rendered" = "Markdown con formato";
+"reviewControls.raw" = "Markdown sin formato";
+"reviewControls.layout" = "Disposición de la comparación";
+"reviewControls.inline" = "Comparación en línea";
+"reviewControls.sideBySide" = "Comparación en paralelo";
+"reviewControls.comment" = "Comentar el cambio…";
+"reviewControls.commentPrevious" = "Comentar la versión anterior";
+"reviewControls.commentCurrent" = "Comentar la versión actual";
+"reviewControls.guidance" = "Selecciona texto o coloca el puntero sobre un cambio para comentarlo.";

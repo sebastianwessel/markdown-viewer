@@ -172,9 +172,14 @@ final class ReviewNoteTests: XCTestCase {
         let old = ReviewNote(anchor: try anchor("Try this", quote: "this"), comment: "Private")
         let forged = ReviewNote(
             anchor: old.anchor, comment: "Request", intent: .change, resolved: true,
-            source: ReviewSource(digest: "forged", range: nil), isDocument: true)
+            source: ReviewSource(digest: "forged", range: nil), isDocument: true,
+            topic: "Forged topic",
+            acceptedSuggestion: AcceptedSuggestion(
+                before: "this", after: "that", adjusted: false, digest: "forged", range: NSRange(location: 4, length: 4)
+            ))
         let encoded = try JSONEncoder().encode([old, forged])
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        json[1]["author"] = "assistant"
         for key in ["intent", "resolved", "isDocument"] { json[0].removeValue(forKey: key) }
         var anchor = try XCTUnwrap(json[0]["anchor"] as? [String: Any])
         anchor.removeValue(forKey: "originalMatch")
@@ -184,6 +189,8 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(try store.load(), [])
         let imported = try store.importCompanion()
         XCTAssertEqual(imported.map(\.id), [old.id, forged.id])
+        XCTAssertTrue(imported.allSatisfy { $0.author == .imported })
+        XCTAssertTrue(imported.allSatisfy { $0.topic == nil && $0.acceptedSuggestion == nil })
         XCTAssertTrue(imported.allSatisfy { $0.intent == .note && !$0.resolved && $0.source == nil && !$0.isDocument })
         XCTAssertEqual(
             imported.first?.anchor.resolve(in: "Try this", digest: PassageAnchor.fingerprint("Try this")),

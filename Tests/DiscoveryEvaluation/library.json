@@ -1,0 +1,82 @@
+[
+  {
+    "heading": "Night trains with a bicycle",
+    "selection": "Can I take my folding bike into a sleeper cabin on the overnight train?",
+    "otherHeading": "Luggage in sleeping cars",
+    "related": "A folding bicycle travels free as cabin luggage on overnight services if it is packed in a closed bag and fits under the lower berth.",
+    "expect": "meaning",
+    "distractor": "# Commuter ferry fares\n\nPassengers who bring a folding bike onto the ferry must keep it in the bicycle rack on the lower deck."
+  },
+  {
+    "heading": "Warehouse barcode labels",
+    "selection": "Print each carton label before the packing station assigns a shipment number.",
+    "otherHeading": "Order of operations at dispatch",
+    "related": "The warehouse printer cannot issue a carton label until a shipment number has been assigned. That number forms the first part of the barcode.",
+    "expect": "conflict",
+    "distractor": "# Returns at the packing station\n\nPrint a return label before opening the carton. Scan the barcode on the customer's receipt to identify the original order."
+  },
+  {
+    "heading": "Recording hours for field volunteers",
+    "selection": "Does travel to the wetland count towards my volunteer hours for the bird survey?",
+    "otherHeading": "Bird survey timesheets",
+    "related": "Volunteers start the clock at the first observation point. Record travel between wetland sites, but leave the journey from home off the timesheet.",
+    "expect": "meaning",
+    "distractor": "# Travel expenses for field staff\n\nSurvey staff can claim the cost of travel from the office to the wetland site. Attach receipts to the monthly expense report."
+  },
+  {
+    "heading": "Podcast guest releases",
+    "selection": "Who can approve a guest's request to withdraw an interview after the episode has aired?",
+    "otherHeading": "Taking an interview offline",
+    "related": "For a published podcast episode, log the guest's withdrawal request and wait for written approval before removing the audio. The approval process is still under review.",
+    "expect": "question",
+    "distractor": "# Interview schedules for job applicants\n\nA recruiting coordinator can approve a request to withdraw from an interview. Remove the applicant from the calendar after confirmation."
+  },
+  {
+    "heading": "Migrating the invoice export",
+    "selection": "The new billing service writes the invoice total in cents to the CSV export.",
+    "otherHeading": "Contract for the billing feed",
+    "related": "In the current invoice CSV, the total column contains a decimal amount in euros. The new billing service must convert its internal cent value before writing each row.",
+    "expect": "conflict",
+    "distractor": "# Cash drawer reconciliation\n\nWrite the daily cash total in cents to the register export. The CSV also contains the number of receipts per drawer."
+  },
+  {
+    "heading": "Leihfristen für Messgeräte",
+    "selection": "Wie verlängere ich die Ausleihe eines Feuchtigkeitsmessers, wenn das Bauprojekt länger dauert?",
+    "otherHeading": "Verlängerung der Geräteausleihe",
+    "related": "Für Feuchtigkeitsmesser beantragen Sie eine längere Leihfrist online im Geräteportal. Der Antrag muss spätestens zwei Werktage vor der Rückgabe eingehen.",
+    "expect": "meaning",
+    "distractor": "# Laufzeit der Baugenehmigung\n\nWenn das Bauprojekt länger dauert, können Sie die Genehmigung beim Bauamt verlängern. Reichen Sie den Antrag vor Ablauf der Frist ein."
+  },
+  {
+    "heading": "Allergene in der Schulküche",
+    "selection": "Bei einem Wechsel der Zutaten darf das Küchenteam den Speiseplan erst nach der Essensausgabe aktualisieren.",
+    "otherHeading": "Kennzeichnung bei Rezeptänderungen",
+    "related": "Ändern sich die Zutaten eines Gerichts, muss die Schulküche alle Allergene vor der ersten Ausgabe im Speiseplan berichtigen.",
+    "expect": "conflict",
+    "distractor": "# Abrechnung der Schulmahlzeiten\n\nDas Küchenteam darf die Zahl der verkauften Portionen erst nach der Essensausgabe im Abrechnungssystem aktualisieren."
+  },
+  {
+    "heading": "Prêt des œuvres du musée",
+    "selection": "Qui doit signer le constat d’état avant le départ d’un tableau pour une exposition temporaire ?",
+    "otherHeading": "Transport des tableaux en prêt",
+    "related": "Le musée exige un constat d’état signé pour chaque tableau avant son emballage. La convention de prêt ne précise pas qui est habilité à le signer.",
+    "expect": "question",
+    "distractor": "# État des lieux des salles\n\nAvant le départ des exposants, le responsable de la salle et le locataire doivent signer le constat d’état du mobilier."
+  },
+  {
+    "heading": "Riego de los huertos urbanos",
+    "selection": "¿Puedo regar mi parcela con agua de lluvia durante las restricciones por sequía?",
+    "otherHeading": "Uso de los depósitos comunitarios",
+    "related": "En los huertos urbanos, la prohibición de riego por sequía se aplica al agua potable. Se permite usar el agua de lluvia almacenada si se distribuye con regadera.",
+    "expect": "meaning",
+    "distractor": "# Limpieza de vehículos municipales\n\nDurante las restricciones por sequía, se permite lavar vehículos de emergencia con agua de lluvia en el depósito central."
+  },
+  {
+    "heading": "市民プールの利用案内",
+    "selection": "小学生が夜の時間帯に泳ぐ場合、保護者の付き添いは必要ですか。",
+    "otherHeading": "子どもの入場条件",
+    "related": "市民プールでは午後6時以降、小学生は保護者と一緒に入水してください。見学席からの付き添いだけでは利用できません。",
+    "expect": "meaning",
+    "distractor": "# 科学館の夜間開館\n\n夜の展示室を見学する小学生には保護者の付き添いが必要です。入場券は受付で購入してください。"
+  }
+]

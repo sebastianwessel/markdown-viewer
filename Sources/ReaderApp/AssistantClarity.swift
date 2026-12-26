@@ -1,4 +1,5 @@
 import Foundation
+import ReaderRendering
 
 /// Local checks use only the immutable snapshot supplied by the inspector.
 /// Never follow document links or infer a unit from the size of a number.
@@ -30,7 +31,8 @@ enum AssistantClarity {
         if let project {
             guard project.source.utf8.elementsEqual(source.utf8) else { return Review(partial: true) }
             for file in project.files {
-                review.read(String(decoding: file.bytes, as: UTF8.self), base: file.range.location)
+                guard let span = Range(file.range, in: source) else { return Review(partial: true) }
+                review.read(String(source[span]), base: file.range.location)
             }
         } else {
             review.read(source, base: 0)
@@ -99,7 +101,7 @@ extension AssistantClarity {
             #"\b(admins?|administrators?|guests?|operators?|customers?|readers?|end users?|internal users?|external users?)\b"#
         )
         private static let historicalPattern = Pattern(
-            #"\b(example|sample|historical|history|previous|previously|formerly|legacy|deprecated|obsolete|beispiel|früher|veraltet|vorher)\b"#
+            #"\b(example|sample|historical|previous|previously|formerly|legacy|deprecated|obsolete|beispiel|früher|veraltet|vorher)\b|^(?:#+\h*)?(?:(?:version|revision|change)\h+)?history\b"#
         )
         mutating func update(_ text: String) {
             if let value = Self.environmentPattern.capture(text) {
@@ -118,6 +120,29 @@ extension AssistantClarity {
             if Self.historicalPattern.matches(text) {
                 historical = true
             }
+        }
+    }
+
+    /// Use the same environment and audience names in local analysis and
+    /// folder repairs. A nested heading inherits its parent's restrictions.
+    struct SectionScope: Equatable, Sendable {
+        var values: [String: String]
+        var historical = false
+
+        func including(_ title: String) -> Self {
+            let lower = title.lowercased()
+            var section = Scope()
+            section.update(lower)
+            var result = self
+            result.historical = historical || section.historical
+            if !section.environment.isEmpty { result.values["sectionEnvironment"] = section.environment }
+            if !section.audience.isEmpty { result.values["sectionAudience"] = section.audience }
+            // Keep the entire numbered path. A numbered child can occur
+            // under several different versions of the same instructions.
+            if lower.contains(where: \.isNumber) {
+                result.values["section"] = [values["section"], lower].compactMap { $0 }.joined(separator: "\n")
+            }
+            return result
         }
     }
 
@@ -168,6 +193,12 @@ extension AssistantClarity {
         let duration: Bool
         let insert: Int?
         let german: Bool
+
+        func replacement(using unit: Unit) -> String? {
+            guard let insert else { return nil }
+            return (passage.text as NSString).replacingCharacters(
+                in: NSRange(location: insert, length: 0), with: " " + unit.name(german: german, amount: number))
+        }
     }
 
     private struct Candidate {
@@ -182,6 +213,7 @@ extension AssistantClarity {
         var lines = 0
         var candidates: [Candidate] = []
         var definitions: [Key: [Unit: Passage]] = [:]
+        var proseDeclarations = Set<Int>()
         var values: [Value] = []
         var seen = Set<String>()
 
@@ -275,7 +307,9 @@ extension AssistantClarity {
                 }
                 if metadata {
                     if line == "---" || line == "..." { metadata = false }
-                    if lower.hasPrefix("version:") || lower.hasPrefix("release:") || lower.hasPrefix("environment:") {
+                    if lower.hasPrefix("version:") || lower.hasPrefix("release:") || lower.hasPrefix("environment:")
+                        || lower.hasPrefix("audience:")
+                    {
                         headings[0]?.update(lower)
                     }
                     continue
@@ -489,6 +523,7 @@ extension AssistantClarity {
                     unit = declared
                     rest = (rest as NSString).substring(from: defined.range.upperBound)
                 } else if let defined = Self.declared.capture(rest), let declared = Unit(defined.value) {
+                    if !code { proseDeclarations.insert(passage.start) }
                     definitions[key, default: [:]][declared] = passage
                     continue
                 }
@@ -551,11 +586,7 @@ extension AssistantClarity {
             for value in values where value.duration && value.unit == nil && !conflicting.contains(value.key) {
                 let rules = definitions[value.key] ?? [:]
                 if rules.count == 1, let (unit, support) = rules.first {
-                    guard let offset = value.insert else { continue }
-                    let source = value.passage.text as NSString
-                    let change = source.replacingCharacters(
-                        in: NSRange(location: offset, length: 0),
-                        with: " " + unit.name(german: value.german, amount: value.number))
+                    guard let change = value.replacement(using: unit) else { continue }
                     add(
                         .unit, value.passage, support: support, label: "established",
                         replacement: partial ? nil : change)
@@ -565,6 +596,101 @@ extension AssistantClarity {
                 } else {
                     add(.unit, value.passage, label: value.key.name.hasSuffix("timeout") ? "unit" : "duration")
                 }
+            }
+        }
+    }
+}
+
+extension AssistantClarity {
+    /// Parse each admitted file at most once per scan. Use the same keys,
+    /// sentence offsets and unit conversions as the in-document checks.
+    struct Durations {
+        private let page: PassageLibrary.Page
+        private let text: NSString
+        private let review: Review
+
+        init(_ page: PassageLibrary.Page) {
+            self.page = page
+            let source = String(decoding: page.bytes, as: UTF8.self)
+            text = source as NSString
+            var check = Review()
+            check.read(source, base: 0)
+            review = check
+        }
+
+        private static let imperative = Pattern(
+            #"(?i)\b(?:set|configure|use|setze|stellen sie|lege)\h+(?:the |die |den |das )?[\w-]+(?:\h+[\w-]+)?\h+(?:to|auf|=)\h+\d"#
+        )
+        private static let declaration = Pattern(
+            #"(?i)^(?:the |die |der |das )?[\w-]+(?:\h+[\w-]+)?\h+(?:(?:is )?(?:(?:measured|expressed|specified) )?in|uses?|ist in)\h+[\p{L}]+(?: angegeben)?\.?$"#
+        )
+
+        static func mayContainInstruction(_ source: String) -> Bool { imperative.matches(source) }
+
+        var needsUnit: Bool {
+            guard !review.partial, review.values.contains(where: { $0.duration && $0.insert != nil }) else {
+                return false
+            }
+            // Saving a mixed-ending file would change lines outside this proposal.
+            if page.bytes.contains(13) {
+                let endings = Set((text as String).filter { $0.isNewline })
+                if endings.count > 1 { return false }
+            }
+            return true
+        }
+
+        private func excerpt(_ passage: Passage) -> RelatedPassage? {
+            let span = NSRange(location: passage.start, length: passage.text.utf16.count)
+            guard text.uniqueRange(of: passage.text) == span,
+                let line = page.lines.first(where: { NSIntersectionRange($0.range, span) == span }),
+                !line.text.hasPrefix("    "), !line.text.hasPrefix("\t")
+            else { return nil }
+            return RelatedPassage(
+                url: page.url, bytes: page.bytes, range: span, quote: passage.text,
+                heading: page.heading(at: span.location), metadata: page.metadata, reason: .linked,
+                score: 0, sourceLine: line.number)
+        }
+
+        private func instructions() -> [(Value, RelatedPassage)] {
+            review.values.compactMap { value in
+                guard !Task.isCancelled, value.duration, value.insert != nil, review.definitions[value.key] == nil,
+                    value.passage.text.range(
+                        of: #"(?i)^(?:set|configure|use|setze|stellen sie|lege)\b"#, options: .regularExpression)
+                        != nil,
+                    Self.imperative.matches(value.passage.text),
+                    let source = excerpt(value.passage)
+                else { return nil }
+                return (value, source)
+            }
+        }
+
+        /// A question is appropriate when no definition was found. If there
+        /// is a definition we cannot verify, do not claim the unit is absent.
+        func unqualified(in linked: [Self]) -> [RelatedPassage] {
+            guard !review.partial, linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            return instructions().compactMap { value, source in
+                guard linked.allSatisfy({ $0.review.definitions[value.key] == nil }) else { return nil }
+                return source
+            }
+        }
+
+        func fixes(using linked: [Self]) -> [KnowledgeFix] {
+            guard linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            return instructions().compactMap { value, source in
+                let matches = linked.filter { $0.review.definitions[value.key] != nil }
+                guard matches.count == 1, let reference = matches.first,
+                    [nil, "approved", "accepted", "active", "current"].contains(reference.page.status),
+                    let rules = reference.review.definitions[value.key], rules.count == 1,
+                    let (unit, definition) = rules.first, reference.review.proseDeclarations.contains(definition.start),
+                    Self.declaration.matches(definition.text),
+                    let evidence = reference.excerpt(definition), let replacement = value.replacement(using: unit)
+                else { return nil }
+                for file in [self] + linked {
+                    for other in file.review.values where other.key == value.key {
+                        if other.number * (other.unit ?? unit).scale != value.number * unit.scale { return nil }
+                    }
+                }
+                return KnowledgeFix(source: source, evidence: evidence, replacement: replacement)
             }
         }
     }

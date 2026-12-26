@@ -1,0 +1,13 @@
+"checking" = "Verifica in corso…";
+"done" = "Nessun nuovo problema rilevato nelle pagine controllate.";
+"attention" = "Verifica modifiche · %ld";
+"partial" = "Verifica parziale";
+"retry" = "Verifica non riuscita · Riprova";
+"which" = "Quale istruzione va applicata?";
+"restore" = "Ripristina il testo precedente";
+"conflict" = "Per la stessa istruzione, %@ indica «%@» e %@ indica «%@».";
+"custom" = "Usa parole mie";
+"customHint" = "Solo i passaggi modificati si apriranno come bozze.";
+"changedValue" = "In %@ il valore è passato da «%@» a «%@». %@ riporta ancora il valore precedente.";
+"update" = "Aggiorna %@";
+"draftHint" = "Rivedi o annulla le modifiche prima di salvare.";

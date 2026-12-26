@@ -1,0 +1,11 @@
+"compare" = "Confronta passaggi";
+"expand" = "Ingrandisci anteprima";
+"context" = "Mostra contesto";
+"review" = "Da verificare";
+"related" = "Passaggio correlato";
+"previous" = "Passaggio precedente";
+"next" = "Passaggio successivo";
+"position" = "Passaggio %1$ld di %2$ld";
+"definition" = "Definizione";
+"read" = "Leggi documento";
+"controls" = "Trascina o usa i tasti freccia per spostarti. Premi + o − per lo zoom, 0 per mostrare tutto e Invio per leggere il passaggio selezionato.";

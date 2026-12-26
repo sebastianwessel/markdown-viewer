@@ -94,6 +94,12 @@ for binary in "$app"/Contents/MacOS/* "$extension"/Contents/MacOS/*; do
     xcrun strip -S -x "$binary"
     verify_linkage "$binary"
 done
+# Keep the example project in the repository only, including for the sandbox build.
+atlas_files="$(find "$app" -iname 'Atlas*' -print)"
+if [[ -n "$atlas_files" ]]; then
+    echo "Unexpected Atlas resources in $channel app: $atlas_files" >&2
+    exit 1
+fi
 if [[ "$channel" == app-store ]]; then
     codesign --force --options runtime --sign - --entitlements Packaging/StorePreview.entitlements "$extension"
     codesign --force --options runtime --sign - --entitlements Packaging/Store.entitlements "$app"

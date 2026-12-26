@@ -1,0 +1,12 @@
+"sent" = "Shared on #%ld";
+"pending" = "Draft on #%ld";
+"unconfirmed" = "Check delivery on #%ld";
+"includeLinked" = "Include linked file";
+"missingLinked" = "The linked file “%@” is missing from this selection.";
+"download" = "Download and Compare";
+"downloadHelp" = "Download the versions you need from GitHub. Your files and branch stay as they are.";
+"downloading" = "Downloading versions for comparison…";
+"authorRequired" = "Your GitHub account isn’t the author of this pull request. Send a review or create a separate pull request.";
+"replyUpdate" = "Reply with update…";
+"updateText" = "I updated this document in %@. Could you check the new wording?";
+"earlierDrafts" = "Drafts from earlier versions · Only on this Mac";

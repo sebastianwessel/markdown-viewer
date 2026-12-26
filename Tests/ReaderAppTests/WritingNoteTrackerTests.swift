@@ -78,6 +78,23 @@ final class WritingNoteTrackerTests: XCTestCase {
         XCTAssertNil(tracker.entries[1].range)
     }
 
+    func testRefreshingATopicKeepsTheExactSurvivingCopyButNeverReusesAReattachedAnchor() throws {
+        let source = "check\ncheck\n"
+        let removed = try note(source, "check")
+        var surviving = try note(source, "check", backwards: true)
+        var tracker = WritingNoteTracker(notes: [removed, surviving], source: source)
+        let draft = "check\n"
+        tracker.update(draft, editedRange: NSRange(0..<0))
+        surviving.topic = "Safety"
+        tracker.refresh(notes: [surviving], source: source, current: draft)
+        XCTAssertEqual(tracker.entries.map(\.note), [surviving])
+        XCTAssertEqual(tracker.entries.first?.range, NSRange(0..<5))
+        surviving.source = removed.source
+        tracker.refresh(notes: [surviving], source: source, current: draft)
+        XCTAssertEqual(tracker.entries.first?.state, .unplaced)
+        XCTAssertNil(tracker.entries.first?.range)
+    }
+
     func testFormattingTracksTheTextAndNeverAcceptsAChangedNumberAsAWrap() throws {
         let source = "Use 20 seconds."
         var tracker = WritingNoteTracker(notes: [try note(source, "20")], source: source)

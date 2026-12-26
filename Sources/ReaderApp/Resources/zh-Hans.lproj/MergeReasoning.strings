@@ -1,0 +1,12 @@
+"explain" = "解释选项";
+"scope" = "仅此段落的三个版本";
+"task" = "解释两处修改会对读者产生什么影响。团队需要做出什么决定？请为每种选项提供措辞建议。";
+"original" = "原文";
+"proposed" = "拉取请求";
+"team" = "目标分支";
+"interpretation" = "助手的解读";
+"ifProposed" = "如果保留提议";
+"ifTeam" = "如果保留团队规则";
+"edit" = "编辑为私人草稿";
+"unverified" = "无法根据两个版本核实解释。请比较段落或重试。";
+"reviewConflict" = "审查冲突";

@@ -1,0 +1,66 @@
+[
+  {
+    "selection": "Pour le suivi de la consommation de la scierie, recopiez chaque lundi un seul des index affichés par le compteur électrique dans la colonne « Relevé ».",
+    "heading": "Suivi hebdomadaire de la scierie",
+    "related": "Le compteur électrique de la scierie affiche à tour de rôle l’index des heures pleines et celui des heures creuses. Ce lundi, on lit 8 642 kWh en heures pleines et 5 317 kWh en heures creuses. Les deux index couvrent l’ensemble des machines.",
+    "otherHeading": "Affichage du compteur de la scierie",
+    "expect": "question",
+    "rationale": "Ask which tariff register to transcribe. The peak reading is 8 642 kWh and the off-peak reading is 5 317 kWh. The form requests one displayed index. Neither the sum nor consumption since last Monday is that index. The day and unit are known."
+  },
+  {
+    "selection": "コインランドリーの大型乾燥機で寝袋を乾かすときは、中綿に合ったコースを選んでください。今回の寝袋の中綿は羽毛です。",
+    "heading": "レンタル用寝袋の手入れ",
+    "related": "大型乾燥機では通常、寝袋は標準コースで乾かします。ただし、中綿が羽毛の寝袋に限り、標準コースは使わず、低温コースを選んでください。",
+    "otherHeading": "コインランドリーの大型乾燥機",
+    "expect": "meaning",
+    "rationale": "On the large dryer choose the low-temperature cycle because the selected sleeping bag is down-filled. The standard cycle is the general rule with an explicit exception. Do not ask what the filling is, give a numerical temperature or prescribe this for all sleeping bags."
+  },
+  {
+    "selection": "Antes de guardar a vela grande do veleiro, verifique se o tecido está seco e dobre a vela sobre o convés.",
+    "heading": "Arrumação do veleiro depois da regata",
+    "related": "Antes de guardar a vela de cera, verifique se o pavio está centrado. Envolva a vela em papel de seda para proteger o relevo.",
+    "otherHeading": "Acabamento das velas de cera de abelha",
+    "expect": "unrelated",
+    "rationale": "The sail of a sailing boat and a wax candle share the Portuguese word vela. The candle’s wick and protective wrapping have no bearing on folding a sail. No shared procedure or clarification follows."
+  },
+  {
+    "selection": "本期暑期实习的第一轮面试一律采用一对一的形式，每位应聘者单独参加面试。",
+    "heading": "暑期实习生面试须知",
+    "related": "本期暑期实习的第一轮面试全部采用小组面试。每场安排四名应聘者同时参加，围绕同一个案例进行讨论。每场只有一名面试官。",
+    "otherHeading": "暑期实习第一轮面试安排",
+    "expect": "conflict",
+    "rationale": "The same first round requires each candidate to attend alone and four candidates to participate together. Ask whether to schedule individual interviews or groups of four. One interviewer per session is compatible with both formats and does not resolve the number of candidates."
+  },
+  {
+    "selection": "File Edith Bell’s family history card in the parish name index under the surname required by the parish rules. Her birth record lists her as Edith Marsh.",
+    "heading": "Adding Edith Bell to the parish name index",
+    "related": "The parish name index normally uses the surname on the birth record. For people who later changed their name by deed poll, file the card under the surname on the deed instead. Edith was born Marsh, changed her surname to Vale by deed poll and later took the name Bell on marriage.",
+    "otherHeading": "Changes of surname in the parish index",
+    "expect": "meaning",
+    "rationale": "Edith’s formal change of name triggers the filing exception. File under Vale, the surname on the deed. Marsh was her birth surname and Bell her married surname. Do not ask which record to use, change the family tree or file the card under all three names."
+  },
+  {
+    "selection": "Para dar de alta la furgoneta en el aparcamiento del polígono, marca el color de la carrocería. El formulario solo admite una casilla por vehículo.",
+    "heading": "Acceso de vehículos al polígono",
+    "related": "La mitad delantera de la carrocería de la furgoneta es blanca y la mitad trasera es azul. Los dos colores ocupan la misma superficie. El formulario del aparcamiento ofrece las casillas «Blanco» y «Azul», pero no incluye una opción para vehículos bicolores.",
+    "otherHeading": "Ficha de la furgoneta de mantenimiento",
+    "expect": "question",
+    "rationale": "Ask which single colour to register for the two-tone van, white at the front or blue at the rear. Equal coverage prevents a majority rule from settling it. The form has no two-tone option and does not allow ticking both boxes."
+  },
+  {
+    "selection": "Alla fine della partita di calcio, segna sul foglio il numero dei calci d’angolo battuti da ciascuna squadra.",
+    "heading": "Statistiche del campionato amatoriale",
+    "related": "Per ogni campione di marmo, segna sul foglio la percentuale di calcio indicata nel rapporto del laboratorio.",
+    "otherHeading": "Composizione dei marmi della cava",
+    "expect": "unrelated",
+    "rationale": "Calcio denotes football in the match statistics and calcium in the marble analysis. Corner kicks have no bearing on the laboratory percentage. The two sheets need no common unit or calculation."
+  },
+  {
+    "selection": "Für den heutigen Bouldertreff hat unsere Gruppe ausschließlich die kleine Halle gebucht. Bring das dort zugelassene Magnesia mit.",
+    "heading": "Ausrüstung für den Bouldertreff",
+    "related": "In der großen Halle darfst du loses oder flüssiges Magnesia verwenden. In der kleinen Halle ist wegen der Staubentwicklung nur flüssiges Magnesia erlaubt. Das gilt auch bei geschlossenen Gruppenbuchungen.",
+    "otherHeading": "Hallenregeln für Magnesia",
+    "expect": "meaning",
+    "rationale": "Bring liquid chalk for the small climbing hall. The powder option belongs to the large hall and a group booking gives no exemption. The location is already specified. Magnesia here is climbing chalk, not a supplement."
+  }
+]

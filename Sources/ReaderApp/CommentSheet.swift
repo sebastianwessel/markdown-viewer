@@ -39,13 +39,15 @@ extension ReviewIntent {
 @MainActor
 final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     static let editorID = NSUserInterfaceItemIdentifier("ReaderCommentEditor")
-    private let input = ReviewDraftTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
+    private let composer = MarkdownComposerView(label: reviewString("Comment"))
+    private var input: MarkdownWritingTextView { composer.textView }
     private let saveButton = NSButton()
     private let cancelButton = NSButton()
     private let deleteButton = ReaderActionButton()
     private let resolveButton = NSButton()
     private let purpose = NSSegmentedControl()
-    private let hint = NSTextField(labelWithString: "")
+    private let hint = NSTextField(wrappingLabelWithString: "")
+    private let visibilityIcon = NSImageView()
     private let draft: ReviewNote
     private let save: (String, ReviewIntent) -> Bool
     private let panel: NSPanel
@@ -63,7 +65,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         self.draft = draft
         self.save = save
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 416, height: 260),
+            contentRect: NSRect(x: 0, y: 0, width: 436, height: 326),
             styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         panel.title = reviewString(draft.comment.isEmpty ? "Add Comment" : "Edit Comment")
@@ -73,10 +75,14 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         root.setAccessibilityLabel(panel.title)
         panel.contentView = root
         let passage = draft.isDocument ? reviewString("Whole document") : draft.anchor.quote
-        let quote = NSTextField(labelWithString: passage)
+        // A separate truncation on each paragraph can splice distant sentences
+        // together. Show a continuous excerpt and keep the selection verbatim.
+        let excerpt = passage.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let quote = NSTextField(wrappingLabelWithString: excerpt)
         quote.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         quote.textColor = .labelColor
-        quote.lineBreakMode = .byTruncatingTail
+        quote.maximumNumberOfLines = 2
+        quote.cell?.truncatesLastVisibleLine = true
         quote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         quote.toolTip = passage
         let revision = NSTextField(labelWithString: "")
@@ -97,14 +103,18 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         }
         purpose.target = self
         purpose.action = #selector(changeIntent)
+        visibilityIcon.setAccessibilityElement(false)
+        visibilityIcon.contentTintColor = .secondaryLabelColor
+        visibilityIcon.symbolConfiguration = .init(textStyle: .callout)
         hint.font = .preferredFont(forTextStyle: .callout)
         hint.textColor = .secondaryLabelColor
+        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let scroll = input.makeReviewScrollView()
+        let scroll = composer
         input.writingToolsBehavior = .complete
         input.setAccessibilityLabel(reviewString("Comment"))
-        input.string = proposed ?? draft.comment
-        input.delegate = self
+        composer.string = proposed ?? draft.comment
+        composer.forwardingDelegate = self
 
         cancelButton.title = reviewString("Cancel")
         cancelButton.target = self
@@ -118,7 +128,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         saveButton.toolTip = reviewString("Save Comment") + " (⌘↩)"
 
         let deletion = reviewString("Delete Annotation")
-        ReviewSheetLayout.symbol(deleteButton, title: deletion, image: "trash")
+        ReviewSheetLayout.symbol(deleteButton, title: deletion, image: "trash", destructive: true)
         deleteButton.target = self
         deleteButton.action = #selector(deleteComment)
         deleteButton.isHidden = true
@@ -135,21 +145,26 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
 
         let buttons = ReviewSheetLayout.footer(
             leading: [deleteButton, resolveButton], cancel: cancelButton, primary: saveButton)
-        for child in [quote, revision, purpose, hint, scroll, buttons] as [NSView] {
+        for child in [quote, revision, purpose, visibilityIcon, hint, scroll, buttons] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
         NSLayoutConstraint.activate([
             quote.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
             quote.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            quote.trailingAnchor.constraint(equalTo: revision.leadingAnchor, constant: -8),
+            quote.trailingAnchor.constraint(
+                equalTo: revision.stringValue.isEmpty ? revision.trailingAnchor : revision.leadingAnchor,
+                constant: revision.stringValue.isEmpty ? 0 : -ReaderChrome.gap),
             revision.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
             revision.firstBaselineAnchor.constraint(equalTo: quote.firstBaselineAnchor),
             purpose.topAnchor.constraint(equalTo: quote.bottomAnchor, constant: 10),
             purpose.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
             purpose.trailingAnchor.constraint(equalTo: revision.trailingAnchor),
             hint.topAnchor.constraint(equalTo: purpose.bottomAnchor, constant: ReaderChrome.gap),
-            hint.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
+            visibilityIcon.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
+            visibilityIcon.widthAnchor.constraint(equalToConstant: 16),
+            visibilityIcon.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
+            hint.leadingAnchor.constraint(equalTo: visibilityIcon.trailingAnchor, constant: ReaderChrome.gap),
             hint.trailingAnchor.constraint(equalTo: purpose.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
             scroll.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
@@ -174,15 +189,20 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     }
 
     private func updateControls() {
+        let symbol: String
         if intent == .note {
+            symbol = "lock"
             hint.stringValue = intent.hint
         } else if draft.resolved {
+            symbol = "checkmark.circle"
             hint.stringValue = composerString("Resolved. Reopen to include it in a review.")
         } else {
+            symbol = "text.bubble"
             hint.stringValue = composerString("Included in your review. Nothing is sent on save.")
         }
-        purpose.setAccessibilityHelp(intent.hint)
-        input.placeholder = intent.prompt
+        visibilityIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        purpose.setAccessibilityHelp(hint.stringValue)
+        composer.placeholder = intent.prompt
         input.setAccessibilityHelp(hint.stringValue)
         updateActions()
     }
@@ -191,6 +211,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         let changed = hasChanges
         saveButton.isEnabled =
             !reviewingRewrite && changed && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        saveButton.bezelColor = saveButton.isEnabled ? .controlAccentColor : nil
         resolveButton.isEnabled = !reviewingRewrite && !changed
         deleteButton.isEnabled = !reviewingRewrite
         cancelButton.isEnabled = !reviewingRewrite
@@ -257,13 +278,15 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard !reviewingRewrite, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        guard !reviewingRewrite, !textView.hasMarkedText(),
+            selector == #selector(NSResponder.cancelOperation(_:))
+        else { return false }
         cancelComment()
         return true
     }
 
     @objc private func saveComment() {
-        guard saveButton.isEnabled, !confirming, save(input.string, intent) else { return }
+        guard saveButton.isEnabled, !confirming, !input.hasMarkedText(), save(input.string, intent) else { return }
         dismiss()
     }
 
@@ -274,7 +297,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
 
     @objc private func deleteComment() {
         guard !reviewingRewrite, let onDelete else { return }
-        confirm(Self.deleteAlert(draft), commit: onDelete)
+        confirm(Self.deleteAlert(draft, hasChanges: hasChanges), commit: onDelete)
     }
 
     static func confirmDelete(_ note: ReviewNote, on parent: NSWindow, confirmed: @escaping () -> Void) {
@@ -283,11 +306,13 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         }
     }
 
-    static func deleteAlert(_ note: ReviewNote) -> NSAlert {
+    static func deleteAlert(_ note: ReviewNote, hasChanges: Bool = false) -> NSAlert {
         let selection = note.comment.isEmpty ? note.anchor.quote : note.comment
+        var detail = String(selection.prefix(180)) + (selection.count > 180 ? "…" : "")
+        if hasChanges { detail += "\n\n" + composerString("Your changes to this comment haven’t been saved.") }
         return .reviewConfirmation(
             composerString(note.comment.isEmpty ? "Delete this highlight?" : "Delete this comment?"),
-            detail: String(selection.prefix(180)) + (selection.count > 180 ? "…" : ""),
+            detail: detail,
             action: composerString("Delete"))
     }
 

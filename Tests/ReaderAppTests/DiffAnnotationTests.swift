@@ -183,9 +183,11 @@ final class DiffAnnotationTests: XCTestCase {
             passages.append(range)
         }
         let actions = try XCTUnwrap(left.selectionActions?())
-        actions.highlight()
+        let reference = try XCTUnwrap(before.capture())
+        try store.update { $0.append(reference) }
+        controller.reload()
+        XCTAssertTrue(controller.focusComment(reference))
         XCTAssertEqual(passages, [oldRange])
-        actions.highlight()
         XCTAssertEqual(try store.load().count, 2)
         XCTAssertEqual(try store.load().first, old)
         XCTAssertEqual(surface.commentMargin.highlights, [oldRange])
@@ -194,7 +196,7 @@ final class DiffAnnotationTests: XCTestCase {
         defer { _ = try? ReviewStore(document: next).update { $0.removeAll() } }
         XCTAssertTrue(surface.commentMargin.highlights.isEmpty)
         XCTAssertNil(left.selectionActions?())
-        actions.highlight()
+        try XCTUnwrap(actions.comment)()
         XCTAssertTrue(try ReviewStore(document: next).load().isEmpty)
     }
 

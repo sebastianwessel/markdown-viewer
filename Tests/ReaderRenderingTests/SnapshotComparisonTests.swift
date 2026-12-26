@@ -313,7 +313,10 @@ final class SnapshotComparisonTests: XCTestCase {
         let ranges = [paragraph, NSRange(location: start, length: 0), NSRange(location: text.length, length: 0), NSRange(location: text.length, length: 1)]
         let spans = reader.verticalSpans(for: ranges)
         let span = try XCTUnwrap(spans[0]), anchor = try XCTUnwrap(spans[1]), eof = try XCTUnwrap(spans[2])
-        XCTAssertGreaterThan(span.upperBound - span.lowerBound, 70)
+        let lastWord = text.range(of: "wrapping", options: .backwards)
+        let lastLine = try XCTUnwrap(reader.verticalPosition(for: lastWord))
+        XCTAssertGreaterThan(lastLine, anchor.upperBound)
+        XCTAssertTrue(span.contains(lastLine))
         XCTAssertEqual(span.lowerBound, anchor.lowerBound, accuracy: 0.1)
         XCTAssertEqual(anchor.lowerBound, anchor.upperBound)
         XCTAssertEqual(eof.lowerBound, eof.upperBound)

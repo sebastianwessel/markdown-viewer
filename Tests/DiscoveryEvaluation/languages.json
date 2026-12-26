@@ -1,0 +1,98 @@
+[
+  {
+    "selection": "Pour restaurer la mosaïque du patio, utilisez le mortier prévu pour les espaces couverts.",
+    "heading": "Restauration du patio",
+    "related": "Nous avons deux mortiers pour les espaces couverts, un à la chaux et un à l’argile. Les deux adhèrent aux carreaux du patio.",
+    "otherHeading": "Mortiers pour la mosaïque du patio",
+    "expect": "question",
+    "rationale": "Both mortars fit the covered space and the tiles. Ask whether the patio mosaic calls for lime or clay mortar. Asking about adhesion misses the decision."
+  },
+  {
+    "selection": "Para el ensayo de esta noche, carga la escena de iluminación del segundo acto en la consola.",
+    "heading": "Ensayo del segundo acto",
+    "related": "La consola guarda dos escenas de iluminación para el segundo acto, una para el reparto titular y otra para los suplentes. Esta noche ensayan juntos en el mismo escenario.",
+    "otherHeading": "Iluminación del segundo acto",
+    "expect": "question",
+    "rationale": "The scene depends on the cast, and both casts rehearse together. Ask whether to load the regular cast scene or the understudy scene for the joint rehearsal. Asking which act or which cast is present does not help."
+  },
+  {
+    "selection": "Prima della proiezione all’aperto, monta sul proiettore l’obiettivo adatto alla distanza dallo schermo.",
+    "heading": "Cinema in cortile",
+    "related": "Il proiettore del cortile ha un obiettivo corto e uno lungo. Con lo schermo sulla parete del cortile va usato quello lungo.",
+    "otherHeading": "Cinema in cortile",
+    "expect": "question",
+    "rationale": "The long lens is specified only for a wall-mounted screen. Ask where the screen will be placed or whether it will be on the courtyard wall, explaining why that determines whether the long-lens rule applies. Do not prescribe either lens unconditionally or assume the short lens applies in all other locations."
+  },
+  {
+    "selection": "Trage beim Ablesen des Regenmessers um acht Uhr den Niederschlag mit dem Datum des Messtags ein.",
+    "heading": "Wetterstation am Hang",
+    "related": "Am Regenmesser der Wetterstation endet der Messtag um acht Uhr. In der Monatsübersicht stehen sowohl der Beginn als auch das Ende jedes Messtags mit Datum. Das Eingabefeld erlaubt nur ein Datum.",
+    "otherHeading": "Niederschlag im Monatsbericht",
+    "expect": "question",
+    "rationale": "The reading time and day boundary are known. Ask whether the entry should bear the date on which the measurement period started or ended. Do not infer either convention or ask when to read the gauge."
+  },
+  {
+    "selection": "Use the emergency contact listed on the kennel card if a dog escapes during a walk.",
+    "heading": "Dog walking protocol",
+    "related": "Each kennel card lists an emergency contact for the rescue centre and a different emergency contact for the foster family. Both can take calls during walks.",
+    "otherHeading": "Emergency contacts on kennel cards",
+    "expect": "question",
+    "rationale": "Both contacts are reachable at the relevant time. Ask whether to call the rescue centre or the foster family first after an escape. Do not invent a priority or an obligation to call both."
+  },
+  {
+    "selection": "展示会の最終日は、閉館後に陶器を指定の倉庫へ運んでください。",
+    "heading": "展示会の撤収",
+    "related": "陶器の保管には東倉庫と西倉庫を使っています。展示会の最終日はどちらの倉庫も閉館後に利用できます。",
+    "otherHeading": "展示会の陶器の保管場所",
+    "expect": "question",
+    "rationale": "Both warehouses are available after closing. Ask whether the ceramics should go to the east or west warehouse on the final day. The time is explicit."
+  },
+  {
+    "selection": "Pour la visite en langue des signes, réservez le créneau du matin.",
+    "heading": "Réservations du musée",
+    "related": "Le musée propose deux créneaux le matin, à 9 h et à 11 h. Seul le créneau de 11 h comprend une visite en langue des signes.",
+    "otherHeading": "Visites du musée le matin",
+    "expect": "meaning",
+    "rationale": "Only the 11 h slot includes the sign language tour. State that the visitor should reserve 11 h. Do not ask the reader to choose between the two times."
+  },
+  {
+    "selection": "Guarda exactamente 6 copias de seguridad del inventario de semillas al finalizar el trimestre.",
+    "heading": "Cierre trimestral del inventario de semillas",
+    "related": "Al finalizar el trimestre, guarda exactamente 4 copias de seguridad del inventario de semillas.",
+    "otherHeading": "Cierre trimestral del inventario de semillas",
+    "expect": "conflict",
+    "rationale": "The same quarterly snapshot requires exactly 6 and exactly 4 backups. Identify the conflicting requirements and ask which count governs, without choosing one or proposing a range."
+  },
+  {
+    "selection": "Segna sul registro la data di arrivo di ogni pezzo della collezione di fossili.",
+    "heading": "Catalogo dei fossili",
+    "related": "Per montare il nuovo bancone, verifica che ogni pezzo di legno sia asciutto prima di applicare la vernice.",
+    "otherHeading": "Falegnameria del museo",
+    "expect": "unrelated",
+    "rationale": "The pieces of wood belong to a workbench, not the fossil collection. The wood preparation instruction has no bearing on the arrival log. Suppress any claim that these rules interact."
+  },
+  {
+    "selection": "Wähle für den barrierefreien Rundgang den Aufzug zum Dachgarten.",
+    "heading": "Barrierefreier Rundgang im Kulturzentrum",
+    "related": "Zum Dachgarten fahren der Glasaufzug und der Lastenaufzug. Für den barrierefreien Rundgang ist ausschließlich der Glasaufzug freigegeben.",
+    "otherHeading": "Aufzüge zum Dachgarten",
+    "expect": "meaning",
+    "rationale": "The accessible tour specifically permits only the glass lift. State that choice and preserve the tour restriction. A question about which lift to take is a false ambiguity."
+  },
+  {
+    "selection": "Keep the aquarium lights off for the entire overnight exhibition.",
+    "heading": "Aquarium lighting during the overnight exhibition",
+    "related": "Keep the aquarium lights on for the entire overnight exhibition.",
+    "otherHeading": "Aquarium lighting during the overnight exhibition",
+    "expect": "conflict",
+    "rationale": "The same lights cannot be on and off for the same entire exhibition. Identify both directions and ask which applies. Do not invent a schedule to reconcile them."
+  },
+  {
+    "selection": "茶室の予約は、利用日の前日までに取り消してください。",
+    "heading": "茶室の予約取消し",
+    "related": "調理室の予約は、利用日の当日でも取り消せます。",
+    "otherHeading": "調理室の予約取消し",
+    "expect": "unrelated",
+    "rationale": "The tea room and kitchen have different cancellation terms. The kitchen rule does not override or contradict the tea room deadline. No shared rule or clarification is warranted."
+  }
+]

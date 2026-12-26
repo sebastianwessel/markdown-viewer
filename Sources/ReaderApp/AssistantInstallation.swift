@@ -1,10 +1,5 @@
 import Foundation
 
-#if !APP_STORE
-    import MachO
-    import Security
-#endif
-
 enum AssistantProvider: String, CaseIterable, Sendable {
     case claude, codex
 
@@ -16,6 +11,8 @@ enum AssistantProvider: String, CaseIterable, Sendable {
     }
 
     #if !APP_STORE
+        var cliTitle: String { title + " CLI" }
+
         var setupGuide: URL {
             switch self {
             case .claude: return URL(string: "https://code.claude.com/docs/en/quickstart")!
@@ -28,28 +25,31 @@ enum AssistantProvider: String, CaseIterable, Sendable {
 struct AssistantInstallation: Equatable, Sendable {
     let provider: AssistantProvider
     let executable: URL
+    #if !APP_STORE
+        var options = AssistantModelOptions()
+    #endif
 
     enum Failure: Error { case untrusted }
 
     /// Settings and Chat check the same local resources. Neither starts a tool or checks credentials.
+    @concurrent
     static func scan(
-        availability: @escaping @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() },
-        installations: @escaping @Sendable () -> [Self] = { discover() }
+        availability: @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() },
+        installations: @Sendable () -> [Self] = { discover() }
     ) async -> (AppleAssistant.Availability, [Self]) {
-        let scan = Task.detached(priority: .userInitiated) { (availability(), installations()) }
-        return await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+        guard !Task.isCancelled else { return (.unavailable, []) }
+        let local = availability()
+        return (local, Task.isCancelled ? [] : installations())
     }
 
     static func discover() -> [AssistantInstallation] {
         #if APP_STORE
             return []
         #else
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            return discover(
-                home: home,
-                prefixes: [URL(fileURLWithPath: "/opt/homebrew"), URL(fileURLWithPath: "/usr/local")],
-                applications: [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")],
-                authenticate: { try $0.verify() })
+            return AssistantProvider.allCases.compactMap { provider in
+                guard !Task.isCancelled, case .installed(let url) = location(of: provider) else { return nil }
+                return AssistantInstallation(provider: provider, executable: url)
+            }
         #endif
     }
 
@@ -61,7 +61,7 @@ struct AssistantInstallation: Equatable, Sendable {
         #else
             guard executable.isFileURL,
                 executable.resolvingSymlinksInPath().path == executable.path,
-                Self.isExecutableFile(executable)
+                ToolLocation.isNativeExecutable(executable)
             else { throw Failure.untrusted }
 
             let identifier: String
@@ -78,59 +78,74 @@ struct AssistantInstallation: Equatable, Sendable {
                 and certificate leaf[field.1.2.840.113635.100.6.1.13] exists
                 and certificate leaf[subject.OU] = "\(team)"
                 """
-            var code: SecStaticCode?
-            var requirement: SecRequirement?
-            let checks = SecCSFlags(
-                rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate
-            ).union(.noNetworkAccess)
-            guard SecStaticCodeCreateWithPath(executable as CFURL, [], &code) == errSecSuccess, let code,
-                SecRequirementCreateWithString(identity as CFString, [], &requirement) == errSecSuccess,
-                let requirement, SecStaticCodeCheckValidity(code, checks, requirement) == errSecSuccess
-            else { throw Failure.untrusted }
+            guard ToolLocation.validSignature(executable, requirement: identity) else { throw Failure.untrusted }
         #endif
     }
 }
 
 #if !APP_STORE
     extension AssistantInstallation {
-        private static func isExecutableFile(_ url: URL) -> Bool {
-            guard FileManager.default.isExecutableFile(atPath: url.path),
-                (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                let handle = try? FileHandle(forReadingFrom: url)
-            else { return false }
-            defer { try? handle.close() }
-            // Package managers also provide executable JavaScript and shell wrappers.
-            // Never consider a wrapper the native program, even if it is signed.
-            guard let header = try? handle.read(upToCount: 4), header.count == 4 else { return false }
-            let magic = header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
-            return [MH_MAGIC_64, MH_CIGAM_64, FAT_MAGIC, FAT_CIGAM, FAT_MAGIC_64, FAT_CIGAM_64].contains(magic)
+        enum Source: Equatable, Sendable {
+            case standalone
+            case bundled(String)
+            case desktopOnly
+
+            var label: String {
+                switch self {
+                case .standalone: return localized("standalone", table: "Settings")
+                case .bundled(let name): return String(format: localized("bundled", table: "Settings"), name)
+                case .desktopOnly: return localized("desktopOnly", table: "Settings")
+                }
+            }
+        }
+
+        private static var applicationFolders: [URL] {
+            [
+                URL(fileURLWithPath: "/Applications"),
+                FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
+            ]
+        }
+
+        /// Describe the resolved payload, never infer an installation from a running app.
+        static func source(
+            of provider: AssistantProvider, executable: URL?, applications: [URL]? = nil
+        ) -> Source? {
+            let folders = applications ?? applicationFolders
+            for folder in folders {
+                for app in desktopApps(provider) {
+                    let bundle = folder.appendingPathComponent(app)
+                    if let executable {
+                        if executable.path.hasPrefix(bundle.appendingPathComponent("Contents/Resources").path + "/") {
+                            return .bundled(bundle.deletingPathExtension().lastPathComponent)
+                        }
+                    } else if (try? bundle.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                        return .desktopOnly
+                    }
+                }
+            }
+            return executable == nil ? nil : .standalone
         }
 
         /// Resolve native payloads directly. Never source shell profiles, consult
         /// PATH, evaluate a package manifest or run an installer to detect a CLI.
-        static func discover(
-            home: URL, prefixes: [URL], applications: [URL], authenticate: (AssistantInstallation) throws -> Void
-        ) -> [AssistantInstallation] {
+        static func location(
+            of provider: AssistantProvider, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+            prefixes: [URL] = ToolLocation.prefixes, applications: [URL]? = nil,
+            authenticate: (AssistantInstallation) throws -> Void = { try $0.verify() }
+        ) -> ToolLocation {
+            let apps =
+                applications ?? [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
             let fixed = [home.appendingPathComponent(".local")] + prefixes
             let node = fixed + nodePrefixes(home: home)
-            return AssistantProvider.allCases.compactMap { provider in
-                var visited = Set<URL>()
-                let candidates =
-                    fixed.flatMap { nativeCandidates(prefix: $0, provider: provider) }
-                    + node.flatMap { npmCandidates(prefix: $0, provider: provider) }
-                    + applications.flatMap { desktopCandidates(applications: $0, provider: provider) }
-                for url in candidates {
-                    if Task.isCancelled { return nil }
-                    guard FileManager.default.isExecutableFile(atPath: url.path) else { continue }
-                    let file = url.resolvingSymlinksInPath()
-                    guard visited.insert(file).inserted, isExecutableFile(file) else { continue }
-                    let installation = AssistantInstallation(provider: provider, executable: file)
-                    do {
-                        try authenticate(installation)
-                        return installation
-                    } catch { continue }
-                }
-                return nil
+            let candidates =
+                fixed.flatMap { nativeCandidates(prefix: $0, provider: provider) }
+                + node.flatMap { npmCandidates(prefix: $0, provider: provider) }
+                + apps.flatMap { desktopCandidates(applications: $0, provider: provider) }
+            return ToolLocation.resolve(candidates) { file in
+                do {
+                    try authenticate(AssistantInstallation(provider: provider, executable: file))
+                    return true
+                } catch { return false }
             }
         }
 
@@ -187,12 +202,14 @@ struct AssistantInstallation: Equatable, Sendable {
             }
         }
 
+        private static func desktopApps(_ provider: AssistantProvider) -> [String] {
+            provider == .claude ? ["Claude.app"] : ["Codex.app", "ChatGPT.app"]
+        }
+
         private static func desktopCandidates(applications: URL, provider: AssistantProvider) -> [URL] {
-            if provider == .claude {
-                return [applications.appendingPathComponent("Claude.app/Contents/Resources/claude")]
-            }
-            return ["Codex.app", "ChatGPT.app"].flatMap { app in
+            desktopApps(provider).flatMap { app in
                 let resources = applications.appendingPathComponent(app + "/Contents/Resources")
+                if provider == .claude { return [resources.appendingPathComponent("claude")] }
                 return ["codex-cli/" + codexApp, "codex"].map { resources.appendingPathComponent($0) }
             }
         }

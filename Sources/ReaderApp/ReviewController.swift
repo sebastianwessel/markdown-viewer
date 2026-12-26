@@ -47,6 +47,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
     var isSidebarVisible: () -> Bool = { true }
     var showAnnotations: (() -> Void)?
+    var askAboutSelection: ((ReaderView) -> (() -> Void)?)?
     var canRevealRevision: ((ReviewNote) -> Bool)?
     var revealRevision: ((ReviewNote) -> Void)?
     var onRevealPassage: ((ReaderView, NSRange) -> Void)?
@@ -70,6 +71,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     var pendingSelectionComment: (() -> Void)? {
         let actions = contexts.compactMap { $0.reader.pendingSelectionComment }
         return actions.count == 1 ? actions.first : nil
+    }
+
+    /// Resolve the same passage as ⇧⌘M before Comments takes keyboard focus.
+    var selectedPassageComment: (() -> Void)? {
+        guard canEditNotes, let passage else { return nil }
+        return validatedAction(for: passage) { $0.composePassage(in: $1) }
     }
 
     func canLeaveDocument() -> Bool { composer?.requestClose() ?? true }
@@ -167,21 +174,42 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         return context
     }
 
-    private func actions(for surface: ReaderView) -> ReaderSelectionActions? {
-        guard let context = selection(in: surface), let range = context.selection else { return nil }
+    private func validatedAction(
+        for context: ReviewCaptureContext, _ perform: @escaping (ReviewController, ReviewCaptureContext) -> Void
+    ) -> () -> Void {
+        let range = context.selection
         let generation = documentGeneration
         let revision = revisionGeneration
-        let detached = isSidebarVisible() && detachedSelection != nil
-        let invoke: (Bool) -> Void = { [weak self, weak surface] comment in
+        return { [weak self, weak surface = context.reader] in
             guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
                 let current = selection(in: surface), current.selection == range
             else { return }
-            if comment { composePassage(in: current) } else { markPassage(in: current) }
+            perform(self, current)
+        }
+    }
+
+    private func actions(for surface: ReaderView) -> ReaderSelectionActions? {
+        guard let context = selection(in: surface) else { return nil }
+        let detached = isSidebarVisible() && detachedSelection != nil
+        let ask = askAboutSelection?(surface).map { action in
+            (assistantString("Ask Assistant"), validatedAction(for: context) { _, _ in action() })
         }
         return ReaderSelectionActions(
-            commentTitle: reviewString("Comment"), highlightTitle: reviewString("Highlight Privately"),
-            autoCompose: guidedIntent != nil && !detached,
-            comment: { invoke(true) }, highlight: { invoke(false) })
+            commentTitle: reviewString("Comment"),
+            autoCompose: guidedIntent != nil && !detached, askAssistant: ask,
+            comment: validatedAction(for: context) { $0.composePassage(in: $1) })
+    }
+
+    /// Capture the displayed draft revision under its existing file's private
+    /// note store. Unsaved text cannot become a GitHub line or a saved-file edit.
+    func commentOnDraft(_ surface: ReaderView, file: URL, source: String) {
+        guard store?.url == ReviewStore(pinnedDocument: file).url,
+            let range = surface.selectedPassageRange, let raw = surface.sourceRange(for: range),
+            let span = Range(raw, in: source), !span.isEmpty,
+            let note = ReviewCaptureContext(reader: surface, raw: source).capture(),
+            note.source?.range == raw
+        else { return }
+        prompt(note, replacing: nil, placement: (surface, range))
     }
 
     func openDocument(at url: URL) {
@@ -197,11 +225,15 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     /// Reuse only a placement the reader already established for this exact reading copy.
     /// This projection is for the draft, never persisted to the private note store.
-    func openNotesForEditing(saved: Data) -> [ReviewNote] {
-        let open = notes.filter { !$0.resolved }
-        guard !open.isEmpty, let source = reader.rawMarkdown, source.utf8.elementsEqual(saved) else { return open }
+    func notesForEditing(saved: Data, tracking ids: Set<UUID>) -> [ReviewNote] {
+        // A reopened comment must follow edits made while it was resolved.
+        // Leave older, already-resolved comments out of a new draft.
+        let tracked = notes.filter { !$0.resolved || ids.contains($0.id) }
+        guard !tracked.isEmpty, let source = reader.rawMarkdown, source.utf8.elementsEqual(saved) else {
+            return tracked
+        }
         let digest = PassageAnchor.fingerprint(source)
-        return open.map { note in
+        return tracked.map { note in
             guard note.source?.commit == nil, note.source?.path == nil, note.source?.digest != digest,
                 let placement = placements[note.id], placement.reader === reader,
                 let range = reader.sourceRange(for: placement.range),
@@ -260,7 +292,10 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         return readingContext.map { [$0] } ?? []
     }
 
-    private var canPresent: Bool { !isHistoryPreview && composer == nil && window?.attachedSheet == nil }
+    private var canPresent: Bool {
+        !isHistoryPreview && composer == nil && window?.attachedSheet == nil
+            && ((window?.windowController as? ReaderWindow)?.workspaceDestination ?? .work) == .work
+    }
     var canEditNotes: Bool { store != nil && !contexts.isEmpty && canPresent }
 
     private var focusedContext: ReviewCaptureContext? {
@@ -315,13 +350,16 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
+        appendCommands(to: menu)
+    }
+
+    func appendCommands(to menu: NSMenu) {
         func item(_ title: String, _ action: Selector, shortcut: String = "", visible: Bool = true) {
             let item = menu.addItem(withTitle: reviewString(title), action: action, keyEquivalent: shortcut)
             item.target = self
             item.isHidden = !visible
             if !shortcut.isEmpty { item.keyEquivalentModifierMask = [.command, .shift] }
         }
-        item("Highlight Privately", #selector(highlight))
         item("Add Comment…", #selector(addComment), shortcut: "m")
         item("Add Document Comment…", #selector(addDocumentComment))
         let note = sidebar?.selectedNote
@@ -364,7 +402,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         guard canEditNotes else { return false }
         let note = sidebar?.selectedNote
         switch item.action {
-        case #selector(addComment), #selector(highlight): return passage != nil
+        case #selector(addComment): return passage != nil
         case #selector(reattach): return passage != nil && detachedSelection != nil
         case #selector(chooseRelatedRequest): return reviewRoot != nil && note.map(ReviewDraft.shareable) == true
         case #selector(unlinkRequest): return note?.relatedID != nil
@@ -397,37 +435,20 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         if let showAnnotations { showAnnotations() } else { sidebar?.showNotes() }
     }
 
-    private func existingNote(in context: ReviewCaptureContext, highlightOnly: Bool) -> ReviewNote? {
+    private func existingReference(in context: ReviewCaptureContext) -> ReviewNote? {
         notes.first { note in
             guard !note.resolved, let placement = placements[note.id], placement.reader === context.reader else {
                 return false
             }
-            return (!highlightOnly || note.comment.isEmpty) && placement.range == context.selection
+            return note.comment.isEmpty && placement.range == context.selection
         }
     }
 
-    @objc private func highlight() {
-        guard canEditNotes, let passage else { return }
-        markPassage(in: passage)
-    }
-
-    private func markPassage(in passage: ReviewCaptureContext) {
-        passage.reader.dismissSelectionActions()
-        guard let range = passage.selection, let note = passage.capture() else { return }
-        let existing = existingNote(in: passage, highlightOnly: false)
-        if existing == nil {
-            guard mutate({ $0.append(note) }) else { return }
-        }
-        onRevealPassage?(passage.reader, range)
-        showNotes()
-        sidebar?.selectSilently(existing?.id ?? note.id)
-    }
-
-    func draftComment(in surface: ReaderView, body: String) {
+    func draftComment(in surface: ReaderView, body: String, intent: ReviewIntent? = nil) {
         guard let passage = selection(in: surface), let range = passage.selection, var draft = passage.capture() else {
             return
         }
-        draft.intent = body.isEmpty ? (guidedIntent ?? .note) : .question
+        draft.intent = intent ?? (body.isEmpty ? (guidedIntent ?? .note) : .question)
         onRevealPassage?(surface, range)
         prompt(draft, replacing: nil, placement: (surface, range), proposed: body)
     }
@@ -439,7 +460,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     private func composePassage(in passage: ReviewCaptureContext) {
         guard let range = passage.selection, let note = passage.capture() else { return }
-        let existing = existingNote(in: passage, highlightOnly: true)
+        let existing = existingReference(in: passage)
         var draft = existing ?? note
         draft.anchor = note.anchor
         draft.source = note.source
@@ -457,8 +478,21 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         prompt(draft, replacing: nil)
     }
 
+    func focusComment(_ note: ReviewNote) -> Bool {
+        guard canPresent, notes.contains(note) else { return false }
+        revealNote(note)
+        guard let placement = placements[note.id] else { return false }
+        window?.makeFirstResponder(placement.reader.textView)
+        return placement.reader.selectedPassageRange == placement.range
+    }
+
     @objc func editComment() {
-        guard canPresent, let note = sidebar?.selectedNote, notes.contains(note) else { return }
+        guard let note = sidebar?.selectedNote else { return }
+        openCommentEditor(note)
+    }
+
+    func openCommentEditor(_ note: ReviewNote) {
+        guard canPresent, notes.contains(note) else { return }
         let generation = documentGeneration
         showRevisionIfNeeded(note)
         guard generation == documentGeneration, canEditNotes else { return }
@@ -509,6 +543,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         var updated = original
         updated.anchor = capture.anchor
         updated.source = capture.source
+        updated.acceptedSuggestion = nil
         updated.isDocument = false
         if replace(original, with: updated) { onRevealPassage?(passage.reader, range) }
     }
@@ -559,6 +594,9 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         let sheet = CommentSheet(draft: draft, proposed: proposed) { [weak self] comment, intent in
             guard let self, generation == documentGeneration, composer != nil else { return false }
             var updated = draft
+            if original == nil || original?.comment != comment {
+                updated.author = original == nil && proposed == comment && !comment.isEmpty ? .assistant : .local
+            }
             updated.comment = comment
             updated.intent = intent
             if intent == .note { updated.relatedID = nil }

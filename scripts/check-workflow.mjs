@@ -8,8 +8,10 @@ import { scenarioRows } from '../skills/spec-driven-workflow/scripts/lib/slice.m
 const root = process.cwd();
 const check = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
 execFileSync('ruby', ['scripts/check-github.rb'], { stdio: 'inherit' });
+execFileSync('python3', ['-B', 'scripts/test-coverage.py'], { stdio: 'inherit' });
 check('--check', 'site/site.js');
 check('scripts/check-site.mjs');
+check('scripts/check-localizations.mjs');
 check('Tests/AtlasEvaluation/score.mjs');
 for (const mode of ['Signed', 'AdHoc']) {
   execFileSync(process.execPath, ['scripts/test-cask.mjs'], {

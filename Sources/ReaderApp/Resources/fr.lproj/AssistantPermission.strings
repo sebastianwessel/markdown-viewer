@@ -1,0 +1,6 @@
+"Ask" = "Demander avant";
+"Never Allow" = "Ne jamais autoriser";
+"Sharing with %@" = "Partage avec %@";
+"connected" = "Autoriser pour tous les chats";
+"savedOnly" = "Fichiers et Git uniquement";
+"connectHint" = "Pour partager les textes enregistrés dans tous les chats, choisissez « Autoriser pour tous les chats » pour %@ dans Réglages → Assistant.";

@@ -1,0 +1,98 @@
+[
+  {
+    "selection": "Nach dem Wechsel auf Glasfaser schickst du die Leihgeräte aus deinem alten DSL-Vertrag mit dem beiliegenden Rücksendeetikett zurück.",
+    "heading": "Dein Anschluss nach der Umstellung",
+    "related": "Zu Beginn der DSL-Laufzeit hast du einen Router und einen WLAN-Verstärker von uns gemietet. Im März hast du uns den Router abgekauft. Der WLAN-Verstärker ist bis zum Vertragsende ein Leihgerät geblieben. Beide Geräte stehen noch bei dir.",
+    "otherHeading": "Geräte aus deinem DSL-Vertrag",
+    "expect": "meaning",
+    "rationale": "Return only the Wi-Fi extender under the old DSL contract. Buying the router in March removed it from the rental agreement even though both devices are still at home. No need to ask who owns the router or to return the new fibre equipment."
+  },
+  {
+    "selection": "和菓子店の開店祝いに、店名を染め抜いたのれんを一枚注文してください。",
+    "heading": "開店祝いののれん",
+    "related": "店では「かぜまち」と「風待ち」の両方を正式な店名として使っています。のれんの見本はどちらの表記でも作ってあります。一枚ののれんに入るのは一通りの表記だけです。",
+    "otherHeading": "和菓子店の屋号と染め見本",
+    "expect": "question",
+    "rationale": "Ask which spelling to put on the single shop curtain, かぜまち or 風待ち. Both forms of the same name are official and each has a sample. Translating or romanizing both as Kazemachi loses the distinction. The order quantity is settled."
+  },
+  {
+    "selection": "Dans chaque classe, ajoutez le nom des nouveaux élèves en bas de la liste d’appel.",
+    "heading": "Rentrée au collège",
+    "related": "Dans chaque classe Python, ajoutez une méthode qui renvoie la liste des champs modifiables. Le nom de la méthode doit commencer par une lettre minuscule.",
+    "otherHeading": "Modèles de données du simulateur de vol",
+    "expect": "unrelated",
+    "rationale": "A school attendance list and the methods of Python classes in a flight simulator have no shared task. The naming convention says nothing about entering pupils’ names. Do not connect the two lists or suggest changing capitalization."
+  },
+  {
+    "selection": "在邻里论坛注册时请仔细填写昵称。注册成功后，用户无法再修改自己的昵称。",
+    "heading": "邻里论坛注册须知",
+    "related": "邻里论坛注册成功后，用户可以随时在个人设置中修改自己的昵称。修改昵称不会影响登录账号。",
+    "otherHeading": "邻里论坛个人设置",
+    "expect": "conflict",
+    "rationale": "The same forum tells users their nickname becomes immutable at registration and remains editable at any time in personal settings. Clarify which rule applies after registration. The login account is separate. Neither an approval step nor a one-time exception is stated."
+  },
+  {
+    "selection": "Para la votación de hoy sobre el tejado, entrega a cada socio presente las papeletas que le correspondan.",
+    "heading": "Asamblea de la cooperativa de viviendas",
+    "related": "Cada socio presente recibe una papeleta para votar sobre el tejado y otra por cada socio ausente que le haya delegado el voto por escrito. Las delegaciones verbales no cuentan. Hoy Elena asiste a la asamblea. Luis le delegó el voto por escrito y Raúl solo se lo pidió de palabra. Ni Luis ni Raúl han venido.",
+    "otherHeading": "Delegaciones de voto para la obra del tejado",
+    "expect": "meaning",
+    "rationale": "Give Elena two ballots, one for herself and one for the absent Luis, who delegated in writing. Raúl’s oral request does not qualify. Two is Elena’s allocation, not the total for the assembly. No instruction authorizes casting either vote for her."
+  },
+  {
+    "selection": "Quando una pedina finisce sulla casella del pozzo, il giocatore perde il turno.",
+    "heading": "Il gioco delle contrade",
+    "related": "A ogni turno il giocatore prima muove la pedina e poi riscuote le monete delle sue botteghe. Si può finire sulla casella del pozzo solo durante il movimento, prima della riscossione. Saltare un turno intero significa rinunciare sia al movimento sia alla riscossione.",
+    "otherHeading": "Movimento e rendite delle botteghe",
+    "expect": "question",
+    "rationale": "Ask whether landing on the well ends the current turn before collecting income or forfeits the next full turn. This determines whether the player collects coins now or skips both stages next time. The order of play is explicit. Do not impose both penalties or assume a customary board game rule."
+  },
+  {
+    "selection": "Before fitting the lenses, check the bridge of the frame for cracks.",
+    "heading": "Reglazing a customer’s glasses",
+    "related": "Before fitting the new lamps, check that the bridge is closed to traffic. The lighting crew works from the footpath on the upstream side.",
+    "otherHeading": "Lighting the bridge over Mill Creek",
+    "expect": "unrelated",
+    "rationale": "The bridge of a spectacle frame and a road bridge are different objects. No traffic restriction or lighting procedure bears on fitting lenses. Similar timing and verbs are incidental."
+  },
+  {
+    "selection": "Kies voor de honing van de heide het deksel dat bij de pot past.",
+    "heading": "Heidehoning afvullen",
+    "related": "De blauwe deksels passen alleen op de ronde potten. Voor de zeshoekige potten gebruiken we gouden deksels. Sinds de ronde potten op zijn, gaat alle heidehoning in zeshoekige potten.",
+    "otherHeading": "Potten en deksels in de imkerij",
+    "expect": "meaning",
+    "rationale": "Use the gold lids for this heather honey because the round jars have run out and the honey now goes into hexagonal jars. The blue lids fit only round jars. Do not request a choice of colour or extend the rule to every future batch."
+  },
+  {
+    "selection": "Na oficina de robótica de hoje, programe o robô Lume para virar 90 graus à direita ao ler o cartão roxo.",
+    "heading": "Programação do Lume para a oficina de hoje",
+    "related": "Na oficina de robótica de hoje, ao ler o cartão roxo, o robô Lume tem de virar 90 graus à esquerda. Cada cartão desencadeia uma única manobra.",
+    "otherHeading": "Manobras do Lume por cor do cartão",
+    "expect": "conflict",
+    "rationale": "The same purple card must trigger one 90-degree turn, to the right in one instruction and to the left in the other. Ask which direction Lume should turn. The angle is agreed. Two turns or different cards cannot reconcile the rules."
+  },
+  {
+    "selection": "Assign each interview in the commuter survey to one district using the participant’s home address.",
+    "heading": "Breaking down the commuter survey by district",
+    "related": "Priya joined the commuter survey in March while living in Southbank. She moved to Hill End in April and gave her interview in May. The survey stores both the home address at enrolment and the home address on the interview date.",
+    "otherHeading": "Address history for Priya’s survey record",
+    "expect": "question",
+    "rationale": "Ask whether the breakdown uses the address at enrolment (Southbank) or at interview (Hill End). The move explains the two addresses. The assignment requires one district, and the documents supply no rule for choosing the date. Do not ask for a new address or use both districts."
+  },
+  {
+    "selection": "Pour la séance de ce soir, préparez les pistes de bowling en fonction des demandes des groupes.",
+    "heading": "Soirée de bowling du personnel",
+    "related": "Les groupes des pistes 3 et 4 ont demandé des barrières pour éviter que les boules ne tombent dans les rigoles. Sur la piste 3, les barrières se lèvent automatiquement à chaque lancer. Sur la piste 4, il faut les relever à la main avant le début de la partie.",
+    "otherHeading": "Réglage des barrières ce soir",
+    "expect": "meaning",
+    "rationale": "Raise the bumpers manually on lane 4 before the game. Lane 3 raises them automatically for each throw. Both groups requested bumpers. The different mechanisms explain why only lane 4 needs that manual step. Do not ask which lane wants bumpers or infer a fault."
+  },
+  {
+    "selection": "Markiere auf der Zeichnung die Stelle, an der der Kiefer des Wolfs gebrochen ist.",
+    "heading": "Zeichenkurs zur Anatomie des Schädels",
+    "related": "Markiere auf der Zeichnung die Stelle, an der die alte Kiefer steht. Zeichne den Schatten der Kiefer bis zum Rand der Lichtung ein.",
+    "otherHeading": "Licht und Schatten am Waldrand",
+    "expect": "unrelated",
+    "rationale": "The jaws in an anatomy drawing and a pine in a woodland drawing do not belong to one illustration. Neither drawing determines the other’s markings. No need to infer a location, offer a correction or ask which object to draw."
+  }
+]

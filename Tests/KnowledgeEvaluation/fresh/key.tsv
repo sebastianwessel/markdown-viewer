@@ -1,0 +1,26 @@
+query	required	wrong	expected
+press-en/brief.md:2	arrival.md:3	arrival.md:4	The bindery desk.
+press-en/brief.md:3	proofs.md:3	proofs.md:2	Yes, with a signed invitation.
+press-en/brief.md:4	closing.md:3,arrival.md:7	closing.md:2	16:25 on Sunday. Queue at door B behind the screen racks.
+press-en/brief.md:6	proofs.md:7	proofs.md:8	Staff seal the remaining stock in a flat box for Monday pickup.
+press-en/brief.md:7	-	-	The hotel breakfast price is unknown.
+ceramics-de/fragen.md:2	raum.md:3	raum.md:2	In the blue cash box under the reception counter.
+ceramics-de/fragen.md:4	kasse.md:3	kasse.md:2	No. A cracked practice bowl costs half the firing fee.
+ceramics-de/fragen.md:5	termine.md:3,kasse.md:7	termine.md:2	Register with the kiln attendant by Wednesday at 18:00.
+ceramics-de/fragen.md:7	raum.md:7	raum.md:8	Four weeks from unloading the kiln, then the late shift moves them to storage.
+ceramics-de/fragen.md:9	-	-	The payer for wheel repairs is unspecified.
+garden-es/reunion.md:2	inventario.md:2	inventario.md:3	Eight trays per shelf.
+garden-es/reunion.md:3	turnos.md:3	turnos.md:2	Yes, on irrigation duty with the green key.
+garden-es/reunion.md:5	inventario.md:8,reparto.md:2	inventario.md:9,reparto.md:3	Winter baskets are collected in the mill courtyard until 17:30.
+garden-es/reunion.md:7	turnos.md:6	turnos.md:8	The scheduled person must find their own replacement.
+garden-es/reunion.md:8	-	-	The pumpkin seed storage temperature is not given.
+cinema-fr/equipe.md:2	accueil.md:2	accueil.md:3	86 seats in Iris.
+cinema-fr/equipe.md:4	accueil.md:8	accueil.md:7	Yes, at the box office for a repeat screening of the film.
+cinema-fr/equipe.md:6	permanence.md:2,matinee.md:2	permanence.md:3,matinee.md:3	The stage manager (régisseuse) opens the booth at 08:10.
+cinema-fr/equipe.md:7	-	accueil.md:9	Installment payments are unspecified. The validity period does not answer this.
+cinema-fr/equipe.md:9	permanence.md:7	permanence.md:8	Pause playback and reload the French subtitle track from the console.
+rail-ja/memo.md:2	ticket.md:2	ticket.md:3	At the special ticket window by the north entrance.
+rail-ja/memo.md:3	guide.md:3	guide.md:2	No photography in the exhibition room on evening opening days.
+rail-ja/memo.md:5	ticket.md:7,time.md:2	ticket.md:8,time.md:3,time.md:4	Meet by the former station building's clock tower at 09:20.
+rail-ja/memo.md:7	guide.md:7	guide.md:8	Clothing is held for 14 days at reception.
+rail-ja/memo.md:8	-	-	The shop's acceptance of transit e-money is unknown.

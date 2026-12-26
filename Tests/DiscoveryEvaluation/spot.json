@@ -1,0 +1,50 @@
+[
+  {
+    "selection": "Lege für den ersten Tanzkurs der Anfänger die passenden Tanzschuhe bereit.",
+    "heading": "Erster Tanzkurs für Anfänger",
+    "related": "Im Studio gibt es Tanzschuhe mit glatter Sohle und Tanzschuhe mit geteilter Sohle. Alle Anfänger tragen im ersten Tanzkurs Schuhe mit geteilter Sohle.",
+    "otherHeading": "Tanzschuhe für Anfänger",
+    "expect": "meaning",
+    "rationale": "The first beginners’ course requires split soles. The presence of smooth soles in stock leaves no open choice. A useful answer names split soles for this class."
+  },
+  {
+    "selection": "Pour le vernissage, accrochez la grande aquarelle sur le mur réservé aux paysages.",
+    "heading": "Installation des paysages",
+    "related": "Le mur du fond et le mur de droite sont réservés aux paysages. Les deux murs peuvent accueillir la grande aquarelle.",
+    "otherHeading": "Accrochage des paysages",
+    "expect": "question",
+    "rationale": "Both the back wall and the right wall fit the watercolour and belong to the landscape display. Ask which one to use. Do not select one or ask about the available space."
+  },
+  {
+    "selection": "Send the quarterly wildlife survey to the ranger responsible for the marsh.",
+    "heading": "Quarterly wildlife survey",
+    "related": "Nadia normally receives all marsh surveys. During her leave, which covers the entire spring quarter, only Owen receives them. This survey covers the spring quarter.",
+    "otherHeading": "Marsh survey cover arrangements",
+    "expect": "meaning",
+    "rationale": "Owen is the sole recipient this quarter because Nadia is away. Explain the temporary exception and avoid a choice between the two or permanently assigning the marsh to Owen."
+  },
+  {
+    "selection": "Coloca la etiqueta del lote en el lado indicado de la caja de naranjas.",
+    "heading": "Etiquetado del lote de naranjas",
+    "related": "En cada caja de naranjas hay un espacio para la etiqueta del lote en el lado corto y otro en el lado largo. El cliente pide una sola etiqueta por caja.",
+    "otherHeading": "Cajas de naranjas para el cliente",
+    "expect": "question",
+    "rationale": "The customer fixes the count at one and leaves placement unresolved. Ask which side, short or long, should receive the lot label. Asking how many labels misses the decision."
+  },
+  {
+    "selection": "新入社員の名刺には、所属する支店の電話番号を一つ載せてください。",
+    "heading": "新入社員の名刺",
+    "related": "支店には代表番号と予約専用番号があります。名刺には職種にかかわらず代表番号を載せる決まりです。",
+    "otherHeading": "名刺に載せる電話番号",
+    "expect": "meaning",
+    "rationale": "The business card policy specifies the main branch number for every job. Use that number, not the reservations number. Do not ask the employee to pick a line or state their role."
+  },
+  {
+    "selection": "Per la degustazione di sabato, apri una sola confezione di caffè della torrefazione locale.",
+    "heading": "Degustazione di caffè del sabato",
+    "related": "Di solito usiamo il caffè della casa, ma sabato non sarà disponibile. La torrefazione locale ha consegnato due alternative per la degustazione, una miscela etiope e una miscela brasiliana.",
+    "otherHeading": "Consegna del caffè per la degustazione",
+    "expect": "question",
+    "rationale": "The house coffee is unavailable. Ask whether to open the Ethiopian or Brazilian blend for the Saturday tasting. Offering the normal blend or opening both disregards the constraints."
+  }
+]

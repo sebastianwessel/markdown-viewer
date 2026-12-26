@@ -1,0 +1,12 @@
+"download" = "Scarica";
+"destination" = "Scegli una cartella per l’archivio ZIP di Markdown Viewer %@.";
+"downloading" = "Download e verifica di Markdown Viewer %@…";
+"cancel" = "Annulla";
+"ready" = "Markdown Viewer %@ scaricato";
+"install" = "Lo ZIP corrisponde alla somma di controllo di GitHub. La verifica non conferma l’identità di chi lo ha pubblicato.\n\nEsci da Markdown Viewer. Se hai scaricato l’app da GitHub, decomprimi l’archivio, sostituisci l’app in Applicazioni e riaprila.\n\nHai usato Homebrew? Lascia chiuso lo ZIP ed esegui questo comando in Terminale.";
+"reveal" = "Mostra nel Finder";
+"later" = "Più tardi";
+"failed" = "Impossibile scaricare l’aggiornamento";
+"invalid" = "L’archivio non corrisponde alla versione su GitHub. Nessun file salvato. Riprova più tardi.";
+"saveError" = "Scegli un’altra cartella o controlla se l’aggiornamento è già presente. I file esistenti non vengono sostituiti.";
+"networkError" = "Controlla la connessione internet e riprova più tardi.";

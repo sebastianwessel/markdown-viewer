@@ -73,14 +73,21 @@ final class DocumentChangesViewTests: XCTestCase {
             var previous: NSRect?
             for control in controls {
                 let frame = accessory.view.convert(control.bounds, from: control)
-                XCTAssertGreaterThanOrEqual(frame.width, 20)
-                XCTAssertGreaterThanOrEqual(frame.height, 18)
+                XCTAssertFalse(frame.isEmpty)
+                if let button = control as? NSButton, let image = button.image {
+                    XCTAssertGreaterThanOrEqual(frame.width, image.size.width)
+                    XCTAssertGreaterThanOrEqual(frame.height, image.size.height)
+                }
                 XCTAssertGreaterThanOrEqual(frame.minX, 0)
                 XCTAssertLessThanOrEqual(frame.maxX, accessory.view.bounds.width)
                 XCTAssertGreaterThanOrEqual(frame.minY, 0)
                 XCTAssertLessThanOrEqual(frame.maxY, accessory.view.bounds.height)
                 if let previous {
-                    XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX)
+                    if accessory.view.userInterfaceLayoutDirection == .rightToLeft {
+                        XCTAssertLessThanOrEqual(frame.maxX, previous.minX)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX)
+                    }
                     XCTAssertEqual(frame.midY, previous.midY, accuracy: 3)
                 }
                 previous = frame
@@ -90,7 +97,62 @@ final class DocumentChangesViewTests: XCTestCase {
                 .first { $0.stringValue == String(format: localized("changes.position"), 2, 3) })
             XCTAssertGreaterThanOrEqual(status.frame.width + 2, status.intrinsicContentSize.width)
             XCTAssertEqual(status.accessibilityLabel(), String(format: localized("comparison.position"), 2, 3))
+            XCTAssertEqual(status.accessibilityHelp(), "Second")
+            XCTAssertEqual(navigation[0].accessibilityHelp(), "First")
+            XCTAssertEqual(navigation[1].accessibilityHelp(), "Third")
         }
+    }
+
+    @MainActor
+    func testChangeListOpensTheHighlightedPassageAndRetiresOldChoicesOnRefresh() async throws {
+        _ = NSApplication.shared
+        let accessory = DocumentChangesView()
+        let window = NSWindow(contentViewController: accessory)
+        window.setContentSize(NSSize(width: 420, height: 45))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        var visits = [Int]()
+        accessory.onSelectChange = { visits.append($0) }
+        #if !APP_STORE
+            accessory.onCheckTogether = {}
+        #endif
+        let entries = [
+            "1 · Confirm the arrival date", "2 · Check the route and notify the coordinator",
+            "3 · Return the keys",
+        ]
+        accessory.update(renderMode: .rendered, displayMode: .inline, current: 1, changes: entries)
+        let button = try XCTUnwrap(
+            visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }.first {
+                $0.toolTip == localized("changes.list")
+            })
+        button.performClick(nil)
+        let root = try XCTUnwrap(accessory.list.contentViewController?.view)
+        let table = try XCTUnwrap(visibleSubviews(of: root).compactMap { $0 as? NSTableView }.first)
+        XCTAssertEqual(table.selectedRow, 1)
+        if let panel = root.window { try await captureExploreWindow(panel, named: "compare-change-list") }
+        root.layoutSubtreeIfNeeded()
+        XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)), "Show the selected change.")
+        let enter = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        button.performClick(nil)
+        XCTAssertFalse(accessory.list.isShown)
+        XCTAssertTrue(visits.isEmpty)
+        button.performClick(nil)
+        XCTAssertEqual(table.selectedRow, 1)
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        table.keyDown(with: enter)
+        XCTAssertEqual(visits, [2])
+        XCTAssertFalse(accessory.list.isShown)
+        button.performClick(nil)
+        accessory.showLoading()
+        XCTAssertFalse(accessory.list.isShown)
+        XCTAssertEqual(table.numberOfRows, 0)
+        table.keyDown(with: enter)
+        XCTAssertEqual(visits, [2])
     }
 
     @MainActor
@@ -120,6 +182,8 @@ final class DocumentChangesViewTests: XCTestCase {
         XCTAssertEqual(message.lineBreakMode, .byTruncatingTail)
         XCTAssertEqual(message.toolTip, localized("comparison.branchUnavailable"))
         XCTAssertEqual(message.accessibilityLabel(), message.toolTip)
+        XCTAssertNotEqual(message.accessibilityHelp(), "Second")
+        XCTAssertFalse(buttons.contains { ["First", "Third"].contains($0.accessibilityHelp() ?? "") })
         XCTAssertFalse(rendering.isEnabled)
 
         accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 0, changes: ["First", "Second"])
@@ -129,6 +193,21 @@ final class DocumentChangesViewTests: XCTestCase {
         XCTAssertEqual(message.toolTip, String(format: localized("comparison.position"), 1, 2))
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
         XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
+
+        accessory.select(1)
+        XCTAssertEqual(message.accessibilityLabel(), String(format: localized("comparison.position"), 2, 2))
+        XCTAssertEqual(message.accessibilityHelp(), "Second")
+        XCTAssertFalse(buttons.contains { $0.accessibilityHelp() == "Second" })
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
+        XCTAssertTrue(rendering.isHidden)
+        XCTAssertFalse(try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.next") }).isEnabled)
+        XCTAssertTrue(try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.previous") }).isEnabled)
+        accessory.showLoading()
+        let spinner = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSProgressIndicator }.first)
+        accessory.clear()
+        XCTAssertTrue(spinner.isHidden)
+        XCTAssertTrue(message.stringValue.isEmpty)
+        XCTAssertFalse(display.isEnabled)
     }
 
     @MainActor

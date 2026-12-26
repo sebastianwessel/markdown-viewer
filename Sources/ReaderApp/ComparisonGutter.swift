@@ -16,9 +16,12 @@ final class ComparisonGutter: NSView {
         let current: ClosedRange<CGFloat>
         let earlierAnchor: Bool
         let currentAnchor: Bool
+        let earlierOnRight: Bool
 
         func path(width: CGFloat) -> NSBezierPath {
-            let x0: CGFloat = 1, x1 = max(x0, width - 1)
+            let right = max(1, width - 1)
+            let x0 = earlierOnRight ? right : 1
+            let x1 = earlierOnRight ? 1 : right
             let curve = (x1 - x0) * 0.47
             let shape = NSBezierPath()
             shape.move(to: NSPoint(x: x0, y: earlier.lowerBound))
@@ -50,24 +53,30 @@ final class ComparisonGutter: NSView {
 
     private weak var earlierReader: ReaderView?
     private weak var currentReader: ReaderView?
+    private let increasedContrast: @MainActor (NSView) -> Bool
     private var pairs: [Pair] = []
     private var geometry: [Geometry] = []
-    private var geometryKey: [CGFloat] = []
+    private var geometryKey: ComparisonLayout?
     private var hovered: Int?
     private var tracking: NSTrackingArea?
     var onSelect: ((Int) -> Void)?
     var commentTitle: ((Int) -> String?)?
     var onComment: ((Int) -> Void)?
     private let comment = ReaderActionButton()
+    private var commentApproach = NSRect.zero
 
     var selectedIndex: Int? { didSet { if oldValue != selectedIndex { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
 
-    init(earlier: ReaderView, current: ReaderView) {
+    init(
+        earlier: ReaderView, current: ReaderView,
+        increasedContrast: @escaping @MainActor (NSView) -> Bool = ReaderChrome.increasedContrast(in:)
+    ) {
         earlierReader = earlier
         currentReader = current
+        self.increasedContrast = increasedContrast
         super.init(frame: .zero)
         clipsToBounds = true
         comment.bezelStyle = .circular
@@ -81,6 +90,9 @@ final class ComparisonGutter: NSView {
         // Every change already has an accessible, named row in the change list
         // and can be reached with the keyboard. Do not duplicate those stops.
         setAccessibilityElement(false)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         for reader in [earlier, current] {
             reader.contentView.postsBoundsChangedNotifications = true
             reader.contentView.postsFrameChangedNotifications = true
@@ -108,13 +120,12 @@ final class ComparisonGutter: NSView {
             return Pair(index: index, kind: pair.1.kind, title: pair.1.title,
                         earlier: pair.0.range, current: pair.1.range)
         }
-        clearHover()
         invalidateGeometry()
     }
 
     func invalidateGeometry() {
         clearHover()
-        geometryKey = []
+        geometryKey = nil
         geometry = []
         needsDisplay = true
     }
@@ -124,25 +135,15 @@ final class ComparisonGutter: NSView {
         needsDisplay = true
     }
     @objc private func geometryChanged(_ notification: Notification) { invalidateGeometry() }
+    @objc private func displayOptionsChanged(_ notification: Notification) { needsDisplay = true }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
     }
 
-    private func key(_ before: ReaderView, _ after: ReaderView) -> [CGFloat] {
-        [before, after].flatMap { reader in
-            [reader.contentView.bounds.width, reader.contentView.bounds.height,
-             reader.textView.frame.width, reader.textView.frame.height,
-             reader.textView.textContainerOrigin.x, reader.textView.textContainerOrigin.y,
-                reader.contentInsets.top, reader.contentInsets.bottom,
-                CGFloat(reader.textSize.rawValue),
-            ]
-        }
-    }
-
     private func rebuildIfNeeded(_ before: ReaderView, _ after: ReaderView) {
-        guard geometryKey != key(before, after) else { return }
+        guard geometryKey != ComparisonLayout(before, after) else { return }
         let a = before.verticalSpans(for: pairs.map(\.earlier))
         let b = after.verticalSpans(for: pairs.map(\.current))
         geometry = pairs.indices.compactMap { index in
@@ -150,7 +151,7 @@ final class ComparisonGutter: NSView {
             return Geometry(pair: pairs[index], earlier: left, current: right)
         }
         // TextKit may grow during layout. Capture final, not estimated, metrics.
-        geometryKey = key(before, after)
+        geometryKey = ComparisonLayout(before, after)
     }
 
     /// The common vertical viewport excludes the two fixed version headers.
@@ -175,16 +176,29 @@ final class ComparisonGutter: NSView {
     /// counterpart tapers to the nearest viewport edge, rather than inventing
     /// an unrelated destination in the visible text.
     func visibleRibbons() -> [Ribbon] {
-        guard let before = earlierReader, let after = currentReader,
-              let clip = viewport, !pairs.isEmpty, bounds.width > 2 else { return [] }
+        guard let clip = viewport else { return [] }
+        return ribbons(in: clip)
+    }
+
+    private func ribbons(in clip: ClosedRange<CGFloat>) -> [Ribbon] {
+        guard let before = earlierReader, let after = currentReader, !pairs.isEmpty, bounds.width > 2 else { return [] }
         rebuildIfNeeded(before, after)
+        // Check the viewport in each document once. Only visible changes
+        // need individual AppKit conversions on a scroll or mouse move.
+        func documentClip(_ reader: ReaderView) -> ClosedRange<CGFloat> {
+            let top = convert(NSPoint(x: 0, y: clip.lowerBound), to: reader.textView).y
+            let bottom = convert(NSPoint(x: 0, y: clip.upperBound), to: reader.textView).y
+            return min(top, bottom)...max(top, bottom)
+        }
+        let earlierClip = documentClip(before)
+        let currentClip = documentClip(after)
+        // Auto Layout mirrors leading and trailing in RTL. Keep the semantic
+        // spans intact and use the mounted panes for drawing and hit testing.
+        let earlierOnRight = convert(before.bounds, from: before).midX > convert(after.bounds, from: after).midX
         func convertSpan(_ span: ClosedRange<CGFloat>, from reader: ReaderView) -> ClosedRange<CGFloat> {
             let a = convert(NSPoint(x: 0, y: span.lowerBound), from: reader.textView).y
             let b = convert(NSPoint(x: 0, y: span.upperBound), from: reader.textView).y
             return min(a, b)...max(a, b)
-        }
-        func visible(_ span: ClosedRange<CGFloat>) -> Bool {
-            span.upperBound >= clip.lowerBound && span.lowerBound <= clip.upperBound
         }
         func clipped(_ span: ClosedRange<CGFloat>) -> ClosedRange<CGFloat> {
             let low = min(clip.upperBound, max(clip.lowerBound, span.lowerBound))
@@ -195,14 +209,21 @@ final class ComparisonGutter: NSView {
             return start...min(clip.upperBound, start + 3)
         }
         return geometry.compactMap { item in
+            let earlierVisible = earlierClip.overlaps(item.earlier)
+            let currentVisible = currentClip.overlaps(item.current)
+            guard earlierVisible || currentVisible else { return nil }
             let left = convertSpan(item.earlier, from: before)
             let right = convertSpan(item.current, from: after)
-            guard visible(left) || visible(right) else { return nil }
-            return Ribbon(index: item.pair.index, kind: item.pair.kind, title: item.pair.title,
-                          earlier: clipped(left), current: clipped(right),
-                          earlierAnchor: item.pair.earlier.length == 0 || !visible(left),
-                          currentAnchor: item.pair.current.length == 0 || !visible(right))
+            return Ribbon(
+                index: item.pair.index, kind: item.pair.kind, title: item.pair.title,
+                earlier: clipped(left), current: clipped(right),
+                earlierAnchor: item.pair.earlier.length == 0 || !earlierVisible,
+                currentAnchor: item.pair.current.length == 0 || !currentVisible, earlierOnRight: earlierOnRight)
         }
+    }
+
+    private func emphasized(_ ribbon: Ribbon) -> Bool {
+        ribbon.index == selectedIndex || ribbon.index == hovered
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -216,18 +237,20 @@ final class ComparisonGutter: NSView {
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: NSRect(x: bounds.minX, y: clip.lowerBound, width: bounds.width,
                                  height: clip.upperBound - clip.lowerBound)).addClip()
-        let ribbons = visibleRibbons()
+        let ribbons = ribbons(in: clip)
+        let contrast = increasedContrast(self)
+        let signs = contrast || NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
         // The active band remains visible where neighboring changed lines meet.
-        for ribbon in ribbons.filter({ $0.index != selectedIndex && $0.index != hovered }) {
-            draw(ribbon, emphasized: false)
+        for ribbon in ribbons where !emphasized(ribbon) {
+            draw(ribbon, emphasized: false, contrast: contrast, signs: signs)
         }
-        for ribbon in ribbons.filter({ $0.index == selectedIndex || $0.index == hovered }) {
-            draw(ribbon, emphasized: true)
+        for ribbon in ribbons where emphasized(ribbon) {
+            draw(ribbon, emphasized: true, contrast: contrast, signs: signs)
         }
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    private func draw(_ ribbon: Ribbon, emphasized: Bool) {
+    private func draw(_ ribbon: Ribbon, emphasized: Bool, contrast: Bool, signs: Bool) {
         let color: NSColor
         switch ribbon.kind {
         case .added: color = .systemGreen
@@ -237,19 +260,29 @@ final class ComparisonGutter: NSView {
         let shape = ribbon.path(width: bounds.width)
         color.withAlphaComponent(emphasized ? 0.44 : 0.27).setFill()
         shape.fill()
-        color.withAlphaComponent(emphasized ? 0.94 : 0.72).setStroke()
-        shape.lineWidth = emphasized ? 1.25 : 0.75
+        let border = contrast ? NSColor.labelColor : color.withAlphaComponent(emphasized ? 0.94 : 0.72)
+        border.setStroke()
+        shape.lineWidth = contrast ? (emphasized ? 2 : 1) : (emphasized ? 1.25 : 0.75)
         shape.stroke()
-        func cap(_ span: ClosedRange<CGFloat>, x: CGFloat, anchor: Bool, color: NSColor) {
-            color.withAlphaComponent(emphasized ? 1 : 0.88).setFill()
+        func cap(_ span: ClosedRange<CGFloat>, onRight: Bool, anchor: Bool, current: Bool) {
+            let edgeColor = ribbon.kind == .modified ? (current ? NSColor.systemGreen : .systemRed) : color
+            edgeColor.withAlphaComponent(emphasized ? 1 : 0.88).setFill()
             let width: CGFloat = anchor ? 4 : 2
-            NSRect(x: x == 0 ? 0 : bounds.maxX - width, y: span.lowerBound,
-                   width: width, height: span.upperBound - span.lowerBound).fill()
+            NSRect(
+                x: onRight ? bounds.maxX - width : 0, y: span.lowerBound,
+                width: width, height: span.upperBound - span.lowerBound
+            ).fill()
+            // Only a visible text span earns a sign. Never label an empty
+            // insertion point or a clipped end as changed content.
+            guard signs, !anchor, span.upperBound - span.lowerBound >= 12 else { return }
+            let x = onRight ? bounds.maxX - 9 : 9
+            let y = ((span.lowerBound + span.upperBound) / 2).rounded()
+            NSColor.labelColor.setFill()
+            NSRect(x: x - 4, y: y - 1, width: 8, height: 2).fill()
+            if current { NSRect(x: x - 1, y: y - 4, width: 2, height: 8).fill() }
         }
-        cap(ribbon.earlier, x: 0, anchor: ribbon.earlierAnchor,
-            color: ribbon.kind == .modified ? .systemRed : color)
-        cap(ribbon.current, x: bounds.maxX, anchor: ribbon.currentAnchor,
-            color: ribbon.kind == .modified ? .systemGreen : color)
+        cap(ribbon.earlier, onRight: ribbon.earlierOnRight, anchor: ribbon.earlierAnchor, current: false)
+        cap(ribbon.current, onRight: !ribbon.earlierOnRight, anchor: ribbon.currentAnchor, current: true)
     }
 
     override func updateTrackingAreas() {
@@ -262,35 +295,55 @@ final class ComparisonGutter: NSView {
     }
 
     func ribbon(at point: NSPoint) -> Ribbon? {
-        let ribbons = visibleRibbons()
-        let top = ribbons.filter { $0.index == selectedIndex || $0.index == hovered }
-        let below = ribbons.filter { $0.index != selectedIndex && $0.index != hovered }
-        return (below + top).reversed().first { $0.path(width: bounds.width).contains(point) }
+        let ribbons = visibleRibbons().reversed()
+        return ribbons.first { emphasized($0) && $0.path(width: bounds.width).contains(point) }
+            ?? ribbons.first { !emphasized($0) && $0.path(width: bounds.width).contains(point) }
     }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if !comment.isHidden && comment.frame.contains(point) { return }
         guard let hit = ribbon(at: point) else {
-            clearHover()
             NSCursor.arrow.set()
+            // A sloping ribbon can leave empty space on the way to its button.
+            // Keep it open there, but give another ribbon its own hover and click.
+            if !comment.isHidden && commentApproach.contains(point) { return }
+            clearHover()
             return
         }
         if hit.index != hovered {
             hovered = hit.index
             toolTip = localized(labelKey(hit.kind)) + " · " + hit.title
             comment.isHidden = true
-            if let title = commentTitle?(hit.index), let viewport, viewport.upperBound - viewport.lowerBound >= 28 {
-                // Keep the affordance near the pointer, even for paragraph-sized edits.
-                let y = min(max(point.y - 14, viewport.lowerBound), viewport.upperBound - 28)
-                comment.frame = NSRect(x: bounds.midX - 14, y: y.rounded(), width: 28, height: 28)
-                comment.toolTip = title
-                comment.setAccessibilityLabel(title)
-                comment.isHidden = false
-            }
             needsDisplay = true
         }
-        NSCursor.pointingHand.set()
+        if comment.isHidden, onComment != nil, let title = commentTitle?(hit.index),
+            let frame = commentFrame(for: hit, near: point)
+        {
+            comment.frame = frame
+            commentApproach = frame.union(NSRect(origin: point, size: NSSize(width: 1, height: 1)))
+            comment.toolTip = title
+            comment.setAccessibilityLabel(title)
+            comment.isHidden = false
+        }
+        (onSelect == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
+    }
+
+    // The pointer is over a navigation target. Don't replace it with a different
+    // action between the hover and the click, even at either viewport edge.
+    private func commentFrame(for ribbon: Ribbon, near point: NSPoint) -> NSRect? {
+        guard let viewport else { return nil }
+        let size = ReaderChrome.actionSize
+        // Clear the outline and contrast marks on a short change. For tall
+        // paragraphs, keep the button within reach of the actual hover.
+        let edge = ribbon.path(width: bounds.width).bounds
+        let below = ceil(min(edge.maxY, point.y + size)) + 1
+        let above = floor(max(edge.minY, point.y - size)) - size - 1
+        let y = below + size <= viewport.upperBound ? below : above
+        guard y >= viewport.lowerBound else { return nil }
+        return NSRect(x: bounds.midX - size / 2, y: y, width: size, height: size)
     }
 
     private func clearHover() {
@@ -304,6 +357,7 @@ final class ComparisonGutter: NSView {
     @objc private func commentHere() {
         guard let index = hovered, !comment.isHidden else { return }
         clearHover()
+        guard commentTitle?(index) != nil else { return }
         onComment?(index)
     }
 
@@ -313,7 +367,9 @@ final class ComparisonGutter: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if let hit = ribbon(at: convert(event.locationInWindow, from: nil)) { onSelect?(hit.index) }
+        guard let hit = ribbon(at: convert(event.locationInWindow, from: nil)) else { return }
+        clearHover()
+        onSelect?(hit.index)
     }
 
     override func scrollWheel(with event: NSEvent) {

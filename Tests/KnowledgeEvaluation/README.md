@@ -1,0 +1,80 @@
+# Knowledge retrieval checks
+
+Run `xcrun swift test --force-resolved-versions --filter KnowledgeEvaluationTests` from the repository root. No model account or external requests are needed. The test copies each Markdown library into a different temporary folder. Only the files in that folder participate in each run. The answer key stays outside the six folders.
+
+| Library | Language | Job |
+| --- | --- | --- |
+| fen | English | Hand over a wildlife recording survey |
+| kiln | German | Run a ceramics studio |
+| velos | French | Staff a bicycle cooperative |
+| cielo | Spanish | Host an observatory evening |
+| tate | Japanese | Proofread a literary journal |
+| olio | Italian | Prepare samples and exhibition materials |
+
+Each library contains ten ordinary checklist questions with individual judgments in `labels.tsv`. Addresses use one-based line numbers. Each comma-separated target belongs to the same folder as the question. A dash means no answer is supported in these documents. A neighboring paragraph in the right file cannot substitute for the intended evidence. Two sources sometimes describe separate requirements or an exception to the usual procedure.
+
+The sixty selections include 48 answerable questions and twelve negatives. Eighteen need two supporting passages, giving 66 required passages. These documents and labels were written for this evaluation and frozen before the first run. Treat them as regression material after inspecting results. Do not copy fixture-specific terms or routing into the application.
+
+## Reading the report
+
+The first twenty results and timing figures are observations. The tests compare the full returned list and the automatic checks with each question’s evidence addresses. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
+
+- Recall at 20 counts required passages present in the first twenty local results before suggested checks are moved to the top.
+- Checked precision divides correct checks by all automatic checks. An abstention contributes no checks. Unanswered positives counts answerable selections with no checks. Fully covered counts answerable selections with every required passage checked, even if extra passages were checked too.
+- Negative abstentions count unsupported questions with no automatic checks. An extra is any checked passage outside the required set. A potentially useful lead may count as extra under this strict labeling.
+- Task pairs count exact links between a checklist question and a required passage found in the separate local folder review. Other types of groups are outside this metric.
+- The first timing covers a local Explore scan and selection per question without prior index reuse. A second pass reuses the parsed index and checks that every evidence address and suggested choice agrees. Data setup, visual rendering, folder grouping, evidence assertions and provider work are excluded. Results depend on language assets and load.
+
+The test checks exact source bytes, range and line agreement, folder isolation, selected indices and count, and unchanged file contents. The corpus is too small to establish production accuracy. It does not evaluate model explanations, edit safety, or whether someone completed a task.
+
+## Second holdout
+
+`KnowledgeConditionTests` uses the isolated `conditions` subfolders. Its 15 questions are paragraphs and plain list items in Portuguese, Dutch and Polish. The 12 answerable questions have 15 required passages. Three questions are unsupported. Each question runs against a new copy of its library. In `conditions/key.tsv`, the last column identifies specific plausible but inapplicable answers, such as a different day, a reversed sequence or an inclusive threshold for another mode of transport. Wrong-scope selections are included in the extra count. Exact sets count answerable cases with every required passage selected and no extra selection.
+
+## New multilingual questions
+
+Run `xcrun swift test --force-resolved-versions --filter FreshKnowledgeTests` to test local lookup. The live test skips by default. The five libraries in `fresh` cover 25 English, German, Spanish, French and Japanese questions. The three in `blind` were withheld until the ranking changes were frozen. They cover 12 Italian, Dutch and Polish questions. Keep the keys separate and use fresh documents for future independent checks.
+
+**Live tests send synthetic material to Codex through the signed-in account and can incur costs.** Review the Markdown before running. The test copies only digest-checked files, selects the question in the rendered window, uses the app's suggested passages and approves one request after checking the exact preview and request. The runner must use `gpt-6.1-terra` with low reasoning. No automatic fallback is allowed. The test checks each cited quote against the original bytes. Grade the answers separately against the key, including applicability, missing facts, units and translation.
+
+After building tests, run one question from a logged-in Mac desktop with the following command.
+
+```sh
+MD_FRESH_CODEX=1 MD_FRESH_IDS=press-en/brief.md:2 \
+  xcrun xctest -XCTest ReaderAppTests.FreshKnowledgeTests/testFreshCodex \
+  -AppleLanguages '(de)' -AppleLocale de_DE .build/debug/ReaderAppTests.xctest
+```
+
+Omit `MD_FRESH_IDS` for all 25 requests. Add `MD_FRESH_BLIND=1` to run the 12 withheld questions instead. For individual cases use the comma-separated first column of that set's key. Never enable live tests in CI. Each Live line records the interface language, automatic checks, response, citations and milliseconds for local search, provider and end-to-end display.
+
+## Local resource measurements
+
+Run `MD_KNOWLEDGE_RESOURCES=1 xcrun swift test --filter KnowledgeResourceTests` alone. Compare first and repeated searches, cancellation and process peak memory. A limited scan of a large library measures only the admitted files.
+
+## New situations and live Atlas review
+
+Run `FreshKnowledgeTests/testTransferRetrieval` for nine additional English, German and Spanish selections. Compare the automatic choices with `transfer/key.tsv`, including unsupported fees, a deposit and questions requiring two passages. For the optional live test use `MD_FRESH_TRANSFER=1` with `MD_FRESH_CODEX=1` in place of the blind set. The test only accepts the fixed libraries above and checks the contents against a digest.
+
+The following separate test sends three requests to OpenAI using the signed Codex CLI, model `gpt-6.1-terra`, low reasoning. This uses account quota and can incur charges. Run it only with explicit permission in a logged-in Mac session. The test checks the model arguments before sending, with no fallback. Leave it disabled in CI.
+
+```sh
+xcrun swift test --force-resolved-versions --filter AtlasCodexTests
+MD_ATLAS_CODEX=1 xcrun xctest -XCTest ReaderAppTests.AtlasCodexTests/testPilotClarificationThroughSavedRecheck -AppleLanguages '(en)' .build/debug/ReaderAppTests.xctest
+```
+
+It analyzes a temporary copy of Atlas’s product clarity guide, answers the timeout question with the settings page included, checks both proposed sentences in the review sheet, exercises undo and redo, saves the copies and requests citations from both updated files. The original examples must match the pinned public bytes. A model can miss the question or propose different text. Unexpected edits stop the check before approval.
+
+## From selected comments to checked drafts
+
+The two optional tests below use the same signed Codex installation and Terra model gate. Each test sends selected fictional comments, two saved documents and the requested recheck. The provider may ask for confirmation before proposing edits. The tests verify each outgoing request against its approved input. They reject missing pages, invented paths, edits outside the intended passages and unexpected wording before applying anything. Only temporary copies are edited.
+
+Use the same explicit permission and account precautions as the preceding live test. Run these separately so the opt-in flags only apply to their own fixture.
+
+```sh
+MD_ATLAS_COMMENTS_CODEX=1 xcrun swift test --force-resolved-versions --filter AtlasCodexTests.testSelectedCommentsThroughSavedRecheck
+MD_NOTICES_CODEX=1 xcrun swift test --force-resolved-versions --filter AtlasCodexTests.testNewBilingualNoticesThroughGroupedSave
+```
+
+The first test combines the instruction and its definition in Atlas. The second uses English and French shuttle notices with identical starting times on weekdays and Sundays. The changed time must apply to weekdays only. Both exercises check undo and redo before saving. The bilingual case uses the grouped save action. Only a separate, explicit recheck asks the provider about the new wording. Timings are observations, with no speed cutoff for quality.
+
+The provider-free tests in `KnowledgeMaintenanceTests`, `KnowledgeFlowTests`, `AssistantReplyTests`, `WorkspaceToolbarTests` and `PullReviewReportTests` cover the corresponding local actions and failure cases. Git publication tests use temporary repositories and simulated GitHub responses.

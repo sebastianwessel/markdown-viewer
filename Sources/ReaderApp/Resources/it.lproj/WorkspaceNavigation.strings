@@ -1,0 +1,5 @@
+"workspace" = "Spazio di lavoro";
+"work" = "Lavoro";
+"workHelp" = "Leggi, modifica o confronta il file attuale";
+"commentsHelp" = "Gestisci i commenti e prepara le modifiche";
+"reviewsHelp" = "Controlla le modifiche, apri una pull request o aggiorna la tua";

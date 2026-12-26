@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "Visualizzazione";
+"reviewControls.unchanged" = "Nessuna modifica";
+"reviewControls.rendered" = "Markdown formattato";
+"reviewControls.raw" = "Sorgente Markdown";
+"reviewControls.layout" = "Disposizione confronto";
+"reviewControls.inline" = "Confronto in linea";
+"reviewControls.sideBySide" = "Confronto affiancato";
+"reviewControls.comment" = "Commenta modifica…";
+"reviewControls.commentPrevious" = "Commenta precedente";
+"reviewControls.commentCurrent" = "Commenta attuale";
+"reviewControls.guidance" = "Seleziona il testo o passa su una modifica per commentarla.";
