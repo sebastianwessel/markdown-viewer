@@ -220,8 +220,7 @@ struct GitHubReviewPreview {
     func payload(includeSummary: Bool, submit: Bool = false, introduction: String = "") -> Payload? {
         let summary = includeSummary && !unmatched.isEmpty ? unmatched.joined(separator: "\n\n") : nil
         guard !comments.isEmpty || summary != nil else { return nil }
-        let message = introduction.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = [message.isEmpty ? nil : message, summary].compactMap { $0 }.joined(separator: "\n\n")
+        let body = [GitHubCommentBatch.message(introduction), summary].compactMap { $0 }.joined(separator: "\n\n")
         return Payload(
             event: submit ? .comment : nil, commitID: head, comments: outgoingComments(),
             body: body.isEmpty ? (submit ? gitHubReviewString("defaultSummary") : nil) : body)

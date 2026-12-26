@@ -51,10 +51,30 @@ final class FolderReview: ObservableObject {
             }
         }
         if !repairs.isEmpty { repairs.removeAll() }
-        if snapshot == nil { pendingInputs.removeAll() }
+        if snapshot == nil {
+            pendingInputs.removeAll()
+            inlineInputs.removeAll()
+        }
     }
 
     private var pendingInputs = [String: IntegrityRepairPreview.Input]()
+    private var inlineInputs = [String: FolderReviewInput]()
+
+    func input(for issue: KnowledgeIndex.Issue) -> FolderReviewInput {
+        if let input = inlineInputs[issue.fingerprint] { return input }
+        let clarify = issue.kind == .gap && issue.source.reason == .linked
+        let input = FolderReviewInput(original: clarify ? issue.source.quote : "")
+        inlineInputs[issue.fingerprint] = input
+        return input
+    }
+
+    // Reading the overview must not create editors or turn a prefilled
+    // instruction into a user draft. A new source gets a new fingerprint.
+    func inlineStatus(for issue: KnowledgeIndex.Issue) -> String? {
+        guard let input = inlineInputs[issue.fingerprint] else { return nil }
+        if input.mode == .declined { return suggestionString("declined") }
+        return input.hasDraft ? writingString("draft") : nil
+    }
 
     private enum RepairState {
         case preparing(Task<IntegrityRepair?, Never>)
@@ -180,11 +200,11 @@ final class FolderReview: ObservableObject {
     }
 
     enum Filter: String, CaseIterable {
-        case all, integrity, clarification, decisions, links, task, changedCopy, topic, changes, team
+        case all, integrity, clarification, decisions, links, task, changedCopy, changes, team
     }
 
     enum Group: String, CaseIterable {
-        case ready, decisions, links, task, topic
+        case ready, decisions, links, task
     }
 
     @Published var expandedGroups: Set<Group> = [.ready, .decisions, .links]
@@ -204,7 +224,9 @@ final class FolderReview: ObservableObject {
     // revisions. Its evidence belongs to this check, not the broad scan.
     var reviewEvidence: [KnowledgeIndex.Issue] {
         if filter == .integrity { return checkedChanges?.issues ?? [] }
-        return snapshot?.issues ?? []
+        // Related passages and matching text are useful evidence in Explore.
+        // Neither creates work, even when the filter matches their headings.
+        return snapshot?.issues.filter { $0.group != nil } ?? []
     }
 
     /// One projection drives the list, Return and previous/next. Toggling
@@ -247,7 +269,7 @@ final class FolderReview: ObservableObject {
             selection = nil
             return
         }
-        if !expandedGroups.contains(item.group) { expandedGroups.insert(item.group) }
+        if let group = item.group, !expandedGroups.contains(group) { expandedGroups.insert(group) }
         position = item.id
         selection = nil
     }
@@ -273,9 +295,8 @@ final class FolderReview: ObservableObject {
                 case .links:
                     guard [.missingLink, .missingHeading, .ambiguous].contains(item.kind) else { return false }
                 case .task: guard item.kind == .task else { return false }
-                case .changedCopy: guard [.changedCopy, .repeated].contains(item.kind) else { return false }
+                case .changedCopy: guard item.kind == .changedCopy else { return false }
                 case .decisions: guard item.group == .decisions else { return false }
-                case .topic: guard item.group == .topic else { return false }
                 case .changes:
                     guard affected(item) else { return false }
                 }
@@ -286,7 +307,10 @@ final class FolderReview: ObservableObject {
                     }
             }
         // Return and Previous/Next must follow the same order as the sections on screen.
-        var groups = Dictionary(grouping: filtered, by: \.group)
+        var groups = [Group: [KnowledgeIndex.Issue]]()
+        for issue in filtered {
+            if let group = issue.group { groups[group, default: []].append(issue) }
+        }
         // A verified disagreement deserves attention before speculative matches.
         // Keep document order within each class and retain the saved-change priority.
         if let decisions = groups[.decisions] {
@@ -464,14 +488,84 @@ final class FolderReview: ObservableObject {
         if ask || isRepairCandidate(issue) || snapshot.team.status(for: issue) != nil {
             owner.reviewTeamQuestion(issue)
         } else if let fix = correction(for: issue) {
-            guard canOpenDraft else { return }
-            owner.inspectKnowledgeFix(fix, passage: nil, previewed: true) { [weak self] in
-                self?.isSelected(issue) == true && self?.canOpenDraft == true
+            let input = input(for: issue)
+            let mode = input.mode
+            let wording = mode == .adjusting ? input.wording : fix.replacement
+            guard canOpenDraft, mode == .initial || mode == .adjusting,
+                fix.change.canUseWording(wording), wording.utf8.count <= ReaderFileData.markdownLimit
+            else { return }
+            owner.inspectChange(fix.change, wording: wording) { [weak self] in
+                guard let self else { return false }
+                return self.authorized && self.isSelected(issue) && self.canOpenDraft
+                    && self.inlineInputs[issue.fingerprint] === input && input.mode == mode
+                    && (mode != .adjusting || input.wording.utf8.elementsEqual(wording.utf8))
+                    && self.snapshot?.team.status(for: issue) == nil
             }
         } else if issue.kind == .task || issue.kind.isBroken {
             visit(issue, passage: issue.source, explore: false)
         } else {
             owner.reviewTeamQuestion(issue)
+        }
+    }
+
+    func amendment(for item: KnowledgeIndex.Issue) -> FolderAmendment? {
+        guard canOpenDraft, owner?.reviewDestination == .local, let snapshot,
+            !preparingOptions(item), decision(for: item) == nil,
+            snapshot.team.status(for: item) == nil
+        else { return nil }
+        return FolderAmendment(item, in: snapshot)
+    }
+
+    /// Reconcile the complete finding, including the header of a table or
+    /// passages referenced by a task. Stop, Back and a changed result all
+    /// revoke a pending submission before opening an editor.
+    func apply(_ amendment: FolderAmendment, complete: Bool = false) {
+        let item = amendment.item
+        guard authorized, isSelected(item), !checking, !checkingPassage,
+            let owner, let identity, let host = owner.window, host.isVisible, host.attachedSheet == nil,
+            let sessions = owner.writingSessions, self.amendment(for: item) != nil
+        else { return }
+        let input = input(for: item)
+        let mode = input.mode
+        guard !complete || (item.kind == .task && mode == .initial) else { return }
+        let response = complete ? FolderAmendment.Response(done: true) : input.response
+        guard amendment.replacement(for: response) != nil else { return }
+        let session = owner.knowledgeSession
+        cancelVisit()
+        let expected = visitID
+        checkingPassage = true
+        feedback = nil
+        visitTask = Task { [weak self, root] in
+            let prepared: [IntegrityRepair.Prepared]?
+            do {
+                let latest = try await session.reconcile(root, authorizedBy: identity)
+                try Task.checkCancellation()
+                let check = Task.detached(priority: .userInitiated) {
+                    try amendment.prepare(response, in: latest)
+                }
+                prepared = try await withTaskCancellationHandler(
+                    operation: { try await check.value }, onCancel: { check.cancel() })
+            } catch {
+                prepared = nil
+            }
+            guard let self, self.visitID == expected, !Task.isCancelled else { return }
+            self.checkingPassage = false
+            self.visitTask = nil
+            guard self.authorized, self.isSelected(item), self.amendment(for: item) != nil,
+                owner.knowledgeSession === session, owner.writingSessions === sessions,
+                owner.window === host, host.isVisible, host.attachedSheet == nil,
+                self.inlineInputs[item.fingerprint] === input, input.mode == mode,
+                complete || input.response == response
+            else { return }
+            do {
+                guard let prepared else { throw MarkdownDraft.Failure.conflict }
+                try IntegrityRepair.open(
+                    prepared, from: owner, sessions: sessions, root: root, passages: [item.source] + item.related)
+                input.reset()
+            } catch {
+                self.feedback = .changed
+                self.refresh(background: true)
+            }
         }
     }
 
@@ -678,9 +772,10 @@ final class FolderReview: ObservableObject {
                 owner.integritySession.reconciled(changes.report, replacing: prior.report)
             }
         }
-        if !pendingInputs.isEmpty {
+        if !pendingInputs.isEmpty || !inlineInputs.isEmpty {
             let current = Set(next.issues.map(\.fingerprint)).union(changes?.issues.map(\.fingerprint) ?? [])
             pendingInputs = pendingInputs.filter { current.contains($0.key) }
+            inlineInputs = inlineInputs.filter { current.contains($0.key) }
         }
         updateChanges(Set(owner.changedFiles.keys))
         guard let record = requestedQuestion, filter == .team else { return }
@@ -718,7 +813,7 @@ final class FolderReview: ObservableObject {
                 target.openedProjectRoot == owner.openedProjectRoot,
                 target.showKnowledgeSource(
                     passage, explore: explore, related: item.related,
-                    needsRanking: item.kind == .task || item.kind == .topic)
+                    needsRanking: item.kind == .task)
             else {
                 self.feedback = .changed
                 return

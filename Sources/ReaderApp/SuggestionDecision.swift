@@ -119,6 +119,7 @@ private struct SuggestionForm: View {
     let later: Bool
     @State var topic: String
     @State var wording: String
+    @State private var composing = false
     let finish: ((topic: String, wording: String)?) -> Void
 
     private func filename(_ url: URL) -> String {
@@ -168,9 +169,12 @@ private struct SuggestionForm: View {
             if !later {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: suggestionString("after")).fontWeight(.medium)
-                    TextField(suggestionString("after"), text: $wording, axis: .vertical)
-                        .lineLimit(2...5).labelsHidden().autocorrectionDisabled()
+                    MarkdownComposer(text: $wording, label: suggestionString("after"), composing: $composing)
+                        .frame(height: 154)
                         .accessibilityIdentifier("SuggestionWording")
+                    if wording.contains(where: \.isNewline) {
+                        Text(folderAction("oneLine")).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
             LabeledContent(suggestionString("topic")) {
@@ -186,7 +190,7 @@ private struct SuggestionForm: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(CommentItem.topicName(topic) == nil || !fix.change.canUseWording(wording))
+                .disabled(composing || CommentItem.topicName(topic) == nil || !fix.change.canUseWording(wording))
                 .accessibilityIdentifier("SuggestionConfirm")
             }
         }.frame(width: 396).padding(20).background(Color(nsColor: .windowBackgroundColor))

@@ -11,14 +11,23 @@ struct PushedPullRequest {
 
 extension GitHubReviewClient {
     struct GitReference: Decodable {
-        struct Object: Decodable { let sha: String }
+        struct Object: Decodable {
+            let sha: String
+            let type: String?
+        }
+        let ref: String?
         let object: Object
     }
 
-    func remoteRevision(repository: String, branch: String) throws -> String {
+    func remoteRevision(repository: String, branch: String, requireIdentity: Bool = false) throws -> String {
         guard let path = branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
         else { throw PullRequestWorkspaceError.invalid }
         let ref: GitReference = try read("repos/\(repository)/git/ref/heads/\(path)")
+        if requireIdentity {
+            guard ref.ref?.utf8.elementsEqual(("refs/heads/" + branch).utf8) == true, ref.object.type == "commit",
+                GitInspection.isCommitID(ref.object.sha)
+            else { throw GitHubReviewError.stale }
+        }
         return ref.object.sha
     }
 

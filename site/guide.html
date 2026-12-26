@@ -251,14 +251,21 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <h2>What else changes if you change one word?</h2>
       <h3 id="check-folder">Check a folder</h3>
       <p>Open a folder with <kbd>⇧⌘O</kbd> and choose <strong>Review documents</strong> in the sidebar or the Review menu. A new tab checks saved pages on this Mac for broken links, differing instructions and unfinished tasks. Your draft stays open.</p>
-      <p>Select a count to narrow the report. Open a finding to see the decision and marked passages together. Use the arrows to step through results. For a single page, choose <strong>Expand preview</strong> to enlarge the marked passage. <strong>Overview</strong> returns to the filtered list.</p>
-      <p>Under <strong>Suggested fixes</strong>, compare the original wording with the proposed change. Under <strong>Decisions to make</strong>, each instruction names its own source. Neither version is automatically right. In fictional Atlas, search for “export timeout” to see why one page says 10 seconds and another says 20.</p>
+      <p>Use the filter or a group count to narrow the report. Open a finding to see the decision and marked passages together. Use the arrows to step through results. For a single page, choose <strong>Expand preview</strong> to enlarge the marked passage. <strong>Overview</strong> returns to the filtered list.</p>
+      <p>Under <strong>Suggested fixes</strong>, compare the original wording with the proposed change. <strong>Accept</strong> opens an unsaved draft. <strong>Adjust</strong> starts with the proposed wording. If you choose <strong>Decline</strong>, the overview shows your choice. Reopen the suggestion in this review to restore it. Under <strong>Decisions to make</strong>, each instruction names its own source. Neither version is automatically right. In fictional Atlas, search for “export timeout” to see why one page says 10 seconds and another says 20.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/folder-review-light.webp" width="2400" height="1520" loading="lazy" decoding="async" alt="The Atlas report shows a suggested correction above two different export timeouts, 10 seconds in clarity.md and 20 seconds in settings.md. Each instruction names its file and line."></button>
+        <button type="button" data-zoom disabled><img src="./assets/folder-review-light.webp" width="2720" height="1520" loading="lazy" decoding="async" alt="The Atlas report shows a suggested correction above two different export timeouts, 10 seconds in clarity.md and 20 seconds in settings.md. Each instruction names its file and line."></button>
         <figcaption>Atlas has one suggested fix. Under Decisions to make, the export instructions disagree.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/folder-review-dark.webp" width="2400" height="1520" loading="lazy" decoding="async" alt="The same suggested change and the two export instructions in dark mode."></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/folder-review-dark.webp" width="2720" height="1520" loading="lazy" decoding="async" alt="The same suggested change and the two export instructions in dark mode."></details>
         </figcaption>
       </figure>
+      <details>
+        <summary>See how to review a suggested fix</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/folder-decision.webp" width="2560" height="1520" loading="lazy" decoding="async" alt="The suggested change adds seconds to the request timeout. Accept, Decline and Adjust sit beside the highlighted passages from both documents."></button>
+          <figcaption>The settings page gives the unit. You still decide whether 30 is the right value.</figcaption>
+        </figure>
+      </details>
       <p>Search by phrase or filename. Return opens the first match. <strong>Compare passages</strong> enlarges the sources in the current tab. Use the back button to return to your decision. Escape from the finding keeps the search. Escape again clears it.</p>
       <details>
         <summary>Which pages were checked?</summary>
@@ -294,7 +301,8 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       </ul>
       <p>Saving sends no notification and makes no commit. Choose <strong>Share question</strong> to share a copy or use your <a href="#feedback">review workflow</a>.</p>
       <p>Find discussions by name, reply or file in <strong>Comments</strong>. If a reply arrives while you type, choose <strong>Reload and Keep Draft</strong> and read the update. Check the latest wording before resolving a question.</p>
-      <p>For an existing task, choose <strong>Open tasks</strong>, filter for “evening shift” and choose <strong>Open task</strong>. You’ll land on the duty lead’s task in <strong>tasks.md</strong>. Its checkbox stays unchanged.</p>
+      <p>Under <strong>Open tasks</strong>, select a task and choose <strong>Mark as done</strong>. Choose <strong>Add details</strong> to add a note with or without checking it off. Review the draft before saving. To read the task in its original context without changing it, choose <strong>Open task</strong>.</p>
+      <p>For a missing value like “Prerequisites: TBD”, write <strong>Your answer</strong> beside the evidence and choose <strong>Apply to draft</strong>. Switch between <strong>Live</strong> formatting and Markdown <strong>Source</strong> just as you can in comments, GitHub replies and pull request descriptions. For other connections between documents, select a passage and choose <strong>Explore</strong>.</p>
       <p>Rename a linked Markdown page in Files to review the links that still point to its old name. Choose which changes to open as drafts. Undo or save them in the editor. Cancelling leaves the rename in place. If the links change while you review them, check the updated list or choose <strong>Done</strong> when no updates remain.</p>
       <h3>Start with a passage</h3>
       <p>For a quick explanation in the direct download, select text and choose <strong>Explore</strong> beside it. With a single file open, only the marked Markdown goes to the assistant. Choose <strong>Ask Assistant</strong> to write your own question instead.</p>
@@ -685,15 +693,15 @@ ATLAS_DEBUG=true
         <li id="team-decision">Choose <strong>Refresh</strong> for new answers. The latest reply appears under the question. Expand <strong>Earlier replies</strong> for context. Choose <strong>Suggest edits from this reply…</strong> under the answer. If an editor blocks the switch, save your work and close the editor. Choose <strong>Check again</strong> to recheck the files without switching branches. If the pull request changed, reopen it. Check the decision and affected documents. Search <strong>Other possible documents</strong> for related pages, then choose <strong>Suggest edits</strong>.</li>
         <li>Compare the wording on each page. Uncheck edits you disagree with and choose <strong>Open drafts</strong>. Save the changes you want. Return to Assistant, choose <strong>Refresh Context</strong> and ask whether the pages agree. Check a reference in each file before <a href="#update-pull">updating the pull request</a>. Reopen the updated PR and choose <strong>… → Resolve on GitHub</strong> when the issue is settled.</li>
         <li>Choose <strong>Comments</strong> and open the request from the list. Read replies under the line they refer to. <strong>PR conversation</strong> includes general comments and review summaries. If a warning says comments or discussion statuses are missing, choose <strong>Refresh</strong> before deciding what’s still open. Check which messages you’ll share before asking Assistant. General replies go to the main conversation. Choose <strong>On This Mac</strong> to return to your private list.</li>
-        <li>For the separate line-by-line view, choose <strong>Review → Pull Request Comments…</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line or range. Choose <strong>Reply…</strong>, check the account, preview your response and choose <strong>Send Reply</strong>. Use <strong>Continue reply…</strong> to resume a draft from Comments or the overview in the same tab, account and PR revisions. Select <strong>Only open discussions</strong> to hide resolved threads.</li>
+        <li>For the separate line-by-line view, choose <strong>Review → Pull Request Comments…</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line or range. Choose <strong>Reply…</strong>, check the account, check your response in <strong>Live</strong> or <strong>Source</strong> and choose <strong>Send Reply</strong>. Use <strong>Continue reply…</strong> to resume a draft from Comments or the overview in the same tab, account and PR revisions. Select <strong>Only open discussions</strong> to hide resolved threads.</li>
         <li>As the author, find a matching <strong>Current</strong> line and choose <a href="#checkout">Check Out &amp; Edit…</a> or, if already on that branch, <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. If you already have unsaved edits, choose <strong>Go to draft</strong> to keep your place. For an eligible suggestion, <strong>Apply Suggestion</strong> changes the local draft. Review the result or undo with <kbd>⌘Z</kbd>. Click the comment above the draft to read it in full.</li>
         <li>Choose <a href="#update-pull">Save &amp; Review…</a> to review and push the edit. Afterward, press <kbd>⌘W</kbd> to close the editing tab. If the comparison still shows the old commit, reopen the PR. Use <strong>Reply…</strong> in Comments to explain the change. If you have permission, open <strong>…</strong> on the first comment and choose <strong>Resolve on GitHub</strong> or <strong>Reopen on GitHub</strong>. If the controls are unavailable, open the thread in your browser.</li>
       </ol>
       <p>To <a href="#github-review">send feedback</a>, choose <strong>Review → Prepare Review…</strong>. In a branch comparison, this includes only open requests matched to the changed files and revisions. Leave comparison to prepare a folder review.</p>
       <details>
-        <summary>Preview a reply before sending</summary>
+        <summary>Write a reply in Live or Source</summary>
         <figure class="composer">
-          <button type="button" data-zoom disabled><img src="./assets/reply-draft.webp" width="836" height="684" loading="lazy" decoding="async" alt="The GitHub reply editor with Markdown and Preview tabs and the recipient above the draft"></button>
+          <button type="button" data-zoom disabled><img src="./assets/reply-draft.webp" width="824" height="616" loading="lazy" decoding="async" alt="A GitHub reply in the Live editor, with Source and formatting controls and the account that will send it"></button>
         </figure>
       </details>
       <h3 id="checkout">Check out a PR branch</h3>
@@ -714,6 +722,17 @@ ATLAS_DEBUG=true
       <h3>Check what your team will receive</h3>
       <p>When creating or updating a pull request in an opened project, the app checks the edits you selected. A correction left out of the selection won’t reach your team. Choose <strong>Include</strong> when offered to add it, or <strong>Close and review fixes…</strong> to work on a <a href="#after-saving">suggested correction</a>. If leaving would discard your edits to the pull request details, branch name or commit message, choose <strong>Keep Editing</strong> to return to them.</p>
       <p>If a check fails or covers only part of the project, review the gaps or retry. Choose <strong>Continue anyway</strong> only when you understand the warning and intend to proceed. You still decide when to publish.</p>
+      <h3 id="conflicts">Resolve competing edits</h3>
+      <p>Open the request and keep reading while the overview checks the two versions. If both branches changed the same instruction, open the decision or select the affected text on the current side and choose <strong>Review conflict</strong>.</p>
+      <ol>
+        <li>Compare the wording and its effects. <strong>Compare passages</strong> opens the original and both revisions. Choose a version, combine independent edits or write your own. <strong>Ask the team</strong> prepares a message for you to review.</li>
+        <li>Choose <strong>Review result</strong>. Check what the update brings into the request and what reviewers will still see afterward. Review any links or instructions that need attention.</li>
+        <li>Check the destination, account and automatic merge setting. <strong>Update PR branch</strong> sends the reviewed change to the request branch. Your local files remain untouched. The author needs write access. Repository maintainers and administrators can also update the branch. Other reviewers can share their suggested wording. If the connection drops, check the status before retrying.</li>
+      </ol>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/merge-evidence.webp" width="2400" height="1664" loading="lazy" decoding="async" alt="Three versions of the Atlas alarm rule with the original on the left, the pull request in the middle and the team’s version on the right."></button>
+        <figcaption>In the Atlas exercise, counting a minute at exactly 2% moves the first alarm from 09:07 to 09:05 UTC. The team also clarified which searches count. Compare both edits before deciding what to keep.</figcaption>
+      </figure>
       <h3 id="update-pull">Update an open pull request</h3>
       <p>Sign in as the author. Check the selected files. <strong>Include linked file</strong> adds a new page to your review when you choose it. After a confirmed update, look for <strong>Reply with update…</strong> on the open discussion. Check the wording before sending.</p>
       <p>Start on the PR’s source branch at its latest pushed commit. You need a saved Markdown file, a branch in the same repository as <code>origin</code> and permission to push.</p>
@@ -748,7 +767,7 @@ ATLAS_DEBUG=true
       <ol>
         <li>Save the other tabs you want to include with <kbd>⌘S</kbd>. Choose <strong>Review → Create Pull Request…</strong>. With unsaved changes in this tab, choose <strong>Save &amp; Review for a New Pull Request…</strong>. This saves the entire file locally before opening the preview. Cancelling leaves the save in place.</li>
         <li>Click a path to compare it with the base. A new file has an empty previous side. In the file list, check whole files for one commit and edit the summary. To separate changes, <a href="#commit-topics">review by topic</a>.</li>
-        <li>Choose <strong>Continue</strong>. Check the account and base, name the new branch and edit the PR title. If the name is taken, change it in the same field. Your other choices stay in place. Add a description if needed. Use <strong>Preview</strong> to check it or <strong>Back</strong> to change the selection.</li>
+        <li>Choose <strong>Continue</strong>. Check the account and base, name the new branch and edit the PR title. If the name is taken, change it in the same field. Your other choices stay in place. Add a description if needed. Use <strong>Live</strong> to check the formatting, <strong>Source</strong> to edit the Markdown or <strong>Back</strong> to change the selection.</li>
         <li>Choose <strong>Create Pull Request</strong>. Markdown Viewer switches to the new local branch, commits the checked changes, pushes them and opens the PR for review. Choose <strong>Open on GitHub</strong> to see it.</li>
       </ol>
       <figure>
@@ -769,7 +788,7 @@ ATLAS_DEBUG=true
         <li>Click <strong>Create Pull Request</strong> or press <kbd>⌘Return</kbd> to create a branch, add the saved file and open a pull request. If the app confirms creation but the browser doesn’t open, copy the link. If creation cannot be confirmed, check GitHub before trying again.</li>
         <li>To use your browser instead, choose <strong>Copy Markdown and Open GitHub</strong>. Paste it, commit to a new branch and open a pull request. Your local file stays untracked.</li>
       </ol>
-      <p>For a pushed branch, choose <strong>Review → Create PR from Pushed Branch…</strong>. Check the source and destination branches and the suggested <strong>Title</strong>. The description is optional. Switch between <strong>Markdown</strong> and <strong>Preview</strong>, then choose <strong>Create Pull Request</strong> or continue on GitHub.</p>
+      <p>For a pushed branch, choose <strong>Review → Create PR from Pushed Branch…</strong>. Check the source and destination branches and the suggested <strong>Title</strong>. The description is optional. Switch between <strong>Live</strong> and <strong>Source</strong>, then choose <strong>Create Pull Request</strong> or continue on GitHub.</p>
       <p>If GitHub confirms creation but the page won’t open, copy the link and paste it into your browser. If GitHub didn’t confirm, check for the branch and pull request before trying again.</p>
     </section>
 
@@ -787,7 +806,7 @@ ATLAS_DEBUG=true
       </details>
       <h3 id="clarity">Find a missing detail</h3>
       <p>“Set the request timeout to 30.” Thirty seconds and thirty milliseconds differ by a factor of 1,000. Open the fictional Atlas folder and choose <a href="#check-folder">Review documents</a>. Under <strong>Suggested fixes</strong>, open the page preview. The arrow points from the definition in <strong>settings.md</strong> to the instruction in <strong>clarity.md</strong>.</p>
-      <p>Check the suggested wording “30 seconds”. Verify the number separately. Choose <strong>Open draft</strong> to review the change in the editor. Undo it or save it and return to the folder review to check the saved wording.</p>
+      <p>Check the suggested wording “30 seconds”. Verify the number separately. Choose <strong>Accept</strong> to review the change in the editor. Undo it or save it and return to the folder review to check the saved wording.</p>
       <p>When an explicit Assistant analysis raises a matching missing-unit question about a saved working copy, <strong>Review edit…</strong> can offer the same correction. This local check recognizes specific linked time-unit definitions in English and German. It doesn’t send the linked page to a provider. If the evidence is unclear, check the scope or ask the author.</p>
       <p>Choose <strong>Check Consistency</strong> to review both files. Check the exact passages. Use <strong>Compare…</strong> when the same setting has conflicting values. Verify that both refer to the same environment and version. In a selected-files review, choose <strong>Comment</strong> to draft a local question on a matching saved passage. If you see <strong>Copy Question</strong> instead, edit the question below the passage. Press ⌘Return to copy just your wording and share it yourself. Use <strong>Review edit…</strong> where available to check a proposed replacement in its original file.</p>
       <figure>

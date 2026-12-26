@@ -45,7 +45,7 @@ extension GitHubReviewClient {
         let errors: [Problem]?
     }
 
-    private func graph<Value: Decodable>(_ query: String, variables: [String: Any]) throws -> Value {
+    func graph<Value: Decodable>(_ query: String, variables: [String: Any]) throws -> Value {
         let input = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
         let data = try post(input, to: "graphql")
         let result = try JSONDecoder().decode(GraphResult<Value>.self, from: data)

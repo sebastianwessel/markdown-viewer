@@ -11,20 +11,16 @@ extension NSPanel {
         {
             return false
         }
-        return makeFirstResponder(nil)
+        if let field = firstResponder as? MarkdownWritingTextView, field.hasMarkedText() { field.unmarkText() }
+        return makeFirstResponder(nil) && MarkdownComposerView.readyForAction(in: self)
     }
 }
 
 @MainActor
-final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDelegate {
+final class PullRequestComposer: NSStackView, NSTextFieldDelegate {
     private let titleField = NSTextField()
     private var customTitle = false
-    private let input = ReviewDraftTextView()
-    private let preview = NSTextView()
-    private let mode = NSSegmentedControl(
-        labels: ["Markdown", gitHubReviewString("formatted")], trackingMode: .selectOne, target: nil, action: nil)
-    private lazy var editor = input.makeReviewScrollView()
-    private lazy var output = preview.makeReviewScrollView()
+    private let input = MarkdownComposerView(label: pullRequestString("prDescription"))
     var onChange: (() -> Void)?
     var title: String { titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: String { input.string }
@@ -40,15 +36,9 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         titleField.placeholderString = pullRequestString("prTitle")
         titleField.setAccessibilityLabel(pullRequestString("prTitle"))
         titleField.delegate = self
+        input.heading = pullUpdateString("optionalBody")
         input.placeholder = pullRequestString("prDescription")
-        input.setAccessibilityLabel(input.placeholder)
-        input.delegate = self
-        mode.selectedSegment = 0
-        mode.target = self
-        mode.action = #selector(showDescriptionMode)
-        mode.setAccessibilityLabel(input.placeholder)
-        preview.isEditable = false
-        preview.setAccessibilityLabel(gitHubReviewString("formatted"))
+        input.onChange = { [weak self] _ in self?.onChange?() }
         let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
         let heading = NSStackView(views: [titleLabel, titleField])
         heading.alignment = .firstBaseline
@@ -63,23 +53,16 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
                 label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor),
             ])
         }
-        let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
-        optional.lineBreakMode = .byTruncatingTail
-        optional.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let descriptionHeader = NSStackView(views: [optional, NSView(), mode])
-        descriptionHeader.alignment = .centerY
-        addArrangedSubview(descriptionHeader)
-        descriptionHeader.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-        addArrangedSubview(editor)
-        addArrangedSubview(output)
+        addArrangedSubview(input)
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [heading, editor, output] as [NSView] {
+        for view in [heading, input] as [NSView] {
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
-        output.heightAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
-        output.isHidden = true
+        input.heightAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
+        // Give the description any spare height before status lines or footers.
+        input.setContentHuggingPriority(.init(1), for: .vertical)
+        setContentHuggingPriority(.init(1), for: .vertical)
         isHidden = branch == nil
     }
 
@@ -97,25 +80,12 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
 
     func freeze(_ frozen: Bool = true) {
         titleField.setPullFieldReadOnly(frozen)
-        input.isEditable = !frozen
+        input.isEnabled = !frozen
     }
 
     func controlTextDidChange(_ notification: Notification) {
         customTitle = true
         onChange?()
-    }
-    func textDidChange(_ notification: Notification) { onChange?() }
-
-    @objc private func showDescriptionMode() {
-        let formatted = mode.selectedSegment == 1
-        if formatted {
-            let raw = NSAttributedString(
-                string: body, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor])
-            preview.textStorage?.setAttributedString(AssistantMarkdown.render(raw))
-        }
-        output.isHidden = !formatted
-        editor.isHidden = formatted
-        window?.makeFirstResponder(formatted ? preview : input)
     }
 }
 

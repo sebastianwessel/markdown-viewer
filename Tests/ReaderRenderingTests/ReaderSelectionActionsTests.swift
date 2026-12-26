@@ -74,6 +74,32 @@ final class ReaderSelectionActionsTests: XCTestCase {
         }
     }
 
+    func testConflictActionLeadsOnlyForAnEligibleSelection() throws {
+        let (window, view) = try reader(width: 212, text: "One line.")
+        defer { withExtendedLifetime(window) {} }
+        var calls = 0
+        var valid = true
+        view.selectionRelated = { ("Explore", {}) }
+        view.selectionConflict = { valid ? ("Review conflict", { calls += 1 }) : nil }
+        view.selectionActions = {
+            ReaderSelectionActions(commentTitle: "Comment", askAssistant: ("Assistant", {}), comment: {})
+        }
+        view.textView.setSelectedRange(NSRange(location: 0, length: 3))
+        view.finishSelection()
+        let toolbar = try XCTUnwrap(view.selectionToolbar)
+        XCTAssertEqual(toolbar.buttons.first?.accessibilityLabel(), "Review conflict")
+        XCTAssertTrue(view.textView.visibleRect.contains(toolbar.frame))
+        valid = false
+        toolbar.buttons.first?.performClick(nil)
+        XCTAssertEqual(calls, 0)
+        view.finishSelection()
+        XCTAssertEqual(view.selectionToolbar?.buttons.first?.title, "Explore")
+        valid = true
+        view.finishSelection()
+        view.selectionToolbar?.buttons.first?.performClick(nil)
+        XCTAssertEqual(calls, 1)
+    }
+
     func testFloatingActionsUseOneSnapshotAndReturnKeyboardFocusToTheSamePassage() throws {
         let (window, view) = try reader()
         let range = (view.textView.string as NSString).range(of: "the trail 🦊")
@@ -349,6 +375,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         let text = view.textView
         let range = (text.string as NSString).range(of: "example")
         var action = ""
+        view.selectionConflict = { ("Review conflict", { action = "review conflict" }) }
         view.selectionHistory = { ("History", { action = "history" }) }
         view.selectionRelated = { ("Related", { action = "related" }) }
         view.selectionActions = {
@@ -372,7 +399,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertTrue(view.selectionMenu(addingTo: original, at: .zero) === original)
         XCTAssertEqual(view.selectionMenu(addingTo: original, at: point)?.items.last?.title, "Original")
         XCTAssertEqual(original.numberOfItems, 1)
-        for label in ["Comment", "History", "Related", "Ask Assistant"] {
+        for label in ["Review conflict", "Comment", "History", "Related", "Ask Assistant"] {
             let item = try XCTUnwrap(menu.item(withTitle: label))
             let selector = try XCTUnwrap(item.action)
             XCTAssertTrue(NSApp.sendAction(selector, to: item.target, from: item))

@@ -163,6 +163,22 @@ struct PullConversationMessage: View {
     }
 }
 
+/// A shortcut can run before the input method has published its last edit.
+/// Read only the mounted field and match it to this destination's draft.
+@MainActor
+final class PullMessageField {
+    weak var editor: MarkdownComposerView?
+
+    func confirmed(_ draft: @autoclosure () -> String) -> String? {
+        guard let editor, editor.window != nil, editor.isEnabled else { return nil }
+        editor.commitComposition()
+        guard !editor.isComposing, editor.string.utf8.elementsEqual(draft().utf8),
+            !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return editor.string
+    }
+}
+
 struct PullConversationView: View {
     @ObservedObject var report: PullReviewReport
     @ObservedObject var drafts: PullRequestReplyDrafts
@@ -170,8 +186,13 @@ struct PullConversationView: View {
     let messages: [PullConversation.Message]
     let ask: (([PullConversation.Message]) -> Void)?
     let refresh: () -> Void
-    @State private var composing = false
-    @State private var preview = false
+    private var composing: Bool {
+        get { report.browsing.composing }
+        nonmutating set { report.browsing.composing = newValue }
+    }
+    @State private var preview: String?
+    @State private var focused = false
+    @State private var field = PullMessageField()
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReaderChrome.gap) {
@@ -186,35 +207,52 @@ struct PullConversationView: View {
                 if composing {
                     Text(verbatim: String(format: pullRequestString("replyAs"), login) + " · #\(list.pull.number)")
                         .font(.callout).foregroundStyle(.secondary)
-                    if preview {
-                        Text(verbatim: drafts.general).textSelection(.enabled)
+                    if let preview {
+                        Text(verbatim: preview).textSelection(.enabled)
                     } else {
-                        TextField(gitHubReviewString("teamMessage"), text: $drafts.general, axis: .vertical)
-                            .textFieldStyle(.roundedBorder).lineLimit(2...8)
+                        MarkdownComposer(
+                            text: $drafts.general, label: gitHubReviewString("teamMessage"), focused: $focused,
+                            placeholder: gitHubReviewString("teamMessage"), onMount: { field.editor = $0 }
+                        )
+                        .id(ObjectIdentifier(drafts))
+                        .frame(height: 180)
+                        .onAppear { focused = true }
+                        .onDisappear { focused = false }
                     }
                     HStack {
-                        Button(reviewString("Cancel")) { composing = false }
+                        Button(reviewString("Cancel")) {
+                            preview = nil
+                            composing = false
+                        }
                         Spacer()
-                        if preview {
-                            Button(gitHubReviewString("editCopies")) { preview = false }
+                        if let approved = preview {
+                            Button(gitHubReviewString("editCopies")) { preview = nil }
                             Button(pullRequestString("sendReply")) {
+                                guard report.drafts === drafts, drafts.general.utf8.elementsEqual(approved.utf8)
+                                else {
+                                    preview = nil
+                                    return
+                                }
+                                preview = nil
                                 composing = false
                                 report.sendConversation(in: list, refresh: refresh)
                             }
                         } else {
-                            Button(gitHubReviewString("Review preview")) { preview = true }
-                                .disabled(drafts.general.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            Button(gitHubReviewString("Review preview")) {
+                                preview = field.confirmed(drafts.general)
+                            }.disabled(drafts.general.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                     }
                 } else {
                     Button(drafts.general.isEmpty ? gitHubReviewString("teamMessage") : discussionString("resume")) {
-                        preview = false
+                        preview = nil
                         composing = true
                     }
                 }
             }
         }
-        .onChange(of: list.conversation) { preview = false }
+        .onChange(of: ObjectIdentifier(drafts)) { preview = nil }
+        .onChange(of: list.conversation) { preview = nil }
         .disabled(report.busy).reviewCard(selected: false)
     }
 }

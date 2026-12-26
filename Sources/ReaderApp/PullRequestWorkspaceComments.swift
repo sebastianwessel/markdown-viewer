@@ -641,71 +641,76 @@ struct ReplyButton: View {
     let enabled: Bool
     @ObservedObject var drafts: PullRequestReplyDrafts
     let send: (PullRequestComment, String) -> Void
+    var openPreparedDraft: (() -> Bool)? = nil
     @State private var showing = false
-    @State private var preview = false
-    @FocusState private var composing: Bool
+
+    var body: some View {
+        let key = comment.inReplyTo ?? comment.id
+        let hasDraft = drafts.text[key]?.isEmpty == false
+        let title = drafts.suggestedUpdates[key] != nil ? handoffString("replyUpdate") : pullRequestString("reply")
+        Button(hasDraft ? discussionString("resume") : title) {
+            drafts.beginReply(to: comment)
+            showing = true
+        }
+        .onAppear {
+            guard enabled, hasDraft, openPreparedDraft?() == true else { return }
+            drafts.beginReply(to: comment)
+            showing = true
+        }
+        .popover(isPresented: $showing) {
+            PullReplyEditor(
+                comment: comment, login: login, enabled: enabled, drafts: drafts, showing: $showing, send: send
+            )
+            .id(ObjectIdentifier(drafts))
+            .id(key)
+        }
+    }
+}
+
+struct PullReplyEditor: View {
+    let comment: PullRequestComment
+    let login: String
+    let enabled: Bool
+    @ObservedObject var drafts: PullRequestReplyDrafts
+    @Binding var showing: Bool
+    let send: (PullRequestComment, String) -> Void
+    @State private var focused = false
+    @State private var composing = false
+    @State private var field = PullMessageField()
+
     private var bodyText: Binding<String> {
         let key = comment.inReplyTo ?? comment.id
         return Binding(get: { drafts.text[key] ?? "" }, set: { drafts.text[key] = $0.isEmpty ? nil : $0 })
     }
+
     var body: some View {
-        let hasUpdate = drafts.suggestedUpdates[comment.inReplyTo ?? comment.id] != nil
-        let title = hasUpdate ? handoffString("replyUpdate") : pullRequestString("reply")
-        Button(bodyText.wrappedValue.isEmpty ? title : discussionString("resume")) {
-            drafts.beginReply(to: comment)
-            preview = false
-            showing = true
-        }
-        .popover(isPresented: $showing) {
-            VStack(alignment: .leading, spacing: ReaderChrome.inset) {
-                Text(pullRequestString("replyPrompt")).font(.headline)
-                Text(String(format: pullRequestString("replyAs"), login)).foregroundStyle(.secondary)
-                Picker(pullRequestString("replyPrompt"), selection: $preview) {
-                    Text("Markdown").tag(false)
-                    Text(gitHubReviewString("formatted")).tag(true)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Group {
-                    if preview {
-                        PassiveCommentText(bodyText: bodyText.wrappedValue)
-                    } else {
-                        TextEditor(text: bodyText)
-                            .overlay(alignment: .topLeading) {
-                                if bodyText.wrappedValue.isEmpty {
-                                    Text(pullRequestString("reply"))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.leading, 5)
-                                        .allowsHitTesting(false)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                            .focused($composing)
-                            .onAppear { composing = enabled }
-                            .accessibilityLabel(pullRequestString("replyPrompt"))
-                            .disabled(!enabled)
-                    }
-                }.padding(8)
-                    .frame(width: 360, height: 156)
-                    .background(Color(nsColor: .textBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color(nsColor: .separatorColor))
-                            .allowsHitTesting(false)
-                    }
-                HStack(spacing: ReaderChrome.gap) {
-                    Spacer()
-                    Button(pullRequestString("cancelReply")) { showing = false }
-                        .keyboardShortcut(.cancelAction)
-                    Button(pullRequestString("sendReply")) {
-                        let text = bodyText.wrappedValue
-                        showing = false
-                        send(comment, text)
-                    }.keyboardShortcut(.return, modifiers: .command).disabled(
-                        !enabled || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || bodyText.wrappedValue.utf8.count > 65_536)
-                }
-            }.padding(16).buttonStyle(.automatic)
-        }
+        VStack(alignment: .leading, spacing: ReaderChrome.inset) {
+            Text(pullRequestString("replyPrompt")).font(.headline)
+            Text(String(format: pullRequestString("replyAs"), login)).foregroundStyle(.secondary)
+            MarkdownComposer(
+                text: bodyText, label: pullRequestString("replyPrompt"), focused: $focused, composing: $composing,
+                placeholder: pullRequestString("reply"), onMount: { field.editor = $0 }
+            )
+            .frame(width: 380, height: 184)
+            .onAppear { focused = enabled }
+            .onDisappear { focused = false }
+            .disabled(!enabled)
+            HStack(spacing: ReaderChrome.gap) {
+                Spacer()
+                Button(pullRequestString("cancelReply")) { showing = false }
+                    .keyboardShortcut(.cancelAction)
+                Button(pullRequestString("sendReply")) {
+                    guard showing, enabled, let text = field.confirmed(bodyText.wrappedValue),
+                        text.utf8.count <= 65_536
+                    else { return }
+                    showing = false
+                    send(comment, text)
+                }.keyboardShortcut(.return, modifiers: .command).disabled(
+                    !enabled || composing
+                        || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || bodyText.wrappedValue.utf8.count > 65_536)
+            }
+        }.padding(16).buttonStyle(.automatic)
     }
 }
 

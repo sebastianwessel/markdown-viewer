@@ -192,7 +192,7 @@
             // Require a single explicitly scoped, consecutive rate rule. Other
             // aggregations (averages, N of M, missing minutes) are not equivalent.
             let pattern =
-                #/\b([a-z0-9-]+) consecutive (?:complete |full )?minutes? (above|at least|over|>=|≥|>)\s*([0-9]{1,2})\s*%\** (?:in|for) ([A-Za-z0-9_-]+)(?:\.|$)/#
+                #/\b([a-z0-9-]+) consecutive (?:complete |full )?minutes? (above|at least|at or above|over|>=|≥|>)\s*([0-9]{1,2})\s*%\** (?:in|for) ([A-Za-z0-9_-]+)(?:\.|$)/#
             let rules = lines.flatMap { line in line.text.matches(of: pattern).map { (line, $0) } }
             guard rules.count == 1, let (rule, op) = rules.first, rule.line < header.line,
                 rule.text.lowercased().firstMatch(
@@ -224,9 +224,18 @@
             else { return nil }
             return Drill(
                 release: scope.release, environment: String(op.4), project: scope.project, threshold: threshold,
-                duration: duration, inclusive: ["at least", "≥", ">="].contains(String(op.2)), rule: rule,
+                duration: duration, inclusive: ["at least", "at or above", "≥", ">="].contains(String(op.2)),
+                rule: rule,
                 formula: single(lines) { $0.contains(#"\min_"#) && $0.contains(#"\frac"#) },
                 action: action, stated: stated, header: header, buckets: buckets)
+        }
+
+        /// Reuse the same evidence requirements for a single projected revision.
+        static func drill(_ bytes: Data?, path: String) throws -> Drill? {
+            guard let bytes, let text = String(data: bytes, encoding: .utf8), text.contains("UTC") else { return nil }
+            let body = ParallelProse(text)
+            guard let scope = Scope(text, header: body.header) else { return nil }
+            return try parse(body.quotes(path: path).filter { $0.text.utf8.count <= 2048 }, scope: scope)
         }
 
         private struct Exercise {

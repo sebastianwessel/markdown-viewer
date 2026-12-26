@@ -130,6 +130,7 @@ struct ReviewDecisionRecord {
 private struct DecisionEditor: View {
     @State var record: ReviewDecisionRecord
     @State private var preview = false
+    @State private var composing = false
     let finish: (ReviewDecisionRecord?) -> Void
 
     var body: some View {
@@ -151,7 +152,7 @@ private struct DecisionEditor: View {
             Picker(decisionRecordString("Create Decision Record…"), selection: $preview) {
                 Text(decisionRecordString("Decision and rationale")).tag(false)
                 Text(decisionRecordString("Markdown preview")).tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+            }.pickerStyle(.segmented).labelsHidden().disabled(composing)
             Group {
                 if preview {
                     ScrollView {
@@ -159,8 +160,11 @@ private struct DecisionEditor: View {
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.accessibilityLabel(decisionRecordString("Markdown preview"))
                 } else {
-                    TextEditor(text: $record.decision).scrollContentBackground(.hidden)
-                        .accessibilityLabel(decisionRecordString("Decision and rationale"))
+                    MarkdownComposer(
+                        text: $record.decision, label: decisionRecordString("Decision and rationale"),
+                        composing: $composing
+                    )
+                    .frame(minHeight: 154)
                 }
             }
             .padding(10).frame(maxWidth: .infinity, minHeight: 110, maxHeight: .infinity)
@@ -181,7 +185,7 @@ private struct DecisionEditor: View {
                 Spacer()
                 Button(reviewString("Cancel")) { finish(nil) }.keyboardShortcut(.cancelAction)
                 Button(decisionRecordString("Save Proposal…")) { finish(record) }
-                    .keyboardShortcut(.defaultAction).disabled(!record.canSave)
+                    .keyboardShortcut(.defaultAction).disabled(composing || !record.canSave)
             }
         }
         .padding(20).frame(minWidth: 450, minHeight: 440)

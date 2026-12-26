@@ -35,8 +35,7 @@ final class AssistantWritingToolsTests: XCTestCase {
             return false
         }
         let root = try XCTUnwrap(composer.window?.contentView)
-        let scroll = try XCTUnwrap(root.subviews.compactMap { $0 as? NSScrollView }.first)
-        let field = try XCTUnwrap(scroll.documentView as? NSTextView)
+        let field = try XCTUnwrap(root.subviews.compactMap { $0 as? MarkdownComposerView }.first?.textView)
         XCTAssertEqual(chat.question.writingToolsBehavior, .limited)
         XCTAssertEqual(field.writingToolsBehavior, .complete)
         for view in [field, chat.question] {

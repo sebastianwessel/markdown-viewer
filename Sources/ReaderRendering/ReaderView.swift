@@ -8,6 +8,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// Only interactive readers opt in. Resolve availability for the active revision at invocation time.
     public var selectionRelatedHelp: String?
     public var selectionRelated: (() -> (title: String, perform: () -> Void)?)?
+    package var selectionConflict: (() -> (title: String, perform: () -> Void)?)?
     public var selectionHistory: (() -> (title: String, perform: () -> Void)?)?
     public var selectionActions: (() -> ReaderSelectionActions?)? {
         didSet {

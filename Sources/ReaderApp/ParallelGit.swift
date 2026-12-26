@@ -6,6 +6,7 @@
         let tree: String
         let blobs: [String: String]
         var texts: [String: String] = [:]
+        var modes: [String: String] = [:]
     }
 
     struct ParallelComparison: Sendable {
@@ -60,7 +61,7 @@
     }
 
     /// Merge only from committed objects. Scratch has no refs to the user repository,
-    /// no remotes, index, checkout, templates, inherited drivers or config. In particular
+    /// no remotes, shared index, checkout, templates, inherited drivers or config. In particular
     /// --write-tree can create blobs even on conflicts, so never run it in the checkout.
     struct ParallelGit {
         typealias Failure = ParallelComparison.Failure
@@ -95,9 +96,10 @@
             return text
         }
 
-        private func scratch(_ directory: URL, _ args: [String], input: Data? = nil, merging: Bool = false)
-            throws -> (Data, Int32)
-        {
+        func scratch(
+            _ directory: URL, _ args: [String], input: Data? = nil, merging: Bool = false,
+            author: (login: String, email: String)? = nil
+        ) throws -> (Data, Int32) {
             guard ContinuousClock.now < deadline else { throw Failure.budget }
             let task = Process()
             task.executableURL = try ToolLocation.gitExecutable()
@@ -106,9 +108,10 @@
                 "PATH": "/usr/bin:/bin", "GIT_DIR": directory.path, "HOME": directory.path,
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ATTR_NOSYSTEM": "1",
                 "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "",
-                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_AUTHOR_NAME": "Preview",
-                "GIT_AUTHOR_EMAIL": "preview@example.invalid",
-                "GIT_COMMITTER_NAME": "Preview", "GIT_COMMITTER_EMAIL": "preview@example.invalid",
+                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_AUTHOR_NAME": author?.login ?? "Preview",
+                "GIT_AUTHOR_EMAIL": author?.email ?? "preview@example.invalid",
+                "GIT_COMMITTER_NAME": author?.login ?? "Preview",
+                "GIT_COMMITTER_EMAIL": author?.email ?? "preview@example.invalid",
             ]
             task.arguments = ["--no-pager", "--no-optional-locks", "-c", "core.hooksPath=/dev/null"] + args
             let result = try git.runBounded(task, input: input)
@@ -118,63 +121,48 @@
             return (result, task.terminationStatus)
         }
 
-        private func id(_ directory: URL, _ args: [String]) throws -> String {
-            let data = try scratch(directory, args).0
+        func id(
+            _ directory: URL, _ args: [String], input: Data? = nil,
+            author: (login: String, email: String)? = nil
+        ) throws -> String {
+            let data = try scratch(directory, args, input: input, author: author).0
             let value = String(decoding: data.dropLast(), as: UTF8.self)
             guard data.last == 10, GitInspection.isCommitID(value) else { throw Failure.history }
             return value
         }
 
         private func merge(_ directory: URL, _ first: String, _ second: String) throws -> ParallelComparison.Merge {
-            let (data, status) = try scratch(
-                directory, ["merge-tree", "--write-tree", "--name-only", "-z", "--messages", first, second],
-                merging: true)
-            var fields = data.split(separator: 0, omittingEmptySubsequences: false).makeIterator()
-            guard let oid = fields.next(), let tree = String(data: oid, encoding: .utf8), GitInspection.isCommitID(tree)
-            else { throw Failure.history }
-            var paths = Set<String>()
-            while let path = fields.next(), !path.isEmpty {
-                paths.insert(String(decoding: path, as: UTF8.self))
-            }
-            // Directory conflicts need not have an entry in the unmerged path list.
-            // Consume only structured records, never localized diagnostic prose.
-            while let field = fields.next(), !field.isEmpty {
-                guard let count = Int(String(decoding: field, as: UTF8.self)), (0...128).contains(count) else {
-                    throw Failure.unsupported
-                }
-                let group = (0..<count).compactMap { _ in fields.next().map { String(decoding: $0, as: UTF8.self) } }
-                guard group.count == count, let type = fields.next(), fields.next() != nil else {
-                    throw Failure.unsupported
-                }
-                if type.starts(with: "CONFLICT".utf8) { paths.formUnion(group) }
-            }
-            return .init(tree: tree, paths: paths.sorted(), conflict: status == 1)
+            let result = try mergeTree(directory, head: first, target: second)
+            return .init(tree: result.tree, paths: result.paths, conflict: result.conflict)
         }
 
-        private func manifest(_ directory: URL, _ tree: String) throws -> ParallelView {
+        func manifest(_ directory: URL, _ tree: String) throws -> ParallelView {
             let entries = try scratch(directory, ["ls-tree", "-r", "-z", tree]).0.split(separator: 0)
             guard entries.count <= 30_000 else { throw Failure.budget }
             var blobs = [String: String]()
+            var modes = [String: String]()
             for entry in entries {
                 guard let tab = entry.firstIndex(of: 9),
                     let path = String(data: entry[entry.index(after: tab)...], encoding: .utf8),
-                    path.rangeOfCharacter(from: .controlCharacters) == nil,
+                    CheckpointFile.valid(path), path.rangeOfCharacter(from: .controlCharacters) == nil,
                     path.split(separator: "/").last?.lowercased() != ".gitattributes"
                 else { throw Failure.unsupported }
                 let info = entry[..<tab].split(separator: 32)
-                guard info.count == 3, info[0] == Data("100644".utf8) || info[0] == Data("100755".utf8)
+                guard info.count == 3, info[1] == Data("blob".utf8),
+                    info[0] == Data("100644".utf8) || info[0] == Data("100755".utf8)
                 else { throw Failure.unsupported }
                 let blob = String(decoding: info[2], as: UTF8.self)
                 guard GitInspection.isCommitID(blob), blobs.updateValue(blob, forKey: path) == nil else {
                     throw Failure.unsupported
                 }
+                modes[path] = String(decoding: info[0], as: UTF8.self)
             }
-            return ParallelView(tree: tree, blobs: blobs)
+            return ParallelView(tree: tree, blobs: blobs, modes: modes)
         }
 
         /// The batch protocol uses an exact byte length. Source bytes may contain
         /// newlines, tabs or text that looks like another batch response.
-        private func load(_ directory: URL, _ ids: [String]) throws -> [String: String] {
+        func load(_ directory: URL, _ ids: [String]) throws -> [String: String] {
             guard !ids.isEmpty else { return [:] }
             let request = Data((ids.joined(separator: "\n") + "\n").utf8)
             let sizes = try scratch(directory, ["cat-file", "--batch-check=%(objectsize)"], input: request)
@@ -201,22 +189,26 @@
                     let size = Int(header[2]), size >= 0, size < bytes.count
                 else { throw Failure.history }
                 let blob = bytes.prefix(size)
-                if !blob.contains(0), let text = String(data: blob, encoding: .utf8) { texts[id] = text }
+                guard bytes[blob.endIndex] == 10, git.matchesBlob(blob, id: id) else { throw Failure.history }
+                if !blob.contains(0), let text = String(data: blob, encoding: .utf8), text.utf8.elementsEqual(blob) {
+                    texts[id] = text
+                }
                 bytes = bytes.dropFirst(size + 1)
             }
             return texts
         }
 
-        func compare(target: String, a: String, b: String) throws -> ParallelComparison {
+        /// Both review paths read the same bounded object store. The callback
+        /// can write only disposable Git objects and its own private index.
+        func withRepository<T>(commits: [String], _ body: (URL) throws -> T) throws -> T {
             try Task.checkCancellation()
-            guard [target, a, b].allSatisfy(GitInspection.isCommitID), Set([target, a, b]).count == 3
-            else { throw Failure.duplicate }
+            guard commits.allSatisfy(GitInspection.isCommitID) else { throw Failure.history }
             guard GitInspection.root(containing: root)?.path == root.path,
                 try repository(["rev-parse", "--is-shallow-repository"]) == "false"
             else { throw Failure.history }
             let format = try repository(["rev-parse", "--show-object-format"])
             guard ["sha1", "sha256"].contains(format),
-                [target, a, b].allSatisfy({ $0.count == (format == "sha1" ? 40 : 64) })
+                commits.allSatisfy({ $0.count == (format == "sha1" ? 40 : 64) })
             else { throw Failure.history }
             let common = try repository(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             let objects = URL(fileURLWithPath: common).appendingPathComponent("objects", isDirectory: true)
@@ -237,9 +229,27 @@
             _ = try scratch(directory, ["init", "--bare", "--template=", "--object-format=" + format])
             let alternates = directory.appendingPathComponent("objects/info/alternates")
             try Data((objects.path + "\n").utf8).write(to: alternates, options: .withoutOverwriting)
-            let history = try scratch(directory, ["rev-list", "--max-count=50001", target, a, b]).0
+            let history = try scratch(directory, ["rev-list", "--max-count=50001"] + commits).0
             guard history.split(separator: 10).count <= 50_000 else { throw Failure.budget }
 
+            for commit in Set(commits) {
+                guard try id(directory, ["rev-parse", "--verify", commit + "^{commit}"]) == commit else {
+                    throw Failure.history
+                }
+            }
+            return try body(directory)
+        }
+
+        func compare(target: String, a: String, b: String) throws -> ParallelComparison {
+            try Task.checkCancellation()
+            guard [target, a, b].allSatisfy(GitInspection.isCommitID), Set([target, a, b]).count == 3
+            else { throw Failure.duplicate }
+            return try withRepository(commits: [target, a, b]) { directory in
+                try compare(in: directory, target: target, a: a, b: b)
+            }
+        }
+
+        private func compare(in directory: URL, target: String, a: String, b: String) throws -> ParallelComparison {
             func base(_ x: String, _ y: String) throws -> String {
                 try id(directory, ["merge-base", "--all", x, y])
             }

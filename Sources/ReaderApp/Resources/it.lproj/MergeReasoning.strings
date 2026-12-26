@@ -1,0 +1,12 @@
+"explain" = "Spiega questa scelta";
+"scope" = "Solo questo passaggio in tre versioni";
+"task" = "Spiega gli effetti delle due modifiche per chi legge. Cosa deve decidere il team? Suggerisci un testo per ogni opzione.";
+"original" = "Originale";
+"proposed" = "Pull request";
+"team" = "Branch di destinazione";
+"interpretation" = "Interpretazione dell’assistente";
+"ifProposed" = "Se manteniamo la proposta";
+"ifTeam" = "Se manteniamo la regola del team";
+"edit" = "Modifica come bozza privata";
+"unverified" = "Non è stato possibile verificare la spiegazione con entrambe le versioni. Confronta i passaggi o riprova.";
+"reviewConflict" = "Esamina conflitto";

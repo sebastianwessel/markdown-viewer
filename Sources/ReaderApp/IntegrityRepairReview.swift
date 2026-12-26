@@ -55,7 +55,14 @@ extension IntegrityRepair {
     /// eligible, including the tab where the user just saved the new rule.
     @MainActor
     func open(_ prepared: [Prepared], from reader: ReaderWindow, sessions: WritingSessions) throws {
-        let root = report.index.root
+        try Self.open(prepared, from: reader, sessions: sessions, root: report.index.root, passages: passages)
+    }
+
+    @MainActor
+    static func open(
+        _ prepared: [Prepared], from reader: ReaderWindow, sessions: WritingSessions,
+        root: URL, passages: [RelatedPassage]
+    ) throws {
         let destination = reader.reviewDestination
         guard !prepared.isEmpty, reader.knowledgeRoot == root, !destination.isReview, destination != .history
         else { throw MarkdownDraft.Failure.conflict }

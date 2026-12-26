@@ -44,7 +44,7 @@ final class ReaderPassageSheetTests: XCTestCase {
         panel.setContentSize(panel.contentMinSize)
         root.layoutSubtreeIfNeeded()
         let controls = views(in: root)
-        let input = try XCTUnwrap(controls.compactMap { $0 as? ReviewDraftTextView }.first)
+        let input = try XCTUnwrap(controls.compactMap { $0 as? MarkdownComposerView }.first?.textView)
         let button = try XCTUnwrap(
             controls.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Copy Question") })
         let original = try XCTUnwrap(controls.compactMap { $0 as? NSTextView }.first { !$0.isEditable })

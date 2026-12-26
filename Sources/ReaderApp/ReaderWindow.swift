@@ -84,6 +84,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var initialPullReport: GitHubReviewClient.Pull?
     private let pullReplies = PullReplySession()
     weak var pullReport: PullReviewReport?
+    #if !APP_STORE
+        var mergeReview: MergeReview?
+        var mergeSourceWindow: ReaderWindow? { sourceReturn?.explorer }
+    #endif
     private(set) var decisionReview: PullDecisionReview?
     var activePull: GitHubReviewClient.Pull? {
         guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
@@ -1646,6 +1650,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             if window?.attachedSheet == nil { papers.rootView.goBack() }
             return
         }
+        #if !APP_STORE
+            if let merge = pullReport?.merge, merge.route != .overview {
+                merge.back()
+                return
+            }
+        #endif
         if let report = activeFolderFinding {
             if window?.attachedSheet == nil { report.returnToResults() }
             return
@@ -2688,6 +2698,38 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         let report = PullReviewReport(pull: pull, input: input, session: pullReplies)
         feedbackSession.display(in: report)
+        #if !APP_STORE
+            if comments == nil, let root = repositoryRoot {
+                let grant = projectAccessCurrent ? openedProjectRoot : nil
+                if mergeReview?.pull.matches(pull) != true
+                    || mergeReview?.matchesScope(root: root, grant: grant) != true
+                    || mergeReview?.pull.state != pull.state
+                {
+                    mergeReview?.cancel()
+                    let review = MergeReview(
+                        pull: pull, root: root, grant: grant)
+                    mergeReview = review
+                    review.valid = { [weak self, weak review] in
+                        guard let self, let review, mergeReview === review else { return false }
+                        return activePull?.matches(pull) == true && activePull?.state == pull.state
+                            && repositoryRoot == root
+                            && review.matchesScope(root: root, grant: projectAccessCurrent ? openedProjectRoot : nil)
+                    }
+                    review.inspect = { [weak self, weak review] pages in
+                        guard let self, let review, pullReport?.merge === review, review.canDecide else { return }
+                        _ = presentEvidence(pages, returningTo: mergeText("decision"))
+                    }
+                    review.reopen = { [weak self] in
+                        guard let self, activePull?.matches(pull) == true, canReviewRepository else { return }
+                        openPullRequest(.open)
+                    }
+                }
+                // Restore private responses only after the current account has
+                // been verified, including when returning from another file.
+                mergeReview?.start()
+                report.merge = mergeReview
+            }
+        #endif
         let current = { [weak self, weak report] () -> ReaderWindow? in
             guard let self, let report, self.pullReport === report, self.activePull?.matches(pull) == true,
                 self.comparison.summaryInput?.id == id, self.canReviewRepository
@@ -2741,6 +2783,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     }
                     report.refreshing = true
                     report.notice = nil
+                    #if !APP_STORE
+                        if report.merge?.receipt == nil { report.merge?.start() }
+                    #endif
                     owner.loadPullComments(root: root, pull: pull)
                 },
                 changeResolution: { [weak report] item in

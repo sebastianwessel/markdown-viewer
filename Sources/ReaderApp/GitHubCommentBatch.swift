@@ -8,8 +8,9 @@ struct GitHubCommentBatch: Sendable {
     let messages: [UUID: String]
 
     static func message(_ text: String?) -> String? {
-        guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-        return value
+        // Leading indentation and trailing spaces are Markdown syntax.
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
     }
 
     var canPreview: Bool {
@@ -102,7 +103,7 @@ final class GitHubCommentComposer: ObservableObject {
         didSet { didEdit?() }
     }
     var didEdit: (() -> Void)?
-    private var destination: Int?
+    private(set) var destination: Int?
     private var saved: [Int: [UUID: String]] = [:]
     var batch: GitHubCommentBatch { GitHubCommentBatch(items: items, messages: messages) }
 
@@ -122,8 +123,8 @@ final class GitHubCommentComposer: ObservableObject {
     func select(_ number: Int) {
         guard destination != number else { return }
         if let destination { saved[destination] = messages }
-        messages = saved[number] ?? initialMessages
         destination = number
+        messages = saved[number] ?? initialMessages
     }
 }
 
@@ -135,30 +136,37 @@ struct GitHubOutgoingComments: View {
             LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
                 ForEach(composer.items, id: \.note.id) { item in
                     let id = item.note.id
+                    let destination = composer.destination
                     VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(verbatim: item.path).font(.headline).textSelection(.enabled)
                                 .lineLimit(1).truncationMode(.middle).help(item.path)
                             Spacer(minLength: ReaderChrome.gap)
                             if let copy = composer.batch.availableCopy(for: item) {
-                                Button(gitHubReviewString("copyText")) { composer.messages[id] = copy }
-                                    .buttonStyle(.link).fixedSize()
-                                    .accessibilityHint(item.path)
+                                Button(gitHubReviewString("copyText")) {
+                                    guard composer.destination == destination,
+                                        composer.batch.availableCopy(for: item) == copy
+                                    else { return }
+                                    composer.messages[id] = copy
+                                }
+                                .buttonStyle(.link).fixedSize()
+                                .accessibilityHint(item.path)
                             }
                         }
                         Text(verbatim: GitHubCommentBatch.message(item.note.comment) ?? item.note.anchor.quote)
                             .foregroundStyle(.secondary).textSelection(.enabled)
-                        TextField(
-                            gitHubReviewString("teamMessage"),
-                            text: Binding(get: { composer.messages[id] ?? "" }, set: { composer.messages[id] = $0 }),
-                            axis: .vertical
+                        MarkdownComposer(
+                            text: Binding(
+                                get: { composer.messages[id] ?? "" },
+                                set: { value in
+                                    guard composer.destination == destination else { return }
+                                    composer.messages[id] = value
+                                }),
+                            label: gitHubReviewString("teamMessage") + " · " + item.path,
+                            placeholder: gitHubReviewString("teamMessage")
                         )
-                        .textFieldStyle(.roundedBorder).lineLimit(2...8)
-                        // The native bezel and keyboard focus ring draw outside
-                        // the text bounds. Keep them inside the scrollable clip.
-                        .padding(.leading, ReaderChrome.gap / 2)
-                        .padding(.bottom, ReaderChrome.gap / 2)
-                        .accessibilityLabel(gitHubReviewString("teamMessage") + " · " + item.path)
+                        .id(destination)
+                        .frame(height: 154)
                     }
                     if id != composer.items.last?.note.id { Divider() }
                 }

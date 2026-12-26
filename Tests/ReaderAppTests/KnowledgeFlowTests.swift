@@ -605,9 +605,12 @@ extension KnowledgeFlowTests {
         XCTAssertNotNil(model.correction(for: first))
         XCTAssertTrue(model.issues.contains { $0.group == .decisions })
         XCTAssertTrue(model.issues.contains { $0.group == .task })
-        XCTAssertTrue(model.issues.contains { $0.group == .topic })
+        XCTAssertTrue(model.snapshot?.issues.contains { $0.kind == .topic } == true)
+        XCTAssertFalse(model.issues.contains { $0.kind == .topic || $0.kind == .repeated })
+        XCTAssertEqual(
+            model.issues.map(\.id),
+            FolderReview.Group.allCases.flatMap { model.results.sections[$0, default: []] }.map(\.id))
         XCTAssertTrue(model.expandedGroups.contains(.ready))
-        XCTAssertFalse(model.expandedGroups.contains(.topic))
         let view = try XCTUnwrap(sibling.reviewContent)
         tab.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(view.isDescendant(of: sibling.comparison.view))
@@ -899,5 +902,149 @@ extension KnowledgeFlowTests {
         XCTAssertTrue(after.needsOutgoingRefresh)
         XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
         XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: after).isCurrent)
+    }
+}
+
+extension KnowledgeFlowTests {
+    func testAtlasInlineAnswersDecisionsAndTaskDrafts() async throws {
+        let atlas = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+        let root = try folder().appendingPathComponent("Atlas", isDirectory: true)
+        try FileManager.default.copyItem(at: atlas, to: root)
+        let file = root.appendingPathComponent("product/clarity.md")
+        let bytes = try Data(contentsOf: file)
+        let owner = try reader(root, file: nil, width: 1280)
+        let host = try XCTUnwrap(owner.window)
+        let target = try reader(root, file: file)
+        let sessions = WritingSessions()
+        target.inheritProjectAccess(from: owner)
+        target.writingSessions = sessions
+        target.onEditMarkdown = { _, _, _ in }
+        owner.writingSessions = sessions
+        var opened = 0
+        owner.onOpenSourceTab = { url in
+            guard url == file else { return nil }
+            opened += 1
+            return target
+        }
+        defer {
+            owner.onOpenSourceTab = nil
+            target.close()
+            owner.close()
+        }
+        owner.showWindow(nil)
+        owner.checkFolder(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { !review.checking && review.snapshot != nil }
+        let correction = try XCTUnwrap(
+            review.issues.first { $0.kind == .clarification && $0.source.url == file })
+        let fix = try XCTUnwrap(review.correction(for: correction))
+        review.selection = correction.id
+        let decision = review.input(for: correction)
+        try await captureExploreWindow(host, named: "atlas-inline-suggestion")
+        XCTAssertNil(review.inlineStatus(for: correction))
+        decision.mode = .declined
+        review.returnToResults()
+        XCTAssertEqual(review.inlineStatus(for: correction), suggestionString("declined"))
+        review.selection = correction.id
+        review.act(on: correction)
+        XCTAssertNil(target.writer)
+        XCTAssertNil(host.attachedSheet)
+        XCTAssertNil(
+            FolderReviewDetail(model: review, item: correction, index: 0, status: nil).sources.openDraft)
+        decision.reset()
+        XCTAssertNil(review.inlineStatus(for: correction))
+        decision.mode = .adjusting
+        decision.wording = "Set the request timeout to **30 seconds**."
+        let choice = try XCTUnwrap(fix.change.acceptance(decision.wording))
+        XCTAssertTrue(choice.adjusted)
+        XCTAssertEqual(choice.before, "Set the request timeout to 30.")
+        try await captureExploreWindow(host, named: "atlas-inline-adjust")
+        review.returnToResults()
+        review.selection = correction.id
+        XCTAssertEqual(review.inlineStatus(for: correction), writingString("draft"))
+        XCTAssertEqual(review.input(for: correction).wording, decision.wording)
+        XCTAssertEqual(opened, 0)
+        let gap = try XCTUnwrap(
+            review.issues.first {
+                $0.kind == .gap && $0.source.url == file && $0.source.quote == "Prerequisites: TBD"
+            })
+        review.selection = gap.id
+        let answer = try XCTUnwrap(review.amendment(for: gap))
+        let input = review.input(for: gap)
+        func composer(_ view: NSView) -> MarkdownComposerView? {
+            if let editor = view as? MarkdownComposerView, !editor.isHiddenOrHasHiddenAncestor,
+                editor.textView.accessibilityLabel() == folderAction("answer")
+            {
+                return editor
+            }
+            for child in view.subviews { if let editor = composer(child) { return editor } }
+            return nil
+        }
+        let content = try XCTUnwrap(host.contentView)
+        try await wait { composer(content) != nil }
+        let editor = try XCTUnwrap(composer(content))
+        let text = "A **routing console** account and the shift log."
+        editor.focus()
+        XCTAssertTrue(editor.textView.insertLiteral(text, replacing: NSRange()))
+        try await wait { input.answers[0] == text }
+        XCTAssertEqual(review.inlineStatus(for: gap), writingString("draft"))
+        try await captureExploreWindow(host, named: "atlas-inline-answer")
+        review.apply(answer)
+        review.stop()
+        XCTAssertNil(target.writer)
+        XCTAssertEqual(input.answers[0], text)
+        review.apply(answer)
+        try await wait { !review.checkingPassage }
+        XCTAssertEqual(opened, 1)
+        XCTAssertNil(review.inlineStatus(for: gap))
+        XCTAssertNil(host.attachedSheet)
+        let writer = try XCTUnwrap(target.writer)
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(
+            writer.editor.string,
+            writer.draft.text.replacingOccurrences(
+                of: "Prerequisites: TBD", with: "Prerequisites: " + text))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        let undo = try XCTUnwrap(writer.editor.undoManager)
+        undo.undo()
+        XCTAssertFalse(writer.hasChanges)
+        owner.showWindow(nil)
+        let task = try XCTUnwrap(
+            review.issues.first {
+                $0.kind == .task && $0.source.url == file
+                    && $0.source.quote == "- [ ] Record the pilot start time"
+            })
+        review.selection = task.id
+        let amend = try XCTUnwrap(review.amendment(for: task))
+        host.setContentSize(NSSize(width: 825, height: 720))
+        try await captureExploreWindow(host, named: "atlas-inline-task")
+        let details = review.input(for: task)
+        details.mode = .details
+        details.wording = "Use **UTC** in the shift log."
+        details.done = true
+        try await captureExploreWindow(host, named: "atlas-inline-details")
+        review.apply(amend)
+        try await wait { !review.checkingPassage }
+        XCTAssertEqual(
+            writer.editor.string,
+            writer.draft.text.replacingOccurrences(
+                of: task.source.quote,
+                with: "- [x] Record the pilot start time\n  Use **UTC** in the shift log."))
+        XCTAssertEqual(opened, 1)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        undo.undo()
+        XCTAssertFalse(writer.hasChanges)
+        owner.showWindow(nil)
+        review.apply(amend, complete: true)
+        try await wait { !review.checkingPassage }
+        XCTAssertEqual(
+            writer.editor.string,
+            writer.draft.text.replacingOccurrences(
+                of: task.source.quote, with: "- [x] Record the pilot start time"))
+        undo.undo()
+        XCTAssertFalse(writer.hasChanges)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
 }

@@ -39,7 +39,8 @@ extension ReviewIntent {
 @MainActor
 final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     static let editorID = NSUserInterfaceItemIdentifier("ReaderCommentEditor")
-    private let input = ReviewDraftTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
+    private let composer = MarkdownComposerView(label: reviewString("Comment"))
+    private var input: MarkdownWritingTextView { composer.textView }
     private let saveButton = NSButton()
     private let cancelButton = NSButton()
     private let deleteButton = ReaderActionButton()
@@ -64,7 +65,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         self.draft = draft
         self.save = save
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 416, height: 260),
+            contentRect: NSRect(x: 0, y: 0, width: 436, height: 326),
             styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         panel.title = reviewString(draft.comment.isEmpty ? "Add Comment" : "Edit Comment")
@@ -109,11 +110,11 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         hint.textColor = .secondaryLabelColor
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let scroll = input.makeReviewScrollView()
+        let scroll = composer
         input.writingToolsBehavior = .complete
         input.setAccessibilityLabel(reviewString("Comment"))
-        input.string = proposed ?? draft.comment
-        input.delegate = self
+        composer.string = proposed ?? draft.comment
+        composer.forwardingDelegate = self
 
         cancelButton.title = reviewString("Cancel")
         cancelButton.target = self
@@ -201,7 +202,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         }
         visibilityIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         purpose.setAccessibilityHelp(hint.stringValue)
-        input.placeholder = intent.prompt
+        composer.placeholder = intent.prompt
         input.setAccessibilityHelp(hint.stringValue)
         updateActions()
     }

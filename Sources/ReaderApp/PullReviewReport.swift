@@ -47,6 +47,7 @@ private struct ReportDiscussions {
 struct PullDiscussionState: Equatable {
     var filter = ""
     var conversation = false
+    var composing = false
     var resolved = false
     var expanded = Set<Int>()
 }
@@ -56,6 +57,25 @@ struct PullDiscussionState: Equatable {
 final class PullReviewReport: ObservableObject {
     let pull: GitHubReviewClient.Pull
     let input: SummaryInput
+    #if !APP_STORE
+        var merge: MergeReview?
+    #endif
+    // A single trip back from a decision reveals the prepared reply. It
+    // must not reopen on scrolling, re-rendering or an account change.
+    enum DraftTarget: Hashable {
+        case conversation
+        case thread(Int)
+    }
+    var preparedDraft: DraftTarget?
+
+    func takePreparedReply(_ root: PullRequestComment) -> Bool {
+        guard preparedDraft == .thread(root.id), acceptsChanges, !busy,
+            conversations.contains(where: { $0.id == root.id }), drafts.text[root.id] != nil
+        else { return false }
+        preparedDraft = nil
+        return true
+    }
+
     private let session: PullReplySession
     private(set) var drafts = PullRequestReplyDrafts()
     var browsing: PullDiscussionState {
@@ -105,7 +125,12 @@ final class PullReviewReport: ObservableObject {
             discussions = ReportDiscussions(failed: failed || list != nil)
             return
         }
-        drafts = session.drafts(for: list)
+        #if !APP_STORE
+            merge?.checkAccount(list.login)
+        #endif
+        let current = session.drafts(for: list)
+        if current !== drafts { preparedDraft = nil }
+        drafts = current
         discussions = ReportDiscussions(list)
         drafts.browsing.expanded.formIntersection(discussions.replies.keys)
     }
@@ -220,6 +245,19 @@ struct PullReviewReportView: InspectorAppearance {
     }
 
     var body: some View {
+        #if !APP_STORE
+            if let merge = report.merge, !commentsOnly {
+                MergeReportPane(review: merge, report: report) { overview }
+                    .environment(\.colorScheme, report.dark ? .dark : .light)
+            } else {
+                overview
+            }
+        #else
+            overview
+        #endif
+    }
+
+    private var overview: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(verbatim: "#\(report.pull.number)  " + report.pull.title)
@@ -266,51 +304,66 @@ struct PullReviewReportView: InspectorAppearance {
                     }
                 }.padding(.horizontal, ReaderChrome.inset).padding(.top, ReaderChrome.gap)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
-                    if !commentsOnly {
-                        reviewAction
-                        Text(verbatim: report.status).font(.callout).foregroundStyle(.secondary)
-                    }
-                    EarlierReplyDrafts(entries: report.earlierDrafts).id(ObjectIdentifier(report.drafts))
-                    conversation
-                    if let list = report.feedback, list.login == nil, !list.items.isEmpty, list.pull.state == "open" {
-                        Text(discussionString("account")).font(.callout).foregroundStyle(.secondary)
-                    }
-                    let open = report.matching(report.conversations, search: search)
-                    let closed = report.matching(report.resolved, search: search)
-                    if let list = report.feedback, !search.isEmpty, open.isEmpty, closed.isEmpty,
-                        list.conversation?.matching(search).isEmpty != false
-                    {
-                        ContentUnavailableView(pullRequestString("noMatches"), systemImage: "magnifyingglass")
-                    }
-                    if let askAssistant, open.count > 1 {
-                        Button(gitHubReviewString("askOpen"), systemImage: "sparkles") {
-                            askAssistant(open.flatMap { [$0] + report.replies(to: $0) })
-                        }.disabled(report.busy)
-                    }
-                    ForEach(open) { discussion($0) }
-                    if !closed.isEmpty, !search.isEmpty {
-                        Text(String(format: discussionString("resolved"), closed.count)).font(.headline)
-                        ForEach(closed) { discussion($0) }
-                    } else if !closed.isEmpty {
-                        let offersReview =
-                            reviewDecision != nil && report.canProposeEdits
-                            && closed.contains { !report.replies(to: $0).isEmpty }
-                        ReviewDisclosure(
-                            title: String(format: discussionString("resolved"), closed.count),
-                            isExpanded: $report.browsing.resolved,
-                            detail: offersReview ? discussionString("resolvedHelp") : nil
-                        ) {
-                            LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
-                                ForEach(closed) { discussion($0) }
-                            }.padding(.top, ReaderChrome.gap)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
+                        if !commentsOnly {
+                            #if !APP_STORE
+                                if let merge = report.merge {
+                                    MergeReportRow(review: merge).disabled(report.busy)
+                                }
+                            #endif
+                            reviewAction
+                            Text(verbatim: report.status).font(.callout).foregroundStyle(.secondary)
                         }
+                        EarlierReplyDrafts(entries: report.earlierDrafts).id(ObjectIdentifier(report.drafts))
+                        conversation.id(PullReviewReport.DraftTarget.conversation)
+                        if let list = report.feedback, list.login == nil, !list.items.isEmpty, list.pull.state == "open"
+                        {
+                            Text(discussionString("account")).font(.callout).foregroundStyle(.secondary)
+                        }
+                        let open = report.matching(report.conversations, search: search)
+                        let closed = report.matching(report.resolved, search: search)
+                        if let list = report.feedback, !search.isEmpty, open.isEmpty, closed.isEmpty,
+                            list.conversation?.matching(search).isEmpty != false
+                        {
+                            ContentUnavailableView(pullRequestString("noMatches"), systemImage: "magnifyingglass")
+                        }
+                        if let askAssistant, open.count > 1 {
+                            Button(gitHubReviewString("askOpen"), systemImage: "sparkles") {
+                                askAssistant(open.flatMap { [$0] + report.replies(to: $0) })
+                            }.disabled(report.busy)
+                        }
+                        ForEach(open) { root in
+                            discussion(root).id(PullReviewReport.DraftTarget.thread(root.id))
+                        }
+                        if !closed.isEmpty, !search.isEmpty {
+                            Text(String(format: discussionString("resolved"), closed.count)).font(.headline)
+                            ForEach(closed) { discussion($0) }
+                        } else if !closed.isEmpty {
+                            let offersReview =
+                                reviewDecision != nil && report.canProposeEdits
+                                && closed.contains { !report.replies(to: $0).isEmpty }
+                            ReviewDisclosure(
+                                title: String(format: discussionString("resolved"), closed.count),
+                                isExpanded: $report.browsing.resolved,
+                                detail: offersReview ? discussionString("resolvedHelp") : nil
+                            ) {
+                                LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
+                                    ForEach(closed) { discussion($0) }
+                                }.padding(.top, ReaderChrome.gap)
+                            }
+                        }
+                        if !commentsOnly { fileReview }
+                    }.frame(maxWidth: 820, alignment: .leading).padding(ReaderChrome.inset)
+                        .frame(maxWidth: .infinity)
+                }.disabled(report.sending || report.resolving)
+                    .onAppear {
+                        guard !commentsOnly, let target = report.preparedDraft else { return }
+                        proxy.scrollTo(target, anchor: .bottom)
+                        if target == .conversation { report.preparedDraft = nil }
                     }
-                    if !commentsOnly { fileReview }
-                }.frame(maxWidth: 820, alignment: .leading).padding(ReaderChrome.inset)
-                    .frame(maxWidth: .infinity)
-            }.disabled(report.sending || report.resolving)
+            }
         }
         .environment(\.colorScheme, report.dark ? .dark : .light)
         .onAppear { if !commentsOnly { summary.load() } }
@@ -480,7 +533,8 @@ struct PullReviewReportView: InspectorAppearance {
                 if let reply, let login = report.feedback?.login, root.inReplyTo == nil, report.acceptsChanges {
                     ReplyButton(
                         comment: root, login: login, enabled: !report.busy,
-                        drafts: report.drafts, send: reply
+                        drafts: report.drafts, send: reply,
+                        openPreparedDraft: { !commentsOnly && report.takePreparedReply(root) }
                     ).id(ObjectIdentifier(report.drafts))
                         .accessibilityHint(pullRequestString("replyPrompt") + " · " + root.path)
                 }

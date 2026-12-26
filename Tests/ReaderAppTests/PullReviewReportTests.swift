@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -90,6 +91,58 @@ final class PullReviewReportTests: XCTestCase {
         }
         list.setThreads(threads)
         return list
+    }
+
+    private func mountedComposer(in host: NSView) async throws -> MarkdownComposerView {
+        func editor(_ view: NSView) -> MarkdownComposerView? {
+            if let composer = view as? MarkdownComposerView { return composer }
+            return view.subviews.compactMap(editor).first
+        }
+        for _ in 0..<100 where editor(host) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        return try XCTUnwrap(editor(host))
+    }
+
+    func testConversationUsesLiveAndSourceWithoutSending() async throws {
+        _ = NSApplication.shared
+        let report = report()
+        var list = try comments(report, [])
+        list.conversation = PullConversation(comments: [], reviews: [])
+        report.update(list, failed: false)
+        report.browsing.composing = true
+        let drafts = report.drafts
+        let host = NSHostingView(
+            rootView: PullConversationView(
+                report: report, drafts: drafts, list: list, messages: [], ask: nil,
+                refresh: { XCTFail("Editing must not send a comment") }))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 350),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        let composer = try await mountedComposer(in: host)
+        XCTAssertTrue(composer.textView.live)
+        composer.selectPullSource(true)
+        let message = "### Friday delivery\n\n- [ ] Verify the **loading dock**.  \nUse the café entrance."
+        composer.editPullMarkdown(message)
+        composer.selectPullSource(false)
+        XCTAssertEqual(composer.textView.accessibilityLabel(), gitHubReviewString("teamMessage"))
+        XCTAssertTrue(drafts.general.utf8.elementsEqual(message.utf8))
+        XCTAssertTrue(drafts.text.isEmpty)
+        let field = PullMessageField()
+        field.editor = composer
+        let end = NSRange(location: (message as NSString).length, length: 0)
+        composer.textView.setMarkedText("東京", selectedRange: NSRange(0..<2), replacementRange: end)
+        XCTAssertTrue(composer.isComposing)
+        XCTAssertEqual(field.confirmed(drafts.general), message + "東京")
+        XCTAssertNil(field.confirmed(message), "Reject a stale draft when confirming the reply")
+        report.refreshing = true
+        for _ in 0..<100 where composer.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(composer.textView.isEditable)
+        XCTAssertFalse(report.sending)
+        XCTAssertNil(field.confirmed(drafts.general))
+        XCTAssertTrue(drafts.general.utf8.elementsEqual((message + "東京").utf8))
     }
 
     func testConversationCountsAndSearchKeepTheQuestionAndLaterCorrectionTogether() async throws {
@@ -189,13 +242,39 @@ final class PullReviewReportTests: XCTestCase {
     }
 
     func testReplyFollowsTheDiscussionOnlyForTheSameAccountAndRevision() async throws {
+        _ = NSApplication.shared
         let session = PullReplySession()
         let first = report()
-        let root = message(1, "shop", "When will the parcel arrive?")
-        let reply = message(2, "driver", "Friday", parent: 1)
+        let root = message(1, "maya", "Which unit does the gateway expect?")
+        let reply = message(2, "author", "The guide only says 30.", parent: 1)
         let list = try comments(first, [root, reply])
         let drafts = session.drafts(for: list)
-        drafts.text[root.id] = "Before lunch?"
+        drafts.beginReply(to: reply)
+        let host = NSHostingView(
+            rootView: PullReplyEditor(
+                comment: reply, login: try XCTUnwrap(list.login), enabled: true, drafts: drafts,
+                showing: .constant(true), send: { _, _ in XCTFail("Editing must not send a reply") }))
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: host.fittingSize),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = host
+        panel.makeKeyAndOrderFront(nil)
+        let editor = try await mountedComposer(in: host)
+        let wording = """
+            The guide says **30** without a unit. Is the timeout in seconds or milliseconds?
+
+            I’ll check the East Quay gateway settings before we publish.
+            """
+        editor.selectPullSource(true)
+        editor.editPullMarkdown(wording)
+        editor.selectPullSource(false)
+        XCTAssertEqual(editor.textView.accessibilityLabel(), pullRequestString("replyPrompt"))
+        XCTAssertEqual(drafts.text, [root.id: wording])
+        XCTAssertTrue(drafts.general.isEmpty)
+        try await captureExploreWindow(panel, named: "reply-draft")
+        panel.orderOut(nil)
         let reopened = PullReviewReport(pull: first.pull, input: first.input, session: session)
         reopened.refreshing = true
         reopened.update(list, failed: false)
@@ -218,10 +297,10 @@ final class PullReviewReportTests: XCTestCase {
         reopened.update(changed(nil), failed: false)
         XCTAssertFalse(reopened.canUse(reply))
         reopened.update(list, failed: false)
-        XCTAssertEqual(reopened.drafts.text[root.id], "Before lunch?")
+        XCTAssertEqual(reopened.drafts.text[root.id], wording)
         drafts.sent("An earlier draft", to: reply)
-        XCTAssertEqual(drafts.text[root.id], "Before lunch?")
-        drafts.sent("Before lunch?", to: reply)
+        XCTAssertEqual(drafts.text[root.id], wording)
+        drafts.sent(wording, to: reply)
         XCTAssertTrue(drafts.text.isEmpty)
     }
 

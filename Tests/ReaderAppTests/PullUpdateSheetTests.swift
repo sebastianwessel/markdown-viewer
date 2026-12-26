@@ -202,8 +202,8 @@
             try button(pullIntegrityString("continue"), in: panel).performClick(nil)
             let next = try button(pullUpdateString("continue"), in: panel)
             next.performClick(nil)
-            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
-            body.string = "Keep the supporting records for longer."
+            let body = try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first)
+            body.editPullMarkdown("Keep the supporting records for longer.")
             try await keepEditing()
             edit(try field(pullUpdateString("branch")), "docs/retention")
             edit(try field(pullRequestString("prTitle")), "Preserve the records")
@@ -214,7 +214,7 @@
             XCTAssertEqual(try field(pullUpdateString("branch")).stringValue, "docs/retention")
             XCTAssertEqual(try field(pullRequestString("prTitle")).stringValue, "Preserve the records")
             XCTAssertEqual(
-                try visible(ReviewDraftTextView.self, in: panel).first?.string,
+                try visible(MarkdownComposerView.self, in: panel).first?.string,
                 "Keep the supporting records for longer.")
             XCTAssertEqual(try field(pullUpdateString("summary")).stringValue, "Explain the retention period")
             bar.review(result.report)
@@ -734,10 +734,7 @@
             XCTAssertNil(submitted)
             let description = try XCTUnwrap(
                 visible(NSTextField.self, in: panel).first { $0.stringValue == pullUpdateString("optionalBody") })
-            let mode = try XCTUnwrap(
-                visible(NSSegmentedControl.self, in: panel).first {
-                    $0.segmentCount > 0 && $0.label(forSegment: 0) == "Markdown"
-                })
+            let mode = try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first).modePicker
             let header = try XCTUnwrap(description.superview)
             header.layoutSubtreeIfNeeded()
             let labelRect = description.convert(description.bounds, to: header)
@@ -873,7 +870,7 @@
             let fileHeading = try XCTUnwrap(form.first { $0.stringValue == "\(pullUpdateString("files")) (2)" })
             let branch = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullUpdateString("branch") })
             let title = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullRequestString("prTitle") })
-            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
+            let body = try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first)
             XCTAssertEqual(branch.stringValue, draft.branch)
             XCTAssertEqual(title.stringValue, "Document deployment")
             XCTAssertEqual(next.title, pullRequestString("publishPull"))
@@ -881,7 +878,8 @@
             let trailing: KeyPath<NSRect, CGFloat> = next.userInterfaceLayoutDirection == .rightToLeft ? \.minX : \.maxX
             XCTAssertEqual(nextFrame[keyPath: trailing], publishFrame[keyPath: trailing], accuracy: 1)
             XCTAssertEqual(nextFrame.midY, publishFrame.midY, accuracy: 1)
-            XCTAssertGreaterThanOrEqual(body.visibleRect.height, try XCTUnwrap(body.font).pointSize)
+            XCTAssertGreaterThanOrEqual(
+                body.textView.visibleRect.height, try XCTUnwrap(body.textView.font).pointSize)
             XCTAssertTrue(form.contains { $0.stringValue == pullUpdateString("createHelp") })
             XCTAssertTrue(next.isEnabled)
             for name in ["main", "docs//invalid"] {
@@ -894,15 +892,17 @@
             edit(title, " ")
             XCTAssertFalse(next.isEnabled)
             edit(title, details.title)
-            body.string = details.body
-            body.didChangeText()
-            let mode = try XCTUnwrap(
-                visible(NSSegmentedControl.self, in: panel).first {
-                    $0.accessibilityLabel() == pullRequestString("prDescription")
-                })
-            mode.selectedSegment = 1
-            XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
-            XCTAssertTrue(try visible(NSTextView.self, in: panel).contains { $0.string.contains("Check the queue") })
+            XCTAssertTrue(body.textView.live)
+            body.selectPullSource(true)
+            body.editPullMarkdown(details.body)
+            body.selectPullSource(false)
+            XCTAssertEqual(body.textView.accessibilityLabel(), pullRequestString("prDescription"))
+            let queue = NSRange(try XCTUnwrap(body.string.range(of: "queue")), in: body.string)
+            let storage = try XCTUnwrap(body.textView.textStorage)
+            let plain = try XCTUnwrap(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+            let emphasis = try XCTUnwrap(storage.attribute(.font, at: queue.location, effectiveRange: nil) as? NSFont)
+            XCTAssertNotEqual(plain, emphasis)
+            XCTAssertTrue(body.string.utf8.elementsEqual(details.body.utf8))
             try await captureExploreWindow(panel, named: "publish-preview")
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             XCTAssertEqual(table.numberOfRows, 3)
@@ -915,7 +915,7 @@
             XCTAssertTrue(attempts.isEmpty)
             next.performClick(nil)
             try await wait { form.contains { $0.stringValue == GitHubReviewError.offline.message } }
-            XCTAssertTrue(branch.isEditable && title.isEditable && summary.isEditable && body.isEditable)
+            XCTAssertTrue(branch.isEditable && title.isEditable && summary.isEditable && body.textView.isEditable)
             XCTAssertEqual(branch.stringValue, details.branch)
             XCTAssertEqual(title.stringValue, details.title)
             XCTAssertEqual(body.string, details.body)
@@ -928,7 +928,10 @@
             XCTAssertEqual(fileHeading.stringValue, "\(committedFiles) (2)")
             XCTAssertEqual(fileHeading.toolTip, fileHeading.stringValue)
             XCTAssertEqual(table.accessibilityLabel(), committedFiles)
-            XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)
+            XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.textView.isEditable)
+            XCTAssertFalse(body.modePicker.isEnabled)
+            XCTAssertFalse(body.commands.isEnabled)
+            XCTAssertTrue(body.textView.isSelectable)
             for field in [branch, title, summary] {
                 XCTAssertTrue(field.isSelectable)
                 XCTAssertFalse(field.isBezeled)
@@ -997,9 +1000,8 @@
             XCTAssertFalse(next.isEnabled)
             XCTAssertTrue(panel.firstResponder === branch.currentEditor())
             try await captureExploreWindow(panel, named: "publish-branch-taken")
-            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
-            body.string = "Include the deployment instructions."
-            body.didChangeText()
+            let body = try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first)
+            body.editPullMarkdown("Include the deployment instructions.")
             XCTAssertFalse(next.isEnabled)
             let commandReturn = try XCTUnwrap(
                 NSEvent.keyEvent(

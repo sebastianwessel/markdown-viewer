@@ -1,5 +1,38 @@
 # Verification
 
+## Folder actions and Markdown forms
+
+26 December 2026 · [Review documents](reader.md#folder-review) · MD-FOLDER-ACTIONS
+
+- Opened a writable copy of Atlas in a mounted reader. The review showed 28 items. The 26 related topics in the previous 54 entries no longer take a place in the decision list. Checked a proposed unit, decline, restore, an adjusted version and a return from the overview. Filled in a prerequisite, cancelled a pending action, reopened it and checked the exact unsaved text. Tried a task with details and a separate one-click completion. Undo returned to the original bytes. The saved source was unchanged.
+- Separate visitor desk examples exercised repeated placeholders, an emoji before the answer, CRLF, multiple table cells, unsafe input, nested tasks, fenced examples, a completed task and incomplete excerpts. Inspected English captures for the answer, wording adjustment, narrow task view, comment, GitHub review and pull request description. Checked the German correction, answer and narrow task layouts and the dark folder overview. The editor keeps one Markdown source for both presentations. Keyboard and input method tests include a marked text simulation. A hands-on pass with a production input method remains open.
+- Verified local guide screenshots in Chromium. Opened the three-version comparison, closed it with Escape and checked that keyboard focus returned. At a 390 px viewport, expanded the suggestion and reply examples. The guide fit the screen and the screenshot viewer zoomed to 150%.
+
+## Resolve competing edits
+
+26 December 2026 · [PR decisions](reader.md#resolve-competing-edits) · Reader guide, “Resolve a conflict in a pull request” · MD-PR-CONFLICTS
+
+- Created real competing Git edits to the fictional Atlas rollback rule. Checked the original, both versions, scoped selection, discussion draft, remembered decision, combined preview and a two-parent update to a disposable bare Git remote. Compared the receiver’s bytes with the reviewed result. The target branch, local checkout and unrelated edits survived. Repeating the merge was clean. With the strict boundary the exercise still fires at 09:07 UTC. Including equality moves it to 09:05 UTC.
+- Three opt-in runs used live Codex with `gpt-6.1-terra` and low reasoning. The requests took 7.06 s, 9.65 s and 11.00 s here. In the delivery test, the explanation distinguished the equality case and the proposed wording was used in the reviewed result. Only the fictional conflict was supplied. These times describe this run.
+- Tested moves of either branch, account changes, unavailable history, unsupported conflicts, unverified rules, a fork, pending local operations, cancelled explanation, retry, lost acknowledgement, restart and missing recovery data. Checked a newly broken link across a rename and compared the repair with both parents. Inspected mounted overview, decision, paper comparison and result views, including a narrow dark window.
+- Read PR #9 on GitHub with its current revisions. The check found no conflict. Ordinary review remained available. GitHub responses for the write path were controlled locally. No published branch, review or discussion was changed. A live protected-branch update and a hands-on VoiceOver pass remain unverified.
+
+### Local verification on the direct build
+
+The full coverage run passed with 1,587 passes, 16 opt-in skips and no failures across four test bundles. Coverage mapping reported 89,329 of 98,610 production Swift lines (90.59%). The live Terra and read-only GitHub checks above ran separately. After adding draft and declined labels to the overview, all 15 focused folder, Atlas and editor tests passed. They distinguish an untouched prefill from a draft, check the return path and clear the label after the answer moves to the editor. The app opened Field Notes through Launch Services in a separate window. The packaged executable and its ZIP copy were byte-identical with macOS 26 minimum and SDK 27.3. Both passed local signature verification. This was an ad hoc build. No notarization, publication or Store distribution was tested.
+
+## PR conflict design study
+
+26 December 2026 · [Proposed decisions in the PR report](pr-conflict-resolution.md) · Baseline `239e80b`
+
+These are local Git experiments and SwiftUI layout studies. They do not establish that the reader can resolve or publish merges.
+
+- **Same line, two intentions.** In a disposable bare repository using Apple Git 2.54.0, used the [Atlas drill](connected-review-concept.md#the-atlas-drill) as the common original. One side changed “above” to “at or above” and edited a checklist item. The other added the requirement for an eligible search on the same line and changed a separate operational step. A single-pair `git merge-tree --write-tree --messages -z` returned a content conflict with all three stages. Replacing just the disputed region preserved both independent edits. Committing the combined wording as an ordinary edit on the PR side still conflicted with the target. Recording the same tree with both parents cleared the Git conflict but left a contradictory sentence about exactly 2%. Recalculation from the drill’s integer counts gave 09:07 UTC for the strict rule and 09:05 for the inclusive rule.
+- **Independent pages.** One side renamed `returns.md` to `refunds.md`. The other added a new guide linking to `returns.md`. Git combined the changes cleanly with a missing destination. An edit versus deletion in a separate pair produced a conflict with no text markers.
+- **Changes during review.** An expected-old-value update of a temporary branch refused a concurrent change on that branch. When only the target advanced, the source update succeeded and checking both revisions revealed the stale target. Re-reading the source confirmed the exact proposed commit. This exercise used local references only.
+- **Reader baseline.** The unchanged app completed 1,552 tests with 13 optional skips and no failures. The project workflow, direct build, ZIP validation and Launch Services check passed.
+- **Limits.** Inspected static English and German screens, including a narrow dark detail. No interactive resolution, remote write, repository policy enforcement, accessibility test or study with business users took place. The [acceptance plan](pr-conflict-resolution.md#delivery-order-and-acceptance) covers those follow-ups.
+
 ## Folder decisions and source navigation
 
 26 December 2026 · Direct macOS app · [Folder review](reader.md#folder-review) · [Reviewing a pull request](reader.md#reviewing-a-pull-request)

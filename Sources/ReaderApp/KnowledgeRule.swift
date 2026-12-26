@@ -15,6 +15,17 @@ struct KnowledgeRule {
     /// Blank optional cells, everyday prose, quoted code and ordinary labels
     /// introducing a list are insufficient evidence.
     static func hasMissingValue(_ text: String, header: String?) -> Bool {
+        !missingFields(text, header: header).isEmpty
+    }
+
+    struct MissingField: Sendable {
+        let label: String
+        let range: NSRange
+    }
+
+    /// Report and answer the same exact token. Keep punctuation, Markdown
+    /// emphasis and the whitespace of a table cell outside the edit.
+    static func missingFields(_ text: String, header: String?) -> [MissingField] {
         func required(_ label: String) -> Bool {
             let markers: Set<String> = [
                 "required", "mandatory", "erforderlich", "pflichtfeld", "obligatoire", "obligatorio", "obligatoria",
@@ -24,26 +35,28 @@ struct KnowledgeRule {
                 markers.contains($0.1.trimmingCharacters(in: .whitespaces))
             }
         }
-        func placeholder(_ value: String) -> Bool {
+        func field(_ value: Substring, label: String) -> MissingField? {
+            let name = label.trimmingCharacters(in: .whitespaces)
             let token = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t*[]()_."))
-            return ["TBD", "TODO", "TBA", "FIXME", "???"].contains(token)
+            if ["TBD", "TODO", "TBA", "FIXME", "???"].contains(token),
+                let range = value.range(of: token, options: .literal)
+            {
+                return MissingField(label: name, range: NSRange(range, in: text))
+            }
+            guard value.allSatisfy(\.isWhitespace), required(name) else { return nil }
+            return MissingField(label: name, range: NSRange(value.endIndex..<value.endIndex, in: text))
         }
         if let header {
-            guard !header.contains("\\|"), !text.contains("\\|") else { return false }
+            guard !header.contains("\\|"), !text.contains("\\|") else { return [] }
             let labels = header.split(separator: "|", omittingEmptySubsequences: false)
             let cells = text.split(separator: "|", omittingEmptySubsequences: false)
-            guard cells.count == labels.count else { return false }
-            return zip(labels, cells).contains { label, cell in
-                let value = cell.trimmingCharacters(in: .whitespaces)
-                return placeholder(value) || (value.isEmpty && required(String(label)))
-            }
+            guard cells.count == labels.count else { return [] }
+            return zip(labels, cells).compactMap { field($1, label: String($0)) }
         }
-        guard text.contains(":") || text.contains("：") || text.contains("=") else {
-            return placeholder(text)
+        guard let divider = text.lastIndex(where: { ":：=".contains($0) }) else {
+            return [field(text[...], label: "")].compactMap { $0 }
         }
-        guard let divider = text.lastIndex(where: { ":：=".contains($0) }) else { return false }
-        let value = text[text.index(after: divider)...].trimmingCharacters(in: .whitespaces)
-        return placeholder(value) || (value.isEmpty && required(String(text[..<divider])))
+        return [field(text[text.index(after: divider)...], label: String(text[..<divider]))].compactMap { $0 }
     }
 
     private struct Amount {

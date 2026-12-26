@@ -15,6 +15,11 @@ struct FolderReviewDetail: View {
         return model.correction(for: item)
     }
 
+    private var amendment: FolderAmendment? {
+        guard status == nil, item.kind == .gap || item.kind == .task else { return nil }
+        return model.amendment(for: item)
+    }
+
     var body: some View {
         navigation
         GeometryReader { available in
@@ -39,7 +44,7 @@ struct FolderReviewDetail: View {
             .task(id: model.repairID(for: item)) {
                 await model.prepareRepair(for: item)
             }
-            .id(item.id)
+            .id(item.fingerprint)
         }
     }
 
@@ -49,12 +54,17 @@ struct FolderReviewDetail: View {
                 .accessibilityIdentifier("ReviewOverview")
                 .help(model.filterTitle)
                 .fixedSize()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
-                    Text(verbatim: model.filter == .all ? knowledgeString(item.group.rawValue) : model.filterTitle)
-                }.fixedSize().foregroundStyle(.secondary)
-                Color.clear.frame(width: 0, height: 0)
+            let section =
+                model.filter == .all
+                ? knowledgeString(item.group?.rawValue ?? item.kind.rawValue) : model.filterTitle
+            if section != knowledgeString(item.kind.rawValue) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                        Text(verbatim: section)
+                    }.fixedSize().foregroundStyle(.secondary)
+                    Color.clear.frame(width: 0, height: 0)
+                }
             }
             Spacer(minLength: 0)
             if model.issues.count > 1 {
@@ -100,7 +110,7 @@ struct FolderReviewDetail: View {
                 Text(maintenanceString("checkScope"))
             } else if item.kind == .clarification {
                 Text(knowledgeString("unit"))
-            } else if item.kind == .gap {
+            } else if item.kind == .gap && amendment == nil {
                 Text(knowledgeString("gapQuestion", item.source.quote))
             }
         }
@@ -117,20 +127,16 @@ struct FolderReviewDetail: View {
             } else if let choice = model.decision(for: item) {
                 IntegrityRepairChoices(model: choice, review: model).reviewCard(selected: false)
             } else if let fix {
-                VStack(alignment: .leading, spacing: 14) {
-                    ComparedInstructions(fix: fix).equatable().textSelection(.enabled)
-                    if model.canOpenDraft {
-                        Button(proposalReviewString("draft"), systemImage: "square.and.pencil") {
-                            model.act(on: item)
-                        }.buttonStyle(.borderedProminent)
-                    }
-                }.reviewCard(selected: false)
+                FolderCorrectionActions(model: model, item: item, fix: fix, input: model.input(for: item))
+            } else if let amendment {
+                FolderAmendmentActions(model: model, amendment: amendment, input: model.input(for: item))
             }
             ReviewCardActions {
                 if status == nil && (item.kind == .task || item.kind.isBroken) && !model.isRepairCandidate(item) {
-                    Button(knowledgeString(item.primaryAction), systemImage: "arrow.up.forward") {
+                    let open = Button(knowledgeString(item.primaryAction), systemImage: "arrow.up.forward") {
                         model.act(on: item)
-                    }.buttonStyle(.borderedProminent)
+                    }
+                    if amendment == nil { open.buttonStyle(.borderedProminent) } else { open }
                 }
                 if status != nil || item.kind != .task {
                     Button(knowledgeString(status == nil ? "ask" : "discussion"), systemImage: "bubble.left") {
@@ -147,14 +153,23 @@ struct FolderReviewDetail: View {
     }
 
     private var askIsPrimary: Bool {
-        !model.preparingOptions(item) && model.decision(for: item) == nil && fix == nil && !item.kind.isBroken
+        !model.preparingOptions(item) && model.decision(for: item) == nil && fix == nil && amendment == nil
+            && !item.kind.isBroken
+    }
+
+    private var correctionAction: (() -> Void)? {
+        guard fix != nil, model.canOpenDraft, model.input(for: item).mode == .initial else { return nil }
+        return {
+            guard model.input(for: item).mode == .initial else { return }
+            model.act(on: item)
+        }
     }
 
     var sources: EvidencePages {
         EvidencePages(
             source: item.source, related: item.related, path: model.path,
             suppliesDefinition: fix != nil, fix: fix,
-            openDraft: fix != nil && model.canOpenDraft ? { model.act(on: item) } : nil,
+            openDraft: correctionAction,
             presentCanvas: model.presentCanvas
         ) { passage in
             model.visit(item, passage: passage, explore: false)

@@ -228,6 +228,12 @@ final class DocumentReviewSession: NSViewController {
     }
 
     func installExploreActions(owner: ReaderWindow) {
+        #if !APP_STORE
+            comparison.selectionConflict = { [weak owner, weak comparison] in
+                guard let owner, let comparison else { return nil }
+                return owner.mergeConflictAction(in: comparison)
+            }
+        #endif
         for surface in [previous, comparison] {
             surface.selectionRelated = { [weak owner, weak self, weak surface] in
                 guard let self, let surface, let owner, owner.canExploreSelection,

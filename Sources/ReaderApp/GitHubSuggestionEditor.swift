@@ -2,8 +2,8 @@ import AppKit
 
 /// The replacement is scoped to the verified lines of one comment in the current review.
 @MainActor
-final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
-    private let input = ReviewDraftTextView()
+final class GitHubSuggestionEditor: NSObject {
+    private let input = MarkdownComposerView(label: gitHubReviewString("replacement"))
     private let panel = NSPanel(
         contentRect: NSRect(x: 0, y: 0, width: 520, height: 310),
         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -28,13 +28,11 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
         location.font = ReviewSheetLayout.headingFont
         let help = NSTextField(wrappingLabelWithString: gitHubReviewString("suggestHelp"))
         help.textColor = .secondaryLabelColor
-        let scroll = input.makeReviewScrollView()
-        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
-        input.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        input.setContentHuggingPriority(.defaultLow, for: .vertical)
+        input.heading = gitHubReviewString("replacement")
         input.string = existing ?? original
         input.placeholder = pullRequestString("deleteLines")
-        input.setAccessibilityLabel(gitHubReviewString("replacement"))
-        input.delegate = self
+        input.onChange = { [weak self] _ in self?.updateAction() }
 
         save.target = self
         save.action = #selector(confirm)
@@ -52,7 +50,7 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
         save.widthAnchor.constraint(equalToConstant: max(deletionWidth, save.intrinsicContentSize.width)).isActive =
             true
         updateAction()
-        let stack = NSStackView(views: [location, help, scroll, buttons])
+        let stack = NSStackView(views: [location, help, input, buttons])
         ReviewSheetLayout.install(stack, in: panel)
         for row in stack.arrangedSubviews {
             row.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -61,7 +59,7 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
         let width = max(panel.contentLayoutRect.width, buttons.fittingSize.width + 2 * ReviewSheetLayout.insets.left)
         panel.setContentSize(NSSize(width: width, height: panel.contentLayoutRect.height))
         panel.contentMinSize = panel.contentLayoutRect.size
-        panel.initialFirstResponder = input
+        panel.initialFirstResponder = input.textView
         window.beginSheet(panel) { [self] response in
             guard response == .OK else { return }
             apply(preview)
@@ -69,7 +67,8 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
     }
 
     @objc private func confirm() {
-        guard panel.beginReviewAction(), save.isEnabled, preview.suggest(input.string, at: index) else { return }
+        guard panel.beginReviewAction() else { return }
+        guard save.isEnabled, preview.suggest(input.string, at: index) else { return }
         panel.sheetParent?.endSheet(panel, returnCode: .OK)
     }
 
@@ -85,8 +84,6 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
     private var replacementTitle: String {
         gitHubReviewString(preview.replacements[index] == nil ? "addSuggestion" : "updateSuggestion")
     }
-
-    func textDidChange(_ notification: Notification) { updateAction() }
 
     private func updateAction() {
         save.title = input.string.isEmpty ? gitHubReviewString("suggestDeletion") : replacementTitle

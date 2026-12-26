@@ -137,7 +137,7 @@ extension ReaderView {
     }
 
     fileprivate struct Command {
-        enum Kind: Int { case comment, assistant, related, history }
+        enum Kind: Int { case comment, assistant, related, history, conflict }
         let kind: Kind
         let title: String
         let symbol: String
@@ -158,6 +158,12 @@ extension ReaderView {
         if let related = selectionRelated?() {
             items.insert(
                 Command(kind: .related, title: related.title, symbol: "safari", perform: related.perform), at: 0)
+        }
+        if let conflict = selectionConflict?() {
+            items.insert(
+                Command(
+                    kind: .conflict, title: conflict.title, symbol: "arrow.triangle.branch", perform: conflict.perform),
+                at: 0)
         }
         if let ask = actions.askAssistant {
             items.append(Command(kind: .assistant, title: ask.title, symbol: "sparkles", perform: ask.perform))
@@ -266,7 +272,7 @@ final class SelectionToolbar: NSView {
         let compact = min(32, floor((area.width - padding) / CGFloat(buttons.count)))
         guard compact >= ReaderChrome.actionSize else { return false }
         var widths = buttons.map { max(compact, ceil($0.fittingSize.width) + 8) }
-        // Keep Explore labeled as long as possible. Compact a secondary
+        // Keep the leading action labeled as long as possible. Compact a secondary
         // action only if that buys a clear view of the surrounding text.
         guard let text = reader?.textView else { return false }
         let placement = SelectionPlacement(

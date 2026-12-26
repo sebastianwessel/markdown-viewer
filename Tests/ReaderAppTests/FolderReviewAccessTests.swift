@@ -31,7 +31,9 @@ final class FolderReviewAccessTests: XCTestCase {
         try Data(tasks.utf8).write(to: file)
         for width in [520, 960, 1360] {
             let owner = try ReaderWindow(root: root, document: nil)
-            defer { owner.close() }
+            let sessions = WritingSessions()
+            owner.writingSessions = sessions
+            defer { withExtendedLifetime(sessions) { owner.close() } }
             let window = try XCTUnwrap(owner.window)
             window.setFrameAutosaveName("")
             window.setContentSize(NSSize(width: width, height: 640))
@@ -40,7 +42,9 @@ final class FolderReviewAccessTests: XCTestCase {
             owner.checkFolder(nil)
             let model = try XCTUnwrap(owner.relatedPassages.folder)
             for _ in 0..<300 where model.snapshot == nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(model.issues.map(\.kind), [.missingLink, .task, .task])
             let issue = try XCTUnwrap(model.issues.first { $0.title.contains("Öffnungszeiten") })
+            XCTAssertNotNil(model.amendment(for: issue))
             let host = try XCTUnwrap(
                 NSApp.windows.compactMap(\.contentView).compactMap { panel(in: $0) }
                     .first { $0.rootView.model === model })
@@ -94,11 +98,12 @@ final class FolderReviewAccessTests: XCTestCase {
             model.advance(from: last, forward: false)
             XCTAssertEqual(model.selection, previous.id)
             try await captureExploreWindow(panelWindow, named: "folder-navigation-\(width)")
-            model.expandedGroups.remove(previous.group)
+            let previousGroup = try XCTUnwrap(previous.group)
+            model.expandedGroups.remove(previousGroup)
             model.returnToResults()
             XCTAssertNil(model.selection)
             XCTAssertEqual(model.position, previous.id)
-            XCTAssertTrue(model.expandedGroups.contains(previous.group))
+            XCTAssertTrue(model.expandedGroups.contains(previousGroup))
             let allIDs = model.issues.map(\.id)
             model.filter = .task
             model.query = "No matching task"

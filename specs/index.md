@@ -10,6 +10,8 @@ The [folder review contract](reader.md#folder-review) and [verification record](
 
 The [connected review concept](connected-review-concept.md) explores how a decision affects related passages and parallel pull requests. The [connected review contract](reader.md#connected-review) identifies the implemented subset and its limits.
 
+The [PR conflict resolution design and delivery notes](pr-conflict-resolution.md) follows one decision from competing edits through a team discussion, a private preview and a verified update to the request branch.
+
 See the [Assistant refactor plan](assistant-refactor.md) for automatic local summaries, focused questions and proposed edits. The [on-device evaluation](apple-on-device.md) compares Apple frameworks on the Atlas exercise and explains which features work without a generative model.
 
 Read the [reader contract](reader.md) for supported behavior and component ownership. Each capability has a stable scenario in the [acceptance criteria](acceptance.yaml). The [verification record](verification.md) describes the checks performed and the evidence still needed. The [native design guide](design.md) defines window hierarchy, control conventions, and review checks. The [macOS interaction review](native-review.md) traces user actions through the app and identifies the highest-risk transitions.

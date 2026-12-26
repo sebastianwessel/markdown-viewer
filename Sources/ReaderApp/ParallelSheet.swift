@@ -259,6 +259,7 @@
     }
 
     private struct ParallelPane: View {
+        @State private var composing = false
         let inspection: ParallelInspection
         let close: () -> Void
         private var context: ParallelContext { inspection.context }
@@ -339,7 +340,7 @@
                         if let question = inspection.question, inspection.source == nil {
                             Button(assistantString("Copy Question"), systemImage: "doc.on.doc") {
                                 inspection.copy(question)
-                            }.buttonStyle(.borderedProminent).disabled(!inspection.canCopy)
+                            }.buttonStyle(.borderedProminent).disabled(composing || !inspection.canCopy)
                         } else if inspection.source == nil, inspection.result != nil || inspection.canRetry {
                             let title = pullRequestString(inspection.canRetry ? "retry" : "refresh")
                             Button(title, systemImage: "arrow.clockwise") {
@@ -379,13 +380,8 @@
             let question = Binding(
                 get: { inspection.question ?? "" },
                 set: { inspection.revise($0, for: finding.id) })
-            TextEditor(text: question)
-                .font(.body)
-                .scrollContentBackground(.hidden).padding(8)
-                .frame(minHeight: 72)
-                .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
-                .accessibilityLabel(assistantString("Question"))
+            MarkdownComposer(text: question, label: assistantString("Question"), composing: $composing)
+                .frame(minHeight: 144, idealHeight: 168, maxHeight: 235)
                 .disabled(inspection.task != nil)
                 .id(finding.id)
             if inspection.copied {

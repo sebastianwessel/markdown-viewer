@@ -10,7 +10,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         static let save = NSToolbarItem.Identifier("saveMarkdown")
     }
 
-    static func addCommands(to menu: NSMenu, insert: Bool? = nil, target: WritingWindow? = nil) {
+    static func addCommands(to menu: NSMenu, insert: Bool? = nil, target: AnyObject? = nil) {
         typealias Choices = MarkdownWritingChooser
         var groups = insert == true ? [] : [Choices.inline, Choices.blocks]
         if insert != false { groups.append(Choices.objects) }
@@ -289,18 +289,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             guard canFormat, !editor.hasMarkedText(),
                 let command = item.representedObject as? MarkdownWritingChooser.Command
             else { return false }
-            lazy var input = MarkdownWritingInput(source: editor.string, selection: editor.selectedRange())
-            switch command {
-            case .format(let style) where style == .details || style == .divider || style == .footnote:
-                return input.canInsertExtra(style, replacingCommand: false)
-            case .format(.alert(let kind)):
-                let context = input.alertContext
-                item.state = context?.kind == kind ? .on : .off
-                return context != nil
-            case .format(.alertQuote), .format(.alertPlain):
-                return input.alertContext?.kind != nil
-            default: return true
-            }
+            return editor.validate(command, for: item)
         case #selector(toggleTask(_:)):
             let task = canFormat ? editor.currentTask : nil
             item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")

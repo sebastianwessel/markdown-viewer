@@ -90,7 +90,7 @@ final class ReaderPassageSheet: NSObject, NSTextViewDelegate {
         backing: .buffered, defer: true)
     private let primary = ReviewSubmissionButton()
     private let issue = NSTextField(wrappingLabelWithString: "")
-    private var input: ReviewDraftTextView?
+    private var input: MarkdownWritingTextView?
     private let preview: NSScrollView
 
     private init(title: String, name: String? = nil, preview: NSScrollView, action: Action = .done) {
@@ -126,18 +126,18 @@ final class ReaderPassageSheet: NSObject, NSTextViewDelegate {
             issue.textColor = .secondaryLabelColor
             stack.addArrangedSubview(issue)
         case .copy(let body, _):
-            let field = ReviewDraftTextView()
-            let editor = field.makeReviewScrollView()
+            let editor = MarkdownComposerView(label: assistantString("Question"))
+            let field = editor.textView
             let label = NSTextField(labelWithString: assistantString("Question"))
             label.font = ReviewSheetLayout.headingFont
             stack.addArrangedSubview(label)
             stack.setCustomSpacing(5, after: label)
             stack.addArrangedSubview(editor)
-            field.string = body
+            editor.string = body
             field.setAccessibilityLabel(label.stringValue)
-            field.delegate = self
+            editor.forwardingDelegate = self
             input = field
-            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 78).isActive = true
+            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 135).isActive = true
             editor.heightAnchor.constraint(equalTo: preview.heightAnchor).isActive = true
             primary.title = assistantString("Copy Question")
             primary.isEnabled = !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

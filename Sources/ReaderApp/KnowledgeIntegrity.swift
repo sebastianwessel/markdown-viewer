@@ -94,6 +94,33 @@ struct KnowledgeIntegrity: Sendable {
         return try compare(before: baseline, after: current, unchecked: omitted)
     }
 
+    /// Compare a single candidate against independent immutable histories.
+    static func integration(root: URL, parents: [[URL: Data]], result: [URL: Data], partial: Bool) throws -> [Self] {
+        var folders = Set<String>()
+        if !partial {
+            folders.insert("")
+            for snapshot in parents + [result] {
+                for file in snapshot.keys {
+                    if let path = KnowledgeSnapshot.path(file, under: root) {
+                        folders.insert((path as NSString).deletingLastPathComponent)
+                    }
+                }
+            }
+        }
+        var coverage = KnowledgeCoverage()
+        coverage.limited = partial
+        var omitted = Set<URL>()
+        let after = try KnowledgeSnapshot.index(
+            root: root, files: result, folders: folders, entries: [], coverage: coverage, omitted: &omitted)
+        return try parents.map { files in
+            var unchecked = omitted
+            let before = try KnowledgeSnapshot.index(
+                root: root, files: files, folders: folders, entries: [], coverage: coverage, previous: after,
+                omitted: &unchecked)
+            return try compare(before: before, after: after, unchecked: unchecked)
+        }
+    }
+
     /// An existing finding can use the same repair flow without attributing
     /// it to a recent edit. Unrelated new findings cannot replace the selection.
     static func review(_ issue: KnowledgeIndex.Issue, in index: KnowledgeIndex) -> Self? {

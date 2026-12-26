@@ -80,6 +80,7 @@ final class IntegrityRepairPreview: ObservableObject {
 
 struct IntegrityRepairChoices: View {
     @ObservedObject var model: IntegrityRepairPreview
+    @State private var composing = Set<Int>()
     let openDrafts: () -> Void
     private var plan: IntegrityRepair { model.plan }
 
@@ -98,7 +99,7 @@ struct IntegrityRepairChoices: View {
                 Text(heading).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(plan.choices.indices, id: \.self) { i in
-                        choiceButton(i)
+                        choiceButton(i).disabled(!composing.isEmpty)
                     }
                 }
             } else if let option = plan.choices.first {
@@ -208,7 +209,8 @@ struct IntegrityRepairChoices: View {
         let path = integrityAction("update", name(edit.source))
         return VStack(alignment: .leading, spacing: ReaderChrome.gap) {
             if option.edits.count > 1 && option.origin != .custom {
-                Toggle(path, isOn: enabled).fixedSize(horizontal: false, vertical: true)
+                Toggle(path, isOn: enabled).disabled(composing.contains(id)).fixedSize(
+                    horizontal: false, vertical: true)
             } else {
                 Label(path, systemImage: "doc.text").font(.headline).fixedSize(horizontal: false, vertical: true)
             }
@@ -219,9 +221,14 @@ struct IntegrityRepairChoices: View {
                 } else {
                     let label = option.origin == .custom ? integrityAction("custom") : suggestionString("after")
                     if option.origin != .custom { Text(label).font(.subheadline.bold()) }
-                    TextField(label, text: text, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel(label + " · " + path)
+                    let composingField = Binding(
+                        get: { composing.contains(id) },
+                        set: { active in
+                            if active { composing.insert(id) } else { composing.remove(id) }
+                        })
+                    MarkdownComposer(text: text, label: label + " · " + path, composing: composingField)
+                        .frame(minHeight: 146, idealHeight: 166, maxHeight: 230)
+                        .id(edit.source.url.absoluteString + String(choice) + "-" + String(id))
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -240,7 +247,7 @@ struct IntegrityRepairChoices: View {
                 systemImage: "square.and.pencil", action: openDrafts
             )
             .buttonStyle(.borderedProminent)
-            .disabled(!model.canApply)
+            .disabled(!composing.isEmpty || !model.canApply)
             .accessibilityIdentifier("IntegrityDraft")
             Text(integrityAction("draftHint")).font(.callout).foregroundStyle(.secondary)
         }

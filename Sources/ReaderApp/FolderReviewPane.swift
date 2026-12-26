@@ -127,19 +127,26 @@ struct FolderReviewPane: InspectorAppearance {
     @ViewBuilder private func summary(_ groups: [FolderReview.Group: [KnowledgeIndex.Issue]], team: Int) -> some View {
         Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
             .fixedSize(horizontal: false, vertical: true)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 164), spacing: 10)], alignment: .leading, spacing: 10) {
-            if let focus = model.checkedChanges, !focus.issues.isEmpty {
-                category(.integrity, count: focus.issues.count, symbol: "text.badge.checkmark", color: .orange)
-            }
-            ForEach(FolderReview.Group.allCases, id: \.self) { group in
-                if let items = groups[group], let first = items.first {
-                    category(group.filter, count: items.count, symbol: group.symbol, color: first.kind.tint)
+        // The group headings and filter already provide these actions. In
+        // a single column a second vertical list pushes the work off screen.
+        let tile: CGFloat = 164
+        let gap: CGFloat = 10
+        ViewThatFits(in: .horizontal) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: gap)], alignment: .leading, spacing: gap) {
+                if let focus = model.checkedChanges, !focus.issues.isEmpty {
+                    category(.integrity, count: focus.issues.count, symbol: "text.badge.checkmark", color: .orange)
                 }
-            }
-            if team > 0 {
-                category(.team, count: team, symbol: "person.2", color: .accentColor)
-            }
-        }.padding(.vertical, 4)
+                ForEach(FolderReview.Group.allCases, id: \.self) { group in
+                    if let items = groups[group], let first = items.first {
+                        category(group.filter, count: items.count, symbol: group.symbol, color: first.kind.tint)
+                    }
+                }
+                if team > 0 {
+                    category(.team, count: team, symbol: "person.2", color: .accentColor)
+                }
+            }.padding(.vertical, 4).frame(minWidth: 2 * tile + gap)
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        }
     }
 
     private func category(_ filter: FolderReview.Filter, count: Int, symbol: String, color: Color) -> some View {
@@ -251,7 +258,7 @@ struct FolderReviewPane: InspectorAppearance {
         }
         if open {
             ForEach(items) { issue in
-                row(issue, status: team.status(for: issue))
+                row(issue, status: team.status(for: issue) ?? model.inlineStatus(for: issue))
             }
         }
     }
@@ -378,7 +385,7 @@ struct FolderReviewPane: InspectorAppearance {
     private func subtitle(_ issue: KnowledgeIndex.Issue, status: String?) -> String {
         let caption = status ?? knowledgeString(issue.kind.rawValue)
         let path = model.path(issue.source)
-        if caption == knowledgeString(issue.group.rawValue) { return path }
+        if caption == knowledgeString(issue.group?.rawValue ?? issue.kind.rawValue) { return path }
         return caption + " · " + path
     }
 
@@ -391,7 +398,6 @@ extension FolderReview.Group {
         case .decisions: .decisions
         case .links: .links
         case .task: .task
-        case .topic: .topic
         }
     }
 
@@ -401,7 +407,6 @@ extension FolderReview.Group {
         case .decisions: "questionmark.bubble"
         case .links: "link"
         case .task: "checklist"
-        case .topic: "doc.on.doc"
         }
     }
 }
@@ -430,13 +435,13 @@ extension KnowledgeIndex.Issue {
         return knowledgeString("which")
     }
 
-    var group: FolderReview.Group {
+    var group: FolderReview.Group? {
         switch kind {
         case .clarification: .ready
         case .changedCopy, .gap: .decisions
         case .ambiguous, .missingLink, .missingHeading: .links
         case .task: .task
-        case .topic, .repeated: .topic
+        case .topic, .repeated: nil
         }
     }
 

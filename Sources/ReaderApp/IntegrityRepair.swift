@@ -217,6 +217,13 @@ struct IntegrityRepair: Sendable {
             }
             return (option.edits[id].source, MarkdownDraft.normalized(text))
         }
+        return try Self.prepare(changes, support: support)
+    }
+
+    /// The caller validates the selected finding and its evidence first.
+    /// Both folder answers and proposed repairs must still match saved bytes,
+    /// exact text and the document size limit when constructing a draft.
+    static func prepare(_ changes: [(RelatedPassage, String)], support: [URL: Data]) throws -> [Prepared] {
         let files = Dictionary(grouping: changes) { $0.0.url }
         return try files.keys.sorted(by: { $0.path < $1.path }).map { url in
             let draft = try MarkdownDraft(contentsOf: url)

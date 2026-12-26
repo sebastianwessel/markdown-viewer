@@ -12,6 +12,13 @@ final class MarkdownWritingTextView: NSTextView {
         case alertQuote, alertPlain
     }
 
+    var preferredLive = true
+    var live: Bool { preferredLive && !largeDocument }
+    var largeDocument = false
+    var styling = false
+    var style = MarkdownWritingStyle()
+    var movesBetweenFields = false
+    var onFocusChange: ((Bool) -> Void)?
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
     private(set) var exploreAction: NSView?
     private var exploreCommand: (() -> Void)?
@@ -182,12 +189,21 @@ final class MarkdownWritingTextView: NSTextView {
         if let (opening, range) = completion {
             accept(opening, at: range)
         } else if !MarkdownWritingTable.move(in: self, backwards: false) {
-            super.insertTab(sender)
+            if movesBetweenFields && !hasMarkedText(), let window {
+                window.selectNextKeyView(self)
+            } else {
+                super.insertTab(sender)
+            }
         }
     }
 
     override func insertBacktab(_ sender: Any?) {
-        if !MarkdownWritingTable.move(in: self, backwards: true) { super.insertBacktab(sender) }
+        if MarkdownWritingTable.move(in: self, backwards: true) { return }
+        if movesBetweenFields && !hasMarkedText(), let window {
+            window.selectPreviousKeyView(self)
+        } else {
+            super.insertBacktab(sender)
+        }
     }
 
     private func accept(_ opening: String, at range: NSRange) {
@@ -395,10 +411,18 @@ final class MarkdownWritingTextView: NSTextView {
         super.scrollWheel(with: event)
     }
 
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onFocusChange?(true)
+        return true
+    }
+
     override func resignFirstResponder() -> Bool {
         dismissExplore()
         dismissChooser()
-        return super.resignFirstResponder()
+        guard super.resignFirstResponder() else { return false }
+        onFocusChange?(false)
+        return true
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {

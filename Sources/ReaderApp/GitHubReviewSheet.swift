@@ -3,7 +3,7 @@ import ReaderRendering
 import SwiftUI
 
 @MainActor
-final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation, NSTextFieldDelegate {
+final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let client: GitHubReviewClient
     private let drafts: [ReviewDraft]
     let panel: PullRequestPanel
@@ -20,7 +20,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     private let branch = NSTextField(labelWithString: "")
     private let status = ReviewStatusLine(width: 530, outcomeIdentifier: "GitHubReviewOutcome")
     private let text = NSTextView()
-    private let introduction = NSTextField()
+    private let introduction = MarkdownComposerView(label: gitHubReviewString("Review summary"))
     private let pending = NSButton(checkboxWithTitle: gitHubReviewString("pendingOption"), target: nil, action: nil)
     private let format = NSSegmentedControl(
         labels: [gitHubReviewString("formatted"), "Markdown"], trackingMode: .selectOne, target: nil, action: nil)
@@ -97,9 +97,10 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         pending.target = self
         pending.action = #selector(showPayload)
         pending.isEnabled = false
-        introduction.placeholderString = gitHubReviewString("introduction")
-        introduction.setAccessibilityLabel(gitHubReviewString("Review summary"))
-        introduction.delegate = self
+        introduction.heading = gitHubReviewString("Review summary")
+        introduction.placeholder = gitHubReviewString("introduction")
+        introduction.onChange = { [weak self] _ in self?.showPayload() }
+        introduction.heightAnchor.constraint(equalToConstant: 120).isActive = true
         introduction.isEnabled = false
         format.selectedSegment = 0
         format.target = self
@@ -152,7 +153,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             editor.isHidden = true
             editor.setContentHuggingPriority(.defaultLow, for: .vertical)
             stack.addArrangedSubview(editor)
-            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: messageHeight).isActive = true
+            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 238).isActive = true
             self.editor = editor
         }
         stack.addArrangedSubview(scroll)
@@ -251,7 +252,11 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     @objc private func selectPull() {
         guard let pull = selected else { return }
         if let destination {
-            draftsByPull[destination, default: Draft()].introduction = introduction.stringValue
+            guard panel.beginReviewAction() else {
+                picker.selectItem(withTag: destination)
+                return
+            }
+            draftsByPull[destination, default: Draft()].introduction = introduction.string
             draftsByPull[destination, default: Draft()].pending = pending.state == .on
         }
         destination = pull.number
@@ -262,7 +267,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         picker.toolTip = picker.titleOfSelectedItem
         open.isHidden = false
         preview = nil
-        introduction.stringValue = draft.introduction
+        introduction.string = draft.introduction
         pending.state = draft.pending ? .on : .off
         introduction.isEnabled = false
         pending.isEnabled = false
@@ -366,12 +371,10 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         }
     }
 
-    func controlTextDidChange(_ notification: Notification) { showPayload() }
-
     private var outgoing: GitHubReviewPreview.Payload? {
         preview?.payload(
             includeSummary: summary.state == .on, submit: pending.state == .off,
-            introduction: introduction.stringValue)
+            introduction: introduction.string)
     }
 
     @objc private func changeSummary() {
