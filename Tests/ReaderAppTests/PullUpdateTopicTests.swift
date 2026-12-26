@@ -66,12 +66,12 @@
                         switch path {
                         case "user": return Data(#"{"login":"alice","id":42}"#.utf8)
                         case "repos/editor/docs/git/ref/heads/main":
-                            return Data(#"{"object":{"sha":"\#(base)"}}"#.utf8)
+                            return try gitHubBranchResponse("main", base)
                         case "repos/editor/docs/git/ref/heads/docs/topic":
-                            return Data(#"{"object":{"sha":"\#(try XCTUnwrap(head))"}}"#.utf8)
+                            return try gitHubBranchResponse("docs/topic", XCTUnwrap(head))
                         case "repos/editor/docs/git/matching-refs/heads/docs":
                             guard let head else { return Data("[]".utf8) }
-                            return Data(#"[{"ref":"refs/heads/docs/topic","object":{"sha":"\#(head)"}}]"#.utf8)
+                            return try gitHubBranchResponse("docs/topic", head, list: true)
                         case "repos/editor/docs/pulls?state=all&head=editor:docs/topic&per_page=100&page=1":
                             return Data((posts == 0 ? "[]" : "[\(pull)]").utf8)
                         case "repos/editor/docs/pulls":

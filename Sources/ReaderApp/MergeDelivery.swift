@@ -173,9 +173,8 @@
             let pin = receipt.pin
             let current = try mergeReadiness(repository: pin.repository, number: pin.number, expected: pin.expected)
             guard current.allowed, current.pin.sameDestination(as: pin), current.pin == pin,
-                try remoteRevision(repository: pin.repository, branch: pin.branch, requireIdentity: true) == pin.head,
-                try remoteRevision(repository: pin.repository, branch: pin.targetBranch, requireIdentity: true)
-                    == pin.target,
+                try remoteRevision(repository: pin.repository, branch: pin.branch) == pin.head,
+                try remoteRevision(repository: pin.repository, branch: pin.targetBranch) == pin.target,
                 try commitAuthor().email == pin.email, try origin().lowercased() == pin.repository.lowercased()
             else { throw GitHubReviewError.stale }
             try checkMergeCheckout()
@@ -216,33 +215,37 @@
             // Only a separate, authenticated recovery check may make an
             // uncertain receipt discardable. A failed send never does.
             result.verifiedStatus = allowRetry
-            let source = try? remoteRevision(repository: pin.repository, branch: pin.branch, requireIdentity: true)
-            let target = try? remoteRevision(
-                repository: pin.repository, branch: pin.targetBranch, requireIdentity: true)
-            if result.record.observedOnGitHub != true,
-                live.pin.head == receipt.commit || source == receipt.commit
-            {
+            // The PR, its GraphQL head ref and the REST ref can move at
+            // different times. Record evidence before any further network read.
+            func observe(_ tip: String?) throws {
+                guard result.record.observedOnGitHub != true, tip == receipt.commit else { return }
                 result.record.observed = true
                 result.record.observedOnGitHub = true
                 try store.save(result)
             }
+            try observe(live.pin.head)
+            try observe(live.sourceTip)
+            let source = try? remoteRevision(repository: pin.repository, branch: pin.branch)
+            try observe(source)
+            let target = try? remoteRevision(repository: pin.repository, branch: pin.targetBranch)
             try Task.checkCancellation()
-            guard let source, let target else {
+            guard let source, let target, let sourceTip = live.sourceTip else {
                 return finish(.checking)
             }
             let advanced = target != pin.target || live.pin.target != pin.target
-            if source == receipt.commit && live.pin.head == receipt.commit {
+            let heads = [source, sourceTip, live.pin.head]
+            if heads.allSatisfy({ $0 == receipt.commit }) {
                 try store.clear()
                 return finish(advanced ? .targetAdvanced : .delivered)
             }
-            guard [source, live.pin.head].allSatisfy({ $0 == pin.head || $0 == receipt.commit }) else {
+            guard heads.allSatisfy({ $0 == pin.head || $0 == receipt.commit }) else {
                 return finish(.reviewChanges)
             }
-            // Once either endpoint has shown our commit, never republish even
-            // if one or both subsequently report an older revision.
+            // Once any endpoint has shown our commit, never republish even
+            // if every endpoint subsequently reports an older revision.
             guard !result.record.observed else {
                 if allowRetry, result.record.observedOnGitHub == true, live.restriction != .stale,
-                    source == pin.head, live.pin.head == pin.head
+                    heads.allSatisfy({ $0 == pin.head })
                 {
                     return finish(.reviewChanges)
                 }

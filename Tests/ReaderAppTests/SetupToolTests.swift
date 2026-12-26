@@ -45,6 +45,28 @@
             }
         }
 
+        func testReplacementDuringVerificationDoesNotInheritTheOriginalTrustCheck() throws {
+            let files = FileManager.default
+            let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+            try files.createDirectory(at: root, withIntermediateDirectories: false)
+            defer { try? files.removeItem(at: root) }
+            let candidate = root.appendingPathComponent("tool")
+            let next = root.appendingPathComponent("update")
+            try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: candidate)
+            try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/false"), to: next)
+            XCTAssertEqual(ToolLocation.resolve([candidate]) { _ in true }, .installed(candidate))
+            let result = ToolLocation.resolve([candidate]) { file in
+                do {
+                    try files.removeItem(at: file)
+                    try files.moveItem(at: next, to: file)
+                } catch { XCTFail("Could not simulate an installation update") }
+                return true
+            }
+            XCTAssertEqual(result, .unverified)
+            XCTAssertFalse(files.fileExists(atPath: next.path))
+            XCTAssertEqual(ToolLocation.resolve([candidate]) { _ in true }, .installed(candidate))
+        }
+
         func testGitHubRefusesShellScriptsAndSymlinksOutOfInstallation() throws {
             let files = FileManager.default
             let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

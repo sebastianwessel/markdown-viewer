@@ -153,6 +153,34 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertTrue(panel.transcript.textView.string.isEmpty)
     }
 
+    func testStaleSelectedCommentsCannotRefreshToEveryComment() async throws {
+        for scope in [ReviewAssistant.Scope.notes, .feedback] {
+            let chat = try await localChat()
+            defer { chat.close() }
+            var current = true
+            var calls = 0
+            chat.currentSource = { $0 == scope ? "Unrelated comment" : nil }
+            chat.services.localAnswer = { prompt in
+                calls += 1
+                XCTAssertTrue(prompt.contains("Which timer?"))
+                XCTAssertFalse(prompt.contains("Unrelated comment"))
+                return "Please name the timer."
+            }
+            chat.discussFeedback("Which timer?", scope: scope) { current }
+            try await wait { calls == 1 && chat.panel.ready }
+            type("What changed?", in: chat)
+            current = false
+            chat.revalidateSources()
+            XCTAssertTrue(chat.analysis.stale)
+            XCTAssertTrue(chat.panel.recovery.isHidden)
+            XCTAssertEqual(chat.panel.status.stringValue, workspaceAction("changed"))
+            XCTAssertEqual(chat.panel.question.string, "What changed?")
+            XCTAssertFalse(chat.panel.submit.isEnabled)
+            XCTAssertFalse(chat.sharedContent.contains("Unrelated comment"))
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
     func testEditedDecisionSurvivesInvalidationOnlyInItsOriginalChat() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

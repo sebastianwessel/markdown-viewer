@@ -37,7 +37,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func prepareCommentReview(_ batch: CommentReviewBatch, editable: Bool, check: @escaping PullDecisionReview.Check) {
         guard canReplaceDraft, validateExploration == nil else { return }
         project = batch.project
-        useContext(batch.project.source, for: .project)
+        useContext(batch.project.source, for: .project, discussion: true)
         replying = AssistantReply(comments: batch, editable: editable)
         decisionDraft = DecisionDraft(check: .init(requiresPull: false, validate: check, comments: batch.items))
         quotedDraft = true
@@ -82,7 +82,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     ) {
         guard decisionDestination != nil, project.editable else { return }
         self.project = project
-        useContext(project.source, for: .project)
+        useContext(project.source, for: .project, discussion: true)
         replying = AssistantReply(teamQuestion: question)
         decisionDraft = DecisionDraft(check: .init(requiresPull: true, validate: check))
         quotedDraft = true
@@ -329,7 +329,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var canRefreshContext: Bool {
-        guard stale else { return false }
+        guard stale, scope != selectedFeedback?.scope else { return false }
         if comparing { return scope == .project && project?.editable == true && project?.current == false }
         switch scope {
         case .project: return project?.excerptsOnly == false
@@ -589,7 +589,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let answer = composer.input
         let decision = decisionDraft
         self.project = collection
-        useContext(collection.source, for: .project)
+        useContext(collection.source, for: .project, discussion: decision != nil)
         self.replying = replying
         decisionDraft = decision
         quotedDraft = replying != nil || !answer.text.isEmpty
@@ -639,14 +639,18 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }.joined(separator: "\n")
     }
 
-    func useContext(_ text: String?, for next: Scope) {
+    func useContext(_ text: String?, for next: Scope, discussion: Bool = false) {
         preparedReview?.cancel()
         guard request == nil, let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             composer.notice = assistantString("No changes or content available.")
             updateControls()
             return
         }
-        let previous = scope == next && [.draft, .project, .document].contains(next) ? analysis : nil
+        let carryJudgments =
+            next == .draft || next == .document
+            || (next == .project && !discussion && !navigation.hasDiscussion)
+        let previous = scope == next && carryJudgments ? analysis : nil
+        if next == .project { navigation.replaceProject(discussion: discussion) }
         if next == .draft, scope == .draft, let provider, analysis.isAnalysis {
             priorDraftFindings[provider] = openFindings
         }
@@ -1603,6 +1607,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var staleSource: AssistantComposer.StaleSource? {
         guard let reason = navigation.invalidation else { return nil }
         if case .decision(let message) = reason { return .decision(message) }
+        // Refreshing from currentSource would substitute every open note or
+        // cached PR comment for the messages chosen in the original review.
+        if scope == selectedFeedback?.scope { return .decision(workspaceAction("changed")) }
         if scope == .project && needsFileSelection { return .files }
         if scope == .checkpoint, let checkpoint, let latest = currentSource?(isWriter ? .draft : .document),
             latest.utf8.elementsEqual(checkpoint.utf8)

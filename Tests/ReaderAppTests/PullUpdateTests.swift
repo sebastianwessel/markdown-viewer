@@ -84,7 +84,7 @@
                         if malformed { return Data("{".utf8) }
                         if path == "user" { return Data("{\"login\":\"\(login)\",\"id\":42}".utf8) }
                         if path == "repos/editor/docs/git/ref/heads/docs/topic" {
-                            return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
+                            return try gitHubBranchResponse("docs/topic", head)
                         }
                         let reported = delayedPullHeads.isEmpty ? head : delayedPullHeads.removeFirst()
                         let data = """

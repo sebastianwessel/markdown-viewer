@@ -184,7 +184,13 @@ final class AssistantOverview: ObservableObject {
     @Published var canComment = false
     var revealsSourceOnActivation = false
     @Published private(set) var findings = AssistantFindings() {
-        didSet { checkHistory() }
+        didSet {
+            if !decisionChecks.isEmpty {
+                let active = Set(findings.items.compactMap(\.proposalBatch))
+                decisionChecks = decisionChecks.filter { active.contains($0.key) }
+            }
+            checkHistory()
+        }
     }
     @Published private(set) var selection = 0
     @Published private(set) var status = [Int: Status]()
@@ -238,11 +244,12 @@ final class AssistantOverview: ObservableObject {
     /// controller must bind fresh actions and grant its own editing rights.
     func copyForTab() -> AssistantOverview {
         let copy = AssistantOverview()
+        // Never detach a discussion proposal from its mandatory checks.
+        guard decisionChecks.isEmpty else { return copy }
         copy.isAnalysis = isAnalysis
         copy.requestedReviewActions = requestedReviewActions
         copy.fullAnalysis = fullAnalysis
         copy.findings = findings
-        copy.decisionChecks = decisionChecks
         copy.selection = selection
         copy.choseFinding = choseFinding
         copy.status = status

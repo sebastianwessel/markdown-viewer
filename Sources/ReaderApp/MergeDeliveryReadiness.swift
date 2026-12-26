@@ -45,6 +45,8 @@
 
     struct MergeReadiness: Sendable {
         let pin: MergePin
+        /// GitHub can update the underlying branch before the PR catches up.
+        let sourceTip: String?
         let mergeable: Bool?
         let state: String
         let checks: String?
@@ -216,7 +218,7 @@
             let reason = try restriction()
             try Task.checkCancellation()
             return MergeReadiness(
-                pin: pin, mergeable: mergeable, state: pr.mergeStateStatus,
+                pin: pin, sourceTip: pr.headRef?.target.oid, mergeable: mergeable, state: pr.mergeStateStatus,
                 checks: pr.headRef?.target.oid == pin.head ? pr.headRef?.target.statusCheckRollup?.state : nil,
                 review: pr.reviewDecision, restriction: reason, checkedAt: Date())
         }

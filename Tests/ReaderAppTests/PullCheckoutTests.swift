@@ -69,7 +69,7 @@
                         switch path {
                         case "user": return Data("{\"login\":\"\(login)\",\"id\":42}".utf8)
                         case "repos/editor/docs/git/ref/heads/\(name)":
-                            return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
+                            return try gitHubBranchResponse(name, head)
                         case "repos/editor/docs/pulls/42":
                             let pull = """
                                 {"number":\(number),"title":"Changes","state":"\(state)","user":{"login":"alice"},

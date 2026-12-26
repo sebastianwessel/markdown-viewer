@@ -32,7 +32,7 @@ extension MarkdownWritingInput {
 
     /// Find a single explicit quote block. Never infer ownership of unmarked
     /// continuation lines or consume adjacent prose, code or front matter.
-    var alertContext: AlertContext? {
+    func resolveAlertContext() -> AlertContext? {
         let selected = lines
         guard !insideFence, !insideFrontMatter else { return nil }
         var extent = ns.lineRange(for: NSRange(location: selected.location, length: 0))

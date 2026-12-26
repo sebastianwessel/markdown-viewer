@@ -1,7 +1,8 @@
 import AppKit
-import XCTest
-@testable import ReaderApp
 import ReaderRendering
+import XCTest
+
+@testable import ReaderApp
 
 final class ComparisonGutterTests: XCTestCase {
     @MainActor
@@ -111,6 +112,34 @@ final class ComparisonGutterTests: XCTestCase {
     }
 
     @MainActor
+    func testScrollLandmarksMatchRepeatedHeadingsAcrossDifferentPresentations() throws {
+        _ = NSApplication.shared
+        let url = URL(fileURLWithPath: "/sample/Rollback.md")
+        let previous = ReaderView()
+        let current = ReaderView()
+        previous.frame = NSRect(x: 0, y: 0, width: 360, height: 245)
+        current.frame = NSRect(x: 0, y: 0, width: 420, height: 245)
+        let procedures = String(repeating: "Verify **Atlas** status and record the time.\n\n", count: 18)
+        let intro = "# Atlas\n\n## Verify\n\n"
+        let end = "## Verify\n\n" + procedures
+        try previous.showDocument(intro + "### Previous only\n\n" + procedures + end, at: url)
+        try current.showRawMarkdown(intro + procedures + procedures + end, at: url)
+        let link = ComparisonScrollLink(earlier: previous, current: current)
+        let from = try XCTUnwrap(previous.verticalPosition(forHeading: "verify-1"))
+        let to = try XCTUnwrap(current.verticalPosition(forHeading: "verify-1"))
+        XCTAssertNotEqual(from, to)
+        previous.restoreScrollPosition(CGPoint(x: 0, y: from))
+        // No change boundaries. Only the matching heading can pin this position.
+        link.start(earlier: [], current: [])
+        link.synchronize(from: previous)
+        XCTAssertEqual(current.contentView.bounds.minY, to, accuracy: 1)
+        current.restoreScrollPosition(.zero)
+        current.restoreScrollPosition(CGPoint(x: 0, y: to))
+        link.synchronize(from: current)
+        XCTAssertEqual(previous.contentView.bounds.minY, from, accuracy: 1)
+    }
+
+    @MainActor
     func testBidirectionalScrollingAcrossAnInsertionAndDeletion() {
         // The text between 20 and 40 exists only in Current. That between
         // 70 and 90 exists only in Previous. Snap to the unchanged text.
@@ -140,9 +169,14 @@ final class ComparisonGutterTests: XCTestCase {
         _ = NSApplication.shared
         let url = URL(fileURLWithPath: "/sample/Guide.md")
         let tail = (0..<35).map { "Stable procedure \($0) with a few words.\n\n" }.joined()
-        let old = "# Release guide\n\nA paragraph to remove.\n\n## Shared\n\nKeep the previous route available.\n\nStable paragraph.\n\n## End\n\n" + tail
-        let new = "# Release guide\n\n## Shared\n\nKeep the updated route available.\n\nStable paragraph.\n\nAdd the new reference documentation with additional instructions that wrap naturally.\n\n## End\n\n" + tail
-        let left = ReaderView(), right = ReaderView()
+        let old =
+            "# Release guide\n\nA paragraph to remove.\n\n## Shared\n\nKeep the previous route available.\n\nStable paragraph.\n\n## End\n\n"
+            + tail
+        let new =
+            "# Release guide\n\n## Shared\n\nKeep the updated route available.\n\nStable paragraph.\n\nAdd the new reference documentation with additional instructions that wrap naturally.\n\n## End\n\n"
+            + tail
+        let left = ReaderView()
+        let right = ReaderView()
         let gutter = ComparisonGutter(earlier: left, current: right)
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 764, height: 600))
         let window = NSWindow(contentRect: root.frame, styleMask: [.titled], backing: .buffered, defer: true)
@@ -162,8 +196,10 @@ final class ComparisonGutterTests: XCTestCase {
             root.layoutSubtreeIfNeeded()
         }
         size(360)
-        let before = try left.showComparedSnapshot(old, at: url, against: new, otherURL: url, isCurrent: false, raw: false)
-        let after = try right.showComparedSnapshot(new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
+        let before = try left.showComparedSnapshot(
+            old, at: url, against: new, otherURL: url, isCurrent: false, raw: false)
+        let after = try right.showComparedSnapshot(
+            new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
         XCTAssertEqual(before.map(\.kind), [.removed, .modified, .added])
         gutter.setChanges(earlier: before, current: after)
         left.restoreScrollPosition(.zero)
@@ -181,16 +217,23 @@ final class ComparisonGutterTests: XCTestCase {
         XCTAssertEqual(added.earlier.upperBound - added.earlier.lowerBound, 3, accuracy: 0.1)
         XCTAssertGreaterThan(modified.earlier.upperBound - modified.earlier.lowerBound, 3)
         let rightSpan = try XCTUnwrap(right.verticalSpans(for: [after[1].range])[0])
-        XCTAssertEqual(modified.current.lowerBound, gutter.convert(NSPoint(x: 0, y: rightSpan.lowerBound), from: right.textView).y, accuracy: 1)
-        let mid = NSPoint(x: 22, y: (modified.earlier.lowerBound + modified.earlier.upperBound + modified.current.lowerBound + modified.current.upperBound) / 4)
+        XCTAssertEqual(
+            modified.current.lowerBound, gutter.convert(NSPoint(x: 0, y: rightSpan.lowerBound), from: right.textView).y,
+            accuracy: 1)
+        let mid = NSPoint(
+            x: 22,
+            y: (modified.earlier.lowerBound + modified.earlier.upperBound + modified.current.lowerBound
+                + modified.current.upperBound) / 4)
         XCTAssertTrue(modified.path(width: 44).contains(mid))
         gutter.selectedIndex = modified.index
         XCTAssertEqual(gutter.ribbon(at: mid)?.index, modified.index)
         var clicked: Int?
         gutter.onSelect = { clicked = $0 }
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown,
-            location: gutter.convert(mid, to: nil), modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: gutter.convert(mid, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         gutter.mouseDown(with: event)
         XCTAssertEqual(clicked, modified.index)
         var commented: Int?
@@ -210,19 +253,24 @@ final class ComparisonGutterTests: XCTestCase {
         if let path = ProcessInfo.processInfo.environment["MDVIEWER_RIBBON_PROBE"] {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 root.appearance = NSAppearance(named: appearance)
-                root.appearance?.performAsCurrentDrawingAppearance { root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+                root.appearance?.performAsCurrentDrawingAppearance {
+                    root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                }
                 root.layoutSubtreeIfNeeded()
                 root.displayIfNeeded()
                 let rep = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
                 root.cacheDisplay(in: root.bounds, to: rep)
-                try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path + "-" + appearance.rawValue + ".png"))
+                try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(
+                    to: URL(fileURLWithPath: path + "-" + appearance.rawValue + ".png"))
             }
         }
         size(250)
         left.restoreScrollPosition(.zero)
         right.restoreScrollPosition(.zero)
         let wrapped = try XCTUnwrap(gutter.visibleRibbons().last)
-        XCTAssertGreaterThan(wrapped.current.upperBound - wrapped.current.lowerBound, added.current.upperBound - added.current.lowerBound)
+        XCTAssertGreaterThan(
+            wrapped.current.upperBound - wrapped.current.lowerBound, added.current.upperBound - added.current.lowerBound
+        )
         left.restoreScrollPosition(CGPoint(x: 0, y: 900))
         let clipped = try XCTUnwrap(gutter.visibleRibbons().first)
         XCTAssertTrue(clipped.earlierAnchor)

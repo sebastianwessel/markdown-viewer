@@ -1,7 +1,7 @@
 import Foundation
 
 /// All offsets are UTF-16, matching NSTextView and the saved source selections.
-struct MarkdownWritingInput {
+final class MarkdownWritingInput {
     struct Edit {
         let range: NSRange
         let text: String
@@ -11,7 +11,16 @@ struct MarkdownWritingInput {
 
     let source: String
     let selection: NSRange
-    var ns: NSString { source as NSString }
+    let ns: NSString
+    // One immutable selection snapshot serves every alert and insertion
+    // command. Resolving a quote can require scanning all preceding fences.
+    private(set) lazy var alertContext = resolveAlertContext()
+
+    init(source: String, selection: NSRange) {
+        self.source = source
+        self.selection = selection
+        ns = source as NSString
+    }
 
     // Double-click and drag selections often include surrounding spaces.
     // Keep them outside emphasis and object markers so the result still parses.
@@ -266,7 +275,7 @@ struct MarkdownWritingInput {
 
     func insideFence(_ pattern: NSRegularExpression, in range: NSRange) -> Bool {
         var open: String?
-        pattern.enumerateMatches(in: source, range: range) { match, _, _ in
+        pattern.enumerateMatches(in: source, range: range) { [ns] match, _, _ in
             guard let match else { return }
             let marker = ns.substring(with: match.range(at: 1))
             if let opening = open {

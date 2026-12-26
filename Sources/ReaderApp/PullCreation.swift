@@ -72,22 +72,21 @@ extension GitHubReviewClient {
     /// The matching-refs endpoint returns an empty list for a free name. A failed
     /// request never counts as evidence that the branch is free.
     private func creationHead(_ draft: PullUpdatePreview) throws -> String? {
-        struct Reference: Decodable {
-            let ref: String
-            let object: GitReference.Object
-        }
         let account = try commitAuthor()
         guard try origin() == draft.repository, account.login == draft.login, account.email == draft.email,
             try remoteRevision(repository: draft.repository, branch: draft.base.ref) == draft.head
         else { throw PullUpdateError.creationChanged }
         // Include conflicting parent branches, e.g. "docs" blocks "docs/setup".
         let prefix = draft.branch.prefix { $0 != "/" }
-        let refs: [Reference] = try read("repos/\(draft.repository)/git/matching-refs/heads/\(prefix)")
+        let refs: [GitReference] = try read("repos/\(draft.repository)/git/matching-refs/heads/\(prefix)")
+        guard refs.allSatisfy({ $0.isBranch && $0.ref.hasPrefix("refs/heads/" + prefix) }),
+            Set(refs.map { Data($0.ref.utf8) }).count == refs.count
+        else { throw PullUpdateError.creationChanged }
         let full = "refs/heads/" + draft.branch
         if refs.contains(where: { $0.ref.hasPrefix(full + "/") || full.hasPrefix($0.ref + "/") }) {
             throw PullUpdateError.branchExists
         }
-        return refs.first(where: { $0.ref == full })?.object.sha
+        return refs.first(where: { $0.matches(branch: draft.branch) })?.object.sha
     }
 
     /// Resolve a lost response by the exact repository, branch pair and both pinned commits.

@@ -501,9 +501,14 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         }
     }
 
+    /// A zero-length anchor in this pane's presentation. Resolve the heading
+    /// without forcing layout so Compare can measure all landmarks together.
+    package func headingAnchor(for id: String) -> NSRange? {
+        document?.destinations[id].map { NSRange(location: $0.location, length: 0) }
+    }
+
     public func verticalPosition(forHeading id: String) -> CGFloat? {
-        guard let range = document?.destinations[id] else { return nil }
-        return verticalPosition(for: range)
+        headingAnchor(for: id).flatMap(verticalPosition(for:))
     }
 
     public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

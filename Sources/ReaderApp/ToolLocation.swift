@@ -12,6 +12,14 @@
         static let prefixes = ["/opt/homebrew", "/usr/local", "/opt/local"].map { URL(fileURLWithPath: $0) }
 
         static func resolve(_ candidates: [URL], authenticate: (URL) -> Bool) -> Self {
+            verified(candidates, authenticate: authenticate).location
+        }
+
+        /// A package update can replace the payload while Security checks it.
+        /// Only cache the generation that passed the entire check.
+        private static func verified(_ candidates: [URL], authenticate: (URL) -> Bool)
+            -> (location: Self, generation: Identity?)
+        {
             var visited = Set<URL>()
             var result: Self = .missing
             for candidate in candidates {
@@ -19,11 +27,14 @@
                 guard FileManager.default.fileExists(atPath: candidate.path) else { continue }
                 if result == .missing { result = .unsupported }
                 let file = candidate.resolvingSymlinksInPath()
-                guard visited.insert(file).inserted, isNativeExecutable(file) else { continue }
-                if authenticate(file) { return .installed(file) }
+                guard visited.insert(file).inserted, let generation = identity(file), isNativeExecutable(file)
+                else { continue }
+                if authenticate(file), identity(file) == generation, !Task.isCancelled {
+                    return (.installed(file), generation)
+                }
                 result = .unverified
             }
-            return result
+            return (result, nil)
         }
 
         static func isNativeExecutable(_ url: URL) -> Bool {
@@ -39,6 +50,8 @@
         }
 
         static func validSignature(_ file: URL, requirement: String? = nil) -> Bool {
+            // Assistant launches also check signatures outside discovery.
+            guard let generation = identity(file) else { return false }
             var code: SecStaticCode?
             var rule: SecRequirement?
             if let requirement {
@@ -49,7 +62,7 @@
                 rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate
             ).union(.noNetworkAccess)
             guard SecStaticCodeCreateWithPath(file as CFURL, [], &code) == errSecSuccess, let code else { return false }
-            return SecStaticCodeCheckValidity(code, checks, rule) == errSecSuccess
+            return SecStaticCodeCheckValidity(code, checks, rule) == errSecSuccess && identity(file) == generation
         }
 
         /// Homebrew bottles can be locally signed. Check their integrity, not a
@@ -121,15 +134,19 @@
             guard let output = try? runner.runBounded(process), process.terminationStatus == 0,
                 let path = String(data: output, encoding: .utf8), path.hasPrefix("/"), path.hasSuffix("\n")
             else { return .missing }
-            let result = appleGit(in: URL(fileURLWithPath: String(path.dropLast())))
-            if case .installed(let file) = result, let generation = identity(file) {
+            let (result, generation) = verifiedGit(in: URL(fileURLWithPath: String(path.dropLast())))
+            if case .installed(let file) = result, let generation {
                 selectedGit = (file, generation)
             }
             return result
         }
 
         static func appleGit(in directory: URL) -> Self {
-            resolve([directory.appendingPathComponent("usr/bin/git")]) {
+            verifiedGit(in: directory).location
+        }
+
+        private static func verifiedGit(in directory: URL) -> (location: Self, generation: Identity?) {
+            verified([directory.appendingPathComponent("usr/bin/git")]) {
                 validSignature($0, requirement: #"anchor apple and identifier "com.apple.git""#)
             }
         }

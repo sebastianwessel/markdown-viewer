@@ -164,12 +164,12 @@ struct KnowledgeIntegrity: Sendable {
             || before.coverage.partial || after.coverage.partial
         var introduced = [KnowledgeIndex.Issue]()
         if before.window == after.window {
-            introduced = difference(current, from: earlier)
+            introduced = try difference(current, from: earlier)
             introduced += try after.emptiedReferences(since: before, reported: introduced)
         }
         return Self(
             baseline: before, index: after, issues: introduced,
-            resolved: incomplete ? [] : difference(earlier, from: current),
+            resolved: incomplete ? [] : try difference(earlier, from: current),
             unchecked: unchecked.sorted { $0.path < $1.path }, selectedFingerprint: nil)
     }
 
@@ -178,33 +178,41 @@ struct KnowledgeIntegrity: Sendable {
     /// instead, ignoring positions and unrelated edits on the same page.
     private static func difference(
         _ items: [KnowledgeIndex.Issue], from prior: [KnowledgeIndex.Issue]
-    ) -> [KnowledgeIndex.Issue] {
+    ) throws -> [KnowledgeIndex.Issue] {
         // A discussion holds a bounded set of passages. Removing a page can
         // move unchanged instructions between discussions of the same rule.
         var peers = [KnowledgeRule.NumericContext: Set<Observation.Mark>]()
         var known = Set<Observation>()
+        var groups = [Observation.Mark: [Observation]]()
         for issue in prior {
+            try Task.checkCancellation()
             let item = Observation(issue)
-            known.insert(item)
             if let rule = issue.repeatedRule {
                 peers[rule, default: []].formUnion(item.passages)
             }
+            if issue.kind == .changedCopy || issue.kind == .ambiguous {
+                for passage in item.passages { groups[passage, default: []].append(item) }
+            } else {
+                known.insert(item)
+            }
         }
-        return items.filter { issue in
+        return try items.filter { issue in
+            try Task.checkCancellation()
             let candidate = Observation(issue)
             if let rule = issue.repeatedRule, let previous = peers[rule] {
                 return !previous.isSuperset(of: candidate.passages)
             }
-            if known.contains(candidate) { return false }
             // Removing one of several competing rules cannot by itself
-            // introduce the remaining disagreement.
+            // introduce the remaining disagreement. A prior superset must
+            // contain this source, even if it used to be a supporting page.
             if issue.kind == .changedCopy || issue.kind == .ambiguous {
-                return !known.contains {
+                let related = groups[Observation.Mark(issue.source)] ?? []
+                return !related.contains {
                     $0.kind == candidate.kind && $0.destination == candidate.destination
                         && $0.passages.isSuperset(of: candidate.passages)
                 }
             }
-            return true
+            return !known.contains(candidate)
         }
     }
 

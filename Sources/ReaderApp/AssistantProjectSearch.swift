@@ -112,7 +112,9 @@ struct AssistantProjectSearch: Sendable {
     static func validate(_ candidates: [Match], checkout: URL?, in context: AssistantRelatedContext) async throws {
         try Task.checkCancellation()
         guard GitInspection.root(containing: context.root) == checkout else { throw CocoaError(.fileReadUnknown) }
-        let allowed = try AssistantProjectSearch.inventory(context.root)
+        // A check only sends these candidates. A second full checkout inventory
+        // can exceed the output budget because unrelated paths were added.
+        let allowed = try inventory(context.root, limitingTo: candidates.map(\.id))
         for file in candidates {
             try Task.checkCancellation()
             guard allowed?.contains(file.id.standardizedFileURL.path) != false,

@@ -80,7 +80,7 @@ final class PullRequestFilesTests: XCTestCase {
                 XCTAssertNil(input)
                 if path == "user" { return Data(#"{"login":"alice","id":42}"#.utf8) }
                 if path == "repos/editor/docs/git/ref/heads/topic" {
-                    return Data(#"{"object":{"sha":"\#(head)"}}"#.utf8)
+                    return try gitHubBranchResponse("topic", head)
                 }
                 if path.contains("/comments") {
                     return Data(

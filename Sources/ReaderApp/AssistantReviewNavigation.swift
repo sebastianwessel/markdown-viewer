@@ -44,6 +44,11 @@ final class AssistantReviewNavigation: NSObject {
     // Equal text in another pane or range is a different selection. Only
     // switching away and back within this pin may restore its judgments.
     private var selectionMemory = AssistantMemory()
+    // The same saved files can be reviewed for unrelated comments or PR
+    // replies. Their validation callbacks belong to one discussion in this
+    // tab. Preserve them on a scope switch, never in the shared file cache.
+    private var discussionReviews: [AssistantMemory.Key: AssistantOverview]?
+    var hasDiscussion: Bool { discussionReviews != nil }
     private(set) var memoryKey: AssistantMemory.Key?
 
     init(panel: AssistantPanel, document: URL) {
@@ -92,6 +97,10 @@ final class AssistantReviewNavigation: NSObject {
         detach()
     }
 
+    func replaceProject(discussion: Bool) {
+        discussionReviews = discussion ? [:] : nil
+    }
+
     private func memory(for key: AssistantMemory.Key) -> AssistantMemory {
         key.scope == .selection ? selectionMemory : session
     }
@@ -134,7 +143,13 @@ final class AssistantReviewNavigation: NSObject {
     }
 
     func resetConversation() {
-        if let memoryKey { memory(for: memoryKey).forget(memoryKey) }
+        if let memoryKey {
+            if memoryKey.scope == .project, hasDiscussion {
+                discussionReviews?[memoryKey] = nil
+            } else {
+                memory(for: memoryKey).forget(memoryKey)
+            }
+        }
         detach()
     }
 
@@ -190,7 +205,12 @@ final class AssistantReviewNavigation: NSObject {
         detach()
         memoryKey = key
         reviewPage = nil
-        analysis = memory(for: key).overview(key) { AssistantOverview() }
+        if scope == .project, hasDiscussion {
+            analysis = discussionReviews?[key] ?? AssistantOverview()
+            discussionReviews?[key] = analysis
+        } else {
+            analysis = memory(for: key).overview(key) { AssistantOverview() }
+        }
         invalidation = isCurrent() ? nil : .source
         analysis.stale = stale
         analysis.grouped = usesBrief

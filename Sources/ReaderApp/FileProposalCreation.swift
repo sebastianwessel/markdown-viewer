@@ -82,7 +82,9 @@ extension GitHubReviewClient {
             refMayExist = true
             let published: GitReference = try send(
                 Ref(ref: "refs/heads/" + branch, sha: created.sha), prefix + "/git/refs")
-            guard published.object.sha == created.sha else { throw GitHubReviewError.uncertain }
+            guard published.matches(branch: branch), published.object.sha == created.sha else {
+                throw GitHubReviewError.uncertain
+            }
             let draft = PushedPullRequest(
                 repository: repository, base: proposal.branch, head: branch,
                 baseSHA: local, headSHA: created.sha, login: login)

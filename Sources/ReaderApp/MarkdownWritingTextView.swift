@@ -20,6 +20,31 @@ final class MarkdownWritingTextView: NSTextView {
     var movesBetweenFields = false
     var onFocusChange: ((Bool) -> Void)?
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
+    private weak var validatedStorage: NSTextStorage?
+    private var menuInput: MarkdownWritingInput?
+
+    // AppKit asks about each menu item separately. Invalidate at the storage
+    // boundary, including same-length replacements, undo and draft switches.
+    var validationInput: MarkdownWritingInput {
+        if let storage = textStorage, storage !== validatedStorage {
+            let center = NotificationCenter.default
+            let event = NSTextStorage.didProcessEditingNotification
+            if let validatedStorage { center.removeObserver(self, name: event, object: validatedStorage) }
+            center.addObserver(self, selector: #selector(invalidateMenuInput), name: event, object: storage)
+            validatedStorage = storage
+            menuInput = nil
+        }
+        let selection = selectedRange()
+        if let menuInput, menuInput.selection == selection { return menuInput }
+        let input = MarkdownWritingInput(source: string, selection: selection)
+        menuInput = input
+        return input
+    }
+
+    @objc private func invalidateMenuInput() {
+        if validatedStorage?.editedMask.contains(.editedCharacters) == true { menuInput = nil }
+    }
+
     private(set) var exploreAction: NSView?
     private var exploreCommand: (() -> Void)?
     private var exploreInteraction: PointerInteraction?
@@ -296,6 +321,12 @@ final class MarkdownWritingTextView: NSTextView {
     // Paste, drop and Insert sheets never trigger completion, even for one slash or bracket.
     @discardableResult
     func insertLiteral(_ value: String, replacing range: NSRange) -> Bool {
+        // A proposed edit or insertion sheet can outlive its original range.
+        // Reject it before computing the caret or handing the range to AppKit.
+        guard isEditable, !hasMarkedText(), let length = textStorage?.length,
+            range.location >= 0, range.location <= length, range.length >= 0,
+            range.length <= length - range.location
+        else { return false }
         dismissChooser()
         let text = MarkdownDraft.normalized(value)
         let caret = NSRange(location: range.location + text.utf16.count, length: 0)
@@ -448,13 +479,12 @@ final class MarkdownWritingTextView: NSTextView {
             dismissChooser()
             return
         }
-        let query = String((string as NSString).substring(with: range).dropFirst())
-        lazy var allowAlert = MarkdownWritingInput(source: string, selection: range).alertContext != nil
+        let input = MarkdownWritingInput(source: string, selection: range)
+        let query = String(input.ns.substring(with: range).dropFirst())
         let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil).filter {
-            if case .format(.alert) = $0.command { return allowAlert }
+            if case .format(.alert) = $0.command { return input.alertContext != nil }
             if case .format(let style) = $0.command, [.footnote, .details, .divider].contains(style) {
-                return MarkdownWritingInput(source: string, selection: range).canInsertExtra(
-                    style, replacingCommand: true)
+                return input.canInsertExtra(style, replacingCommand: true)
             }
             return true
         }

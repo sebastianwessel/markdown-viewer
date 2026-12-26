@@ -363,12 +363,19 @@ struct KnowledgeTopics {
                 rows.insert(counterpart, at: 0)
             }
             var conflict: (source: String, peer: String)?
+            var repeatedRule: KnowledgeRule.NumericContext?
             if kind == .changedCopy, let first = related.first,
                 rows.first?.sameSource(as: entries[first.index].passage) == true
             {
-                conflict = seed.conflictingValues(with: entries[first.index])
+                let peer = entries[first.index]
+                conflict = seed.conflictingValues(with: peer)
+                // A larger group can shrink to just these two statements.
+                // Keep the rule identity even when no batching was necessary.
+                if rows.count == 1, let context = seed.rule?.numericContext, context == peer.rule?.numericContext {
+                    repeatedRule = context
+                }
             }
-            review.record(kind, seed.label, seed.passage, rows, conflictingValues: conflict)
+            review.record(kind, seed.label, seed.passage, rows, repeatedRule: repeatedRule, conflictingValues: conflict)
         }
     }
 }

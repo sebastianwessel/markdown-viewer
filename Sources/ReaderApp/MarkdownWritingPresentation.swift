@@ -51,7 +51,7 @@ extension MarkdownWritingTextView {
     }
 
     func validate(_ command: MarkdownWritingChooser.Command, for item: NSMenuItem) -> Bool {
-        lazy var input = MarkdownWritingInput(source: self.string, selection: self.selectedRange())
+        lazy var input = validationInput
         switch command {
         case .format(let style) where style == .details || style == .divider || style == .footnote:
             return input.canInsertExtra(style, replacingCommand: false)

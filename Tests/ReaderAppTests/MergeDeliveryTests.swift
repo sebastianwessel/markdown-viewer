@@ -583,6 +583,46 @@
             XCTAssertNil(try delivery.pending(pull: f.pull))
         }
 
+        func testGraphQLBranchAloneCanEstablishDeliveryEvidenceAcrossRestart() async throws {
+            let f = try fixture()
+            f.loseResponse = true
+            let receipt = try await f.publish(f.delivery())
+            f.offline = false
+            f.delayedHead = f.pull.head.sha
+            f.staleHead = f.pull.head.sha
+            let partial = try await f.delivery().recheck(receipt)
+            XCTAssertEqual(partial.status, .checking)
+            XCTAssertTrue(partial.awaitingPropagation)
+            XCTAssertFalse(partial.canForget)
+            let restored = try XCTUnwrap(f.delivery().pending(pull: f.pull))
+            XCTAssertEqual(restored.record.observedOnGitHub, true)
+
+            try f.git("update-ref", "refs/heads/" + f.branch, f.pull.head.sha, receipt.commit, remote: true)
+            f.head = f.pull.head.sha
+            let rewound = try await f.delivery().recheck(restored)
+            XCTAssertEqual(rewound.status, .reviewChanges)
+            XCTAssertEqual(f.submitted, [receipt.commit])
+        }
+
+        func testLaggingGraphQLBranchKeepsReceiptUntilAllTipsAgree() async throws {
+            let f = try fixture()
+            f.loseResponse = true
+            let receipt = try await f.publish(f.delivery())
+            f.offline = false
+            f.delayedHead = receipt.commit
+            f.staleHead = receipt.commit
+            f.head = f.pull.head.sha
+            let partial = try await f.delivery().recheck(receipt)
+            XCTAssertEqual(partial.status, .checking)
+            XCTAssertTrue(partial.awaitingPropagation)
+            XCTAssertNotNil(try f.store.pending())
+            f.head = receipt.commit
+            let confirmed = try await f.delivery().recheck(partial)
+            XCTAssertEqual(confirmed.status, .delivered)
+            XCTAssertNil(try f.store.pending())
+            XCTAssertEqual(f.submitted, [receipt.commit])
+        }
+
         func testDelayedTipsAfterPushAcknowledgementCannotTriggerAResend() async throws {
             let f = try fixture()
             f.delayBothTipsAfterSend = true

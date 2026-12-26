@@ -54,6 +54,27 @@ final class KnowledgeMaintenanceTests: XCTestCase {
         XCTAssertFalse(restored.index.issues.contains { $0.kind == .changedCopy })
     }
 
+    func testTwoSurvivingPagesDoNotBecomeANewDisagreementWhenTheirGroupsCollapse() throws {
+        let root = try folder()
+        let pages = Array("ABCDEFGHIJKL").map { root.appendingPathComponent("\($0).md") }
+        let all = Dictionary(
+            uniqueKeysWithValues: pages.enumerated().map { index, file in
+                (file, Data("Keep vouchers for \(index.isMultiple(of: 2) ? 7 : 8) days.".utf8))
+            })
+        // A and B lead both groups. C and J never appear together until the other pages are removed.
+        let pair = all.filter { $0.key == pages[2] || $0.key == pages[9] }
+        let reduced = try KnowledgeIntegrity.compare(root: root, before: all, after: pair)
+        XCTAssertEqual(reduced.baseline.issues.count { $0.kind == .changedCopy }, 2)
+        XCTAssertEqual(reduced.index.issues.count { $0.kind == .changedCopy }, 1)
+        XCTAssertTrue(reduced.issues.isEmpty)
+        let expanded = try KnowledgeIntegrity.compare(root: root, before: pair, after: all)
+        XCTAssertFalse(expanded.resolved.contains { $0.kind == .changedCopy })
+        var changed = pair
+        changed[pages[9]] = Data("Keep vouchers for 9 days.".utf8)
+        let edited = try KnowledgeIntegrity.compare(root: root, before: all, after: changed)
+        XCTAssertEqual(edited.issues.map(\.kind), [.changedCopy])
+    }
+
     func testDifferentCalendarDatesAndRetiredRulesDoNotBecomeRepairs() throws {
         XCTAssertTrue(
             try differences(

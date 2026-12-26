@@ -51,7 +51,8 @@ final class ComparisonScrollLink: NSObject {
         super.init()
         for reader in [earlier, current] {
             reader.contentView.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)),
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(scrolled(_:)),
                 name: NSView.boundsDidChangeNotification, object: reader.contentView)
         }
     }
@@ -104,7 +105,9 @@ final class ComparisonScrollLink: NSObject {
     @objc private func scrolled(_ notification: Notification) {
         if let earlier, notification.object as? NSClipView === earlier.contentView {
             synchronize(from: earlier)
-        } else if let current { synchronize(from: current) }
+        } else if let current {
+            synchronize(from: current)
+        }
     }
 
     private func rebuildIfNeeded(_ left: ReaderView, _ right: ReaderView) {
@@ -112,37 +115,45 @@ final class ComparisonScrollLink: NSObject {
         // Sample very large diffs, but retain the first and last boundaries.
         let count = min(earlierRanges.count, currentRanges.count)
         let step = max(1, (count + 159) / 160)
-        let indices = (0..<count).filter { $0 % step == 0 || $0 == count - 1 }
+        var indices = Array(stride(from: 0, to: count, by: step))
+        if count > 0, indices.last != count - 1 { indices.append(count - 1) }
         func boundaries(_ ranges: [NSRange]) -> [NSRange] {
             indices.flatMap { index in
-                [NSRange(location: ranges[index].location, length: 0),
-                 NSRange(location: ranges[index].upperBound, length: 0)]
+                [
+                    NSRange(location: ranges[index].location, length: 0),
+                    NSRange(location: ranges[index].upperBound, length: 0),
+                ]
             }
         }
-        // Resolve all edit boundaries in one TextKit layout pass per revision.
-        let before = left.verticalSpans(for: boundaries(earlierRanges))
-        let after = right.verticalSpans(for: boundaries(currentRanges))
-        var points: [(CGFloat, CGFloat)] = []
-        for (a, b) in zip(before, after) {
-            if let a, let b { points.append((a.lowerBound, b.lowerBound)) }
-        }
+        var earlier = boundaries(earlierRanges)
+        var current = boundaries(currentRanges)
         // Headings are additional semantic landmarks through long unchanged
         // stretches. They correct drift when paragraphs wrap differently or
         // TextKit's estimated document height changes during layout.
         let headings = left.headings
-        let rightIDs = Set(right.headings.map(\.id))
         let headingStep = max(1, (headings.count + 159) / 160)
-        for (index, heading) in headings.enumerated() where index % headingStep == 0 && rightIDs.contains(heading.id) {
-            if let p = left.verticalPosition(forHeading: heading.id), let q = right.verticalPosition(forHeading: heading.id) {
-                points.append((p, q))
-            }
+        for index in stride(from: 0, to: headings.count, by: headingStep) {
+            let id = headings[index].id
+            guard let a = left.headingAnchor(for: id), let b = right.headingAnchor(for: id) else { continue }
+            earlier.append(a)
+            current.append(b)
         }
-        let endL = Self.maximumOffset(left), endR = Self.maximumOffset(right)
+        // Even a warm ensureLayout walks the document. Resolve edits and
+        // matched headings in a single TextKit layout pass per revision.
+        let before = left.verticalSpans(for: earlier)
+        let after = right.verticalSpans(for: current)
+        var points: [(CGFloat, CGFloat)] = []
+        for (a, b) in zip(before, after) {
+            if let a, let b { points.append((a.lowerBound, b.lowerBound)) }
+        }
+        let endL = Self.maximumOffset(left)
+        let endR = Self.maximumOffset(right)
         var monotone: [(CGFloat, CGFloat)] = [(0, 0)]
         for (x, y) in points.sorted(by: { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }) {
             let previous = monotone.last!
             guard y >= previous.1 || previous.1 == endR else { continue }
-            let a = min(endL, max(previous.0, x)), b = min(endR, max(previous.1, y))
+            let a = min(endL, max(previous.0, x))
+            let b = min(endR, max(previous.1, y))
             if a > previous.0 || b > previous.1 { monotone.append((a, b)) }
         }
         monotone.append((endL, endR))

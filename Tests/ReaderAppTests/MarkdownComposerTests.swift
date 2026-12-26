@@ -91,6 +91,7 @@ final class MarkdownComposerTests: XCTestCase {
         composer.onChange = { writes.append($0) }
         editor.setMarkedText("東京", selectedRange: NSRange(0..<2), replacementRange: NSRange())
         XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertFalse(editor.insertLiteral("Pending", replacing: NSRange()))
         XCTAssertFalse(MarkdownComposerView.readyForAction(in: window))
         XCTAssertFalse(composer.validateMenuItem(bold))
         XCTAssertTrue(writes.isEmpty)
@@ -109,9 +110,13 @@ final class MarkdownComposerTests: XCTestCase {
         XCTAssertFalse(composer.commands.isEnabled)
         XCTAssertTrue(editor.isSelectable)
         XCTAssertFalse(editor.isEditable)
+        XCTAssertFalse(editor.insertLiteral("Disabled", replacing: NSRange()))
         composer.formatMarkdown(bold)
         XCTAssertEqual(composer.string, "**東京**")
         composer.isEnabled = true
+        XCTAssertFalse(editor.insertLiteral("Missing", replacing: NSRange(location: NSNotFound, length: 0)))
+        XCTAssertFalse(editor.insertLiteral("Stale", replacing: NSRange(5..<8)))
+        XCTAssertEqual(composer.string, "**東京**")
         composer.string = String(repeating: "A", count: MarkdownWritingStyle.liveCharacterLimit + 1)
         XCTAssertFalse(editor.live)
         XCTAssertFalse(composer.modePicker.isEnabled)
@@ -124,6 +129,37 @@ final class MarkdownComposerTests: XCTestCase {
         XCTAssertTrue(composer.bounds.contains(composer.modePicker.convert(composer.modePicker.bounds, to: composer)))
         XCTAssertTrue(composer.bounds.contains(composer.commands.convert(composer.commands.bounds, to: composer)))
         XCTAssertGreaterThan(editor.enclosingScrollView?.contentSize.height ?? 0, 60)
+    }
+
+    func testMenuValidationFollowsEditsSelectionAndDraftReplacement() throws {
+        _ = NSApplication.shared
+        let composer = MarkdownComposerView(label: writingString("draft"))
+        let window = mount(composer)
+        defer { window.close() }
+        let editor = composer.textView
+        composer.string = "~~~\nRun the drill\n~~~\n\nCheck"
+        let passage = (composer.string as NSString).range(of: "Run the drill")
+        editor.setSelectedRange(passage)
+        let item = NSMenuItem()
+        XCTAssertFalse(editor.validate(.format(.alert(.note)), for: item))
+        let initial = editor.validationInput
+        XCTAssertFalse(editor.validate(.format(.divider), for: item))
+        XCTAssertTrue(editor.validationInput === initial)
+        // Change just the opening fence. The text length and selection stay identical.
+        editor.textStorage?.replaceCharacters(in: NSRange(0..<3), with: "Run")
+        editor.setSelectedRange(passage)
+        XCTAssertTrue(editor.validate(.format(.alert(.note)), for: item))
+        XCTAssertFalse(editor.validationInput === initial)
+        XCTAssertTrue(editor.validate(.format(.divider), for: item))
+        XCTAssertFalse(editor.validate(.format(.footnote), for: item))
+        editor.setSelectedRange((composer.string as NSString).range(of: "Check"))
+        XCTAssertFalse(editor.validate(.format(.divider), for: item))
+        composer.string = "> [!NOTE]\n> Check"
+        editor.setSelectedRange((composer.string as NSString).range(of: "Check"))
+        XCTAssertTrue(editor.validate(.format(.alert(.note)), for: item))
+        XCTAssertEqual(item.state, .on)
+        XCTAssertTrue(editor.validate(.format(.alert(.warning)), for: item))
+        XCTAssertEqual(item.state, .off)
     }
 
     func testCompactPickerAndKeyboardActOnlyOnFocusedDraft() throws {

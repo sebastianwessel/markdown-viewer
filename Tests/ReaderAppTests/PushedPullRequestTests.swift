@@ -35,8 +35,8 @@
                         }
                         if let readError { throw readError }
                         if path == "user" { return Data("{\"login\":\"\(login)\"}".utf8) }
-                        let sha = path.hasSuffix("/topic") ? remoteHead : remoteBase
-                        return Data("{\"object\":{\"sha\":\"\(sha)\"}}".utf8)
+                        if path.hasSuffix("/topic") { return try gitHubBranchResponse("topic", remoteHead) }
+                        return try gitHubBranchResponse("main", remoteBase)
                     }
                 }
             }
