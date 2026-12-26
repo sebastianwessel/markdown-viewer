@@ -16,6 +16,8 @@ File → New Tab (⌘T) requires a root and opens it without selecting a documen
 
 ## First steps and optional tools
 
+If the executable changes during verification, discard the result. A replacement needs its own successful verification.
+
 Identify the assistant behind Last Used, even when it is unavailable. In Default Assistant, show which choices need setup or have sharing turned off before the reader selects one. A choice for future chats never starts a sign-in or grants access. Returning focus to Settings after Cancel must keep the scan stopped until the reader rescans or returns to the pane.
 
 Tie a dated account result to the installation that was checked. On rescan, clear it if the executable changes or disappears. Keep prior results on cancellation. Allow access to be withdrawn even when a tool is missing. Show model choices only for installed assistants and disable them when access is denied.
@@ -174,6 +176,8 @@ A resolved request can become a proposed decision record after explicit verifica
 
 ## Write Markdown
 
+Validate formatting commands against the active draft and selection. Replacing text with the same length or switching drafts must update the choices. Respect disabled editing and marked input.
+
 In Edit offer Notes when open private annotations exist. Track UTF-16 ranges in the normalized draft across insertions, replacements and undo. Show the author’s comment first. Only anchored cards have a directional arrow, hover state and jump action. Show the original and current wording together when a passage changes. Equal-length replacements must refresh the visible quote. Remove the editing Notes tab when the last open comment is resolved. Never jump to an ambiguous, deleted or Previous passage. Let authors toggle the highlights independently of tracking. Keep draft markers out of saved text and undo history. Keep tracking while the same editor is covered. Detach when the writer closes or follows a new file.
 
 Start at the top unless the reader selected a passage. Keep marked text, ordinary paste and inserted Markdown literal. Let ⌥⌘1 through ⌥⌘6 set heading levels. Pairing respects code fences and closing markers follow the last non-space character. Keep the saved source authoritative, including its original newline and byte-order conventions. Stage a save privately on the destination volume when permitted. Clean up after success, conflict or cancellation.
@@ -214,6 +218,8 @@ Offer the same editor list under More → Open in Editor and File → Open in Ed
 
 ## Review repository changes
 
+Keep corresponding headings aligned when identical names appear more than once, including when one pane shows source and the other shows the formatted page.
+
 Offer Changes for documents in a Git working tree. Compare saved edits with the checked-out version. For a clean file, show the latest change to that document. A single comparison includes the net staged and unstaged edits. An untracked file or a file in a repository without a commit appears as added. A deleted file can be opened from Changed files. Recognized renames retain the earlier path.
 
 Show change states in the ordinary hierarchy with a single-line filename, distinct shapes and system colors, localized accessibility labels and tooltips. Use a pencil for a modified file and a dot on each enclosing folder, including collapsed folders. Use the same comparison for all markers. The Changed files scope uses the same tree restricted to affected Markdown paths, including missing files. Start in Read when browsing readable Markdown in the ordinary file list, including changed files. Respect an explicit switch to Compare while reviewing. Changed files and deleted snapshots still lead to comparison. During comparison, the left sidebar footer lists Previous above Current, following the reading order of the two panes. Full ref and commit details remain available in its accessibility help and tooltips. The View menu provides the same baseline choice when the sidebar is hidden. The trailing outline follows the current version, or the earlier version whenever the current snapshot is missing.
@@ -248,6 +254,8 @@ For comparison, use local Git if available and leave the working tree, index and
 
 ### Resolve competing edits
 
+If any checked GitHub view has already shown the delivered commit, preserve that evidence across restarts. Wait for the branch and pull request to agree before confirming delivery. Never automatically resubmit an observed commit.
+
 In the direct build, include a nonmodal check in the existing PR report. A folder grant covering the repository permits automatic inspection of the pinned history. For a narrower grant offer a separate local check of both repository versions. Keep reading, file navigation, feedback and ordinary review available. A clean combination creates no approval step. Show checks, required reviews, unavailable status, missing coverage and Git conflicts separately. Never silently substitute the working tree for a pinned document.
 
 Compare the common original, PR, target and projected result in an isolated repository. Treat a document problem as new to the combination only when absent from each input. A conflict over wording opens one decision with the original, team and proposed text. Only offer a combined wording for independently identifiable edits. Require an explicit selection. Show a computed consequence only when the inputs support it. Optional Assistant explanations use the provider’s existing saved-text permission and those three excerpts. Assistant text can seed a private draft. Keep revision citations, discussions and publication independent.
@@ -257,6 +265,8 @@ Use verified current source locations for the comparison selection action and pa
 Only an explicit update on a supported, writable same-repository request may create the reviewed two-parent commit. Require live author identity with write access or an explicit repository maintainer or administrator role. Ordinary reviewers can prepare a message. Revalidate scope and identity when restoring private decisions. Rebuild and compare the tree. Reverify authorization, Git state, remote revisions, policy and automatic merging before transmission. Require the exact old PR tip. Never write the target. Verify both tips afterward. A receipt records an uncertain delivery before any retry. Reuse only the verified original commit after confirming it has not arrived. If verification fails or the branches moved, require a fresh review or a handoff. Keep the existing single-parent path for ordinary edits.
 
 ### Reviewing a pull request
+
+Only accept the exact requested branch and its commit. Reject a different branch even when it points at the expected revision.
 
 Identify the branch and account when asking to switch a project. Distinguish a download from a switch. For a busy editor, return to its existing draft only while it belongs to that file. Offer to reload comments for the same pinned request after a local mismatch. Preserve the author’s wording on a failed submission. Name a browser handoff explicitly.
 
@@ -289,6 +299,8 @@ In the direct build, Create Pull Request from saved changes starts from the chec
 Offer Propose File on GitHub for a saved new Markdown file in the project. Use the recorded default branch of the verified origin, falling back to the current branch if necessary. Reject ignored, staged, tracked or conflicting paths and preview the destination and saved text. Show cancellable progress while checking the repository and discard late results. Show one preview with a switch between the rendered page and exact source. Require an explicit publication click or Command-Return. Plain Return must neither publish nor copy. If the browser fails after confirmed creation, offer the exact created URL for copying and finish with Done. After explicit confirmation, use the signed-in GitHub CLI to create a new branch with only that file and open a PR. Recheck the file and destination before sending and report any partially created branch. Offer direct PR creation for branches already pushed. Retain the browser fallback without putting document contents in URLs. Neither path changes the local checkout or index.
 
 ### Optional assistant
+
+Keep each proposed change and its validation with the originating discussion. Two discussions about identical files can have different decisions. If selected comments change, return to that selection without sending a wider set.
 
 For Related Files, retain checked files above other matches while filtering. Their checkmarks stay visible during verification. Disable changes to the selection until the check finishes or stops. A filtered search requires a selection before an excerpt check. With no filter and no selection, identify the automatic scope as top matches. Cover the entire manual selection, splitting on-device checks into batches if needed. Revalidate the chosen files together before presenting a combined result. Keep the choice separate from including files in a conversation. A long sharing list must leave the provider, preview, data use and cancellation accessible.
 
@@ -495,6 +507,8 @@ Both editions provide Help → Privacy Policy and the same local Markdown reader
 The App Store rehearsal described in `docs/app-store.md` uses a separate identity and a sandboxed app and extension. Limit file access to user-selected files and folders, explain how to open a folder for related files and keep review data local. Omit the CLI, alternative updater, Git actions and external provider invocation. Keep local chat and copying the question and context available. Never fetch remote images in either sandbox rehearsal target.
 
 ## Folder review
+
+A known disagreement remains the same issue if a repeated instruction disappears and the remaining pages still disagree. Allow cancellation while comparing earlier and current findings.
 
 Use the document editor’s **Live** and **Source** presentations for Markdown answers, corrections, descriptions, comments, GitHub replies and custom merge text. One draft owns the text, insertion point and undo history. Changing presentation never submits a form. Keep titles, search, labels and revision names plain. Folder discussion records store a single escaped line per message. Respect the destination’s structure and explain a single-line restriction where the person types.
 

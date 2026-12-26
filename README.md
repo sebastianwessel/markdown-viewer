@@ -2,7 +2,7 @@
 
 ### Markdown. Made for Mac.
 
-Read documentation, write with live formatting and review changes in one native Mac app. From a quick Finder preview to a GitHub pull request, keep the document and its context in view.
+Preview Markdown with a tap of the space bar. Edit a page in Live or Source. When instructions change, see which other pages need attention and review the fixes with your team.
 
 **Free and open source** · Apple silicon · macOS 26 or later
 
@@ -10,7 +10,7 @@ Read documentation, write with live formatting and review changes in one native 
 
 **Unsigned — Apple has not verified this app.** macOS may block the first launch, even with Homebrew. Read the [installation warning](docs/reader-guide.md#install-markdown-viewer) and [Apple’s advice](https://support.apple.com/en-us/102445) before opening it.
 
-[![Markdown Viewer compares two revisions of the Atlas rollout plan](site/assets/share-home.jpg)](https://sebastianwessel.github.io/markdown-viewer/)
+[![Markdown Viewer shows the Atlas project map, linked pages and an outline](site/assets/reader.webp)](https://sebastianwessel.github.io/markdown-viewer/)
 
 ## Contents
 
@@ -20,7 +20,7 @@ Read documentation, write with live formatting and review changes in one native 
 
 This version requires **Apple silicon and macOS 26 or later**. The download and Homebrew links point to published builds, which may have different requirements and features. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for your version.
 
-The [app interface](docs/reader-guide.md#get-started-without-an-account) in 0.4.0 supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish.
+The [app interface](docs/reader-guide.md#get-started-without-an-account) supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish.
 
 Install with [Homebrew](docs/reader-guide.md#install-with-homebrew) from the [official project tap](https://github.com/sebastianwessel/homebrew-tap).
 
@@ -54,41 +54,35 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 [Explore editing](docs/reader-guide.md#write-markdown) · [Write GitHub alerts](docs/reader-guide.md#write-github-alerts)
 
-### Follow a change from sentence to pull request
+### Keep a knowledge base consistent
 
-Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. [Check two changes together](docs/reader-guide.md#check-two-changes-together) before a new link points to a deleted page. Leave a private question and keep reading. In [Comments](docs/reader-guide.md#work-through-comments), ask Assistant about several passages together, prepare suggested wording or send a separate message on a pull request. Authors can review changes across files and use the app to commit, push and create a pull request.
+“Set the request timeout to 30.” Seconds or milliseconds? Choose **Review documents** in the sidebar. If a linked definition supplies the unit, review the exact wording beside the source. Accept, adjust or decline. You can also answer a missing prerequisite or finish a task right there. Changes open as drafts.
+
+![A proposed correction beside the two Atlas passages that explain it](site/assets/folder-decision.webp)
+
+[Check a folder](docs/reader-guide.md#check-a-folder) · [See what a save affects](docs/reader-guide.md#check-what-a-save-affects)
+
+### Ask about a passage
+
+Select text and choose **Explore** to see related passages on a [map of the documents](docs/reader-guide.md#follow-a-decision-across-files). The local search works without an account. With [Codex or Claude Code connected](docs/reader-guide.md#control-sharing-across-documents), ask a follow-up and check the citations before acting. For document questions, **On This Mac** uses Apple Intelligence where available.
+
+[Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Choose a model](docs/reader-guide.md#choose-a-model) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
+
+### Review changes with your team
+
+Trace a paragraph through Git history, compare branches or [check two changes together](docs/reader-guide.md#check-two-changes-together). Collect questions in [Comments](docs/reader-guide.md#work-through-comments). Turn a decision into editable drafts across files, review the differences and choose what to include in a pull request.
 
 ![A rendered Markdown comparison showing changes alongside the source](site/assets/mixed-dark.webp)
 
-[Explore comparisons](docs/reader-guide.md#review-git-changes) · [Review a pull request](docs/reader-guide.md#review-a-specific-pull-request) · [Trace a passage](docs/reader-guide.md#trace-a-change-through-time)
-
-### Check a decision across files
-
-Do the rollout plan and the recovery guide agree? Click **Review documents** in the sidebar. A review tab groups suggested fixes, decisions and open tasks. Follow highlighted passages across pages, zoom in on the condition and open the exact line. Review a supported correction or save a question for the team in Markdown.
-
-![Four linked Atlas instructions with their rollback conditions highlighted on a page canvas](site/assets/evidence-map.webp)
-
-[Try the folder review](docs/reader-guide.md#check-a-folder) · [Browse fictional Atlas](Examples/Atlas/README.md)
-
-### Ask Assistant
-
-Select a sentence to trace related instructions in a [local relationship map](docs/reader-guide.md#follow-a-decision-across-files). No account or model setup is required.
-
-With Apple Intelligence available, choose **On This Mac** to ask about a passage, analyze a document or review changes. Expand **View sources** to check an answer against the original text. Review grouped findings in the main window, answer questions in chat and compare suggested edits side by side before opening drafts. In the GitHub build, [connect Codex or Claude Code](docs/reader-guide.md#control-sharing-across-documents) to ask about saved text across chats without repeated prompts. Local notes and offline review remain available without a model.
-
-![Reviewing the proposed wording in two Atlas files before opening drafts](site/assets/review-edits.webp)
-
-[Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
+[Explore comparisons](docs/reader-guide.md#review-git-changes) · [Review a pull request](docs/reader-guide.md#review-a-specific-pull-request) · [Resolve competing edits](docs/reader-guide.md#resolve-a-conflict-in-a-pull-request)
 
 ### Try it with Atlas
 
-Open **Help → Getting Started** to revisit the tips. Use [Settings → Tools](docs/reader-guide.md#optional-tools) to check Git, GitHub CLI and external assistants. Choose the [model and reasoning level](docs/reader-guide.md#choose-a-model) before sending a question.
-
-[Atlas](Examples/Atlas/README.md) is a fictional library search project in this repository. The app doesn’t install it. [Try the rollback drill](docs/reader-guide.md#follow-a-decision-across-files) to see how one word moves a decision forward by two minutes. Follow the [three-minute film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4), or use the [hands-on walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) to trace a change and address feedback across files.
+[Atlas](Examples/Atlas/README.md) is a fictional library project in this repository. The app doesn’t install it. [Watch the film (1:43)](https://sebastianwessel.github.io/markdown-viewer/guide.html#atlas) or [follow the steps](docs/reader-guide.md#try-atlas) with a local copy. Revisit **Help → Getting Started** or [check optional tools](docs/reader-guide.md#optional-tools) at any time.
 
 ## Updates and support
 
-The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Turn off automatic checks in **Settings… → Updates** (⌘,) or, in 0.3.0, in the **Markdown Viewer** menu. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
+The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Turn off automatic checks in **Settings… → Updates** (⌘,). See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
 
 The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for what leaves your Mac and how to clear local history.
 

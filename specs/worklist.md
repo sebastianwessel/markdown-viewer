@@ -6,6 +6,7 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Verify discussion scope, delivery recovery, folder regrouping and editor performance](verification.md#review-scope-reliability-and-product-tour). Update the site, reader instructions and captioned Atlas tour together.
 - [x] [Review a correction, fill in a missing detail or finish a task](verification.md#folder-actions-and-markdown-forms) beside its source. Use the shared Markdown editor across work and review. Keep related topics in Explore.
 - [x] Integrate [competing edits](reader.md#resolve-competing-edits) into the PR report. Check a real conflict and a clean result, preserve both sides’ unrelated work, prepare discussion or review the combined result, verify a disposable update and recover from uncertain delivery. See [evidence and live limits](verification.md#resolve-competing-edits).
 - [x] Verify the [folder report and inline decisions](reader.md#folder-review), the return path through the papers and the searchable [pull request list](reader.md#reviewing-a-pull-request) in the app. See [checks and remaining manual coverage](verification.md#folder-decisions-and-source-navigation).

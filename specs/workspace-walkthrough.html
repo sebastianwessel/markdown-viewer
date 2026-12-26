@@ -68,7 +68,6 @@ const instruction = deadline+' If it has not arrived after 20 seconds, pause the
 const original = 'Allow up to 10 seconds for the report to arrive.'
 const labels = {changes:'Änderungsverlauf',file:'desk.md',checklist:'shift.md',papers:'Wartezeit',review:'Übergabe #10',edit:'Entwurf · shift.md',preview:'Vorschlag',reply:'Antwort',publish:'Änderungen'}
 const action = (id,name,style='') => '<button data-id="'+id+'" class="'+style+'">'+name+'</button>'
-const escapeText = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let includeChecklist, view, historyStack, tabs, answer, saved, dirty, root, feedback, draft, variant, undo, opened, replacement
 function start(){
   includeChecklist=true
@@ -96,8 +95,8 @@ function go(next){
 }
 function marked(text){return text.replace('Allow up to 20 seconds','<mark>Allow up to 20 seconds</mark>')}
 function checklist(){return variant==='read'||variant==='resolved'?instruction:original}
-function comparison(text=instruction){
-  return '<div class="rule"><small>shift.md · Checkliste</small><p lang="en"><del>Allow up to 10 seconds for the report to arrive.</del></p><p lang="en"><ins>'+(text.length?escapeText(text):'Absatz entfernt')+'</ins></p></div>'
+function comparison(){
+  return '<div class="rule"><small>shift.md · Checkliste</small><p lang="en"><del>Allow up to 10 seconds for the report to arrive.</del></p><p lang="en"><ins id="proposal"></ins></p></div>'
 }
 function discussion(){
  const done=variant==='resolved'
@@ -127,10 +126,10 @@ function content(){
  case 'papers': return '<small>Atlas · '+(root==='review'?'Stand der Teamprüfung':'Zwei Quellen')+'</small><h1>Wartezeit ab Exportstart</h1><div class="pages">'+
    ['file','checklist'].map((key,i)=>'<section class="paper">'+action(key,labels[key]+' ↗')+'<h2>'+(i?'Checkliste':'Empfangskarte')+'</h2><p lang="en">'+(i?checklist().replace('10 seconds','<mark>10 seconds</mark>').replace('pause the handover and tell the duty lead. Do not retry on your own.', '<mark>pause the handover and tell the duty lead. Do not retry on your own.</mark>'):marked(deadline))+'</p></section>').join('<span aria-hidden="true">↔</span>')+'</div>'+action(root,root==='file'?'Zurück zur Antwort':'Zurück zu #10','soft')
  case 'preview':return '<small>Schichtübergabe #10 · Vorschlag</small><h1>Checkliste anpassen</h1><p>Die Wartezeit beginnt mit dem Export. Die Empfangskarte nennt auch den nächsten Schritt, falls der Bericht fehlt.</p>'+comparison()+action('apply',dirty?'Entwurf fortsetzen':'In Entwurf übernehmen','primary')+action('review','Zurück zu #10')
- case 'reply':return '<small>Nur für dich sichtbar · Entwurf für das Team</small><h1>Änderung vorschlagen</h1><label>Kommentar<textarea id="feedback">'+escapeText(feedback)+'</textarea></label><label>Vorgeschlagener Text<textarea lang="en" id="replacement">'+escapeText(replacement)+'</textarea></label>'+action('outgoing','Vor dem Senden prüfen','primary')
- case 'outgoing':return '<small>An das Team · Schichtübergabe #10</small><h1>Vorschlag prüfen</h1><p>'+escapeText(feedback)+'</p>'+comparison(replacement)+'<p>Hier endet das Beispiel. Dein Kommentar bleibt ein Entwurf.</p>'+action('reply','Weiter bearbeiten','soft')+action('review','Zurück zu #10')
- case 'edit':return '<small>Atlas / shift.md'+(dirty?' · Bearbeitet':'')+'</small><h1 lang="en">Prepare the handover report</h1><label>Text der Checkliste<textarea lang="en" id="draft">'+escapeText(draft)+'</textarea></label><div class="row" id="actions" aria-live="polite">'+editActions()+'</div>'
- case 'publish':return '<small>Schichtübergabe #10 · Nur lokal gesichert</small><h1>Änderung prüfen</h1><p class="'+(saved===instruction?'good':'')+'">'+(saved===instruction?'Der Wortlaut stimmt mit der Empfangskarte überein.':'Der Wortlaut weicht vom Vorschlag ab. Bitte prüfe die Änderung.')+'</p>'+comparison(saved)+'<p>Hier endet das Beispiel. Das Team hat noch keine Änderung erhalten.</p>'+action('review','Zurück zu #10','soft')
+ case 'reply':return '<small>Nur für dich sichtbar · Entwurf für das Team</small><h1>Änderung vorschlagen</h1><label>Kommentar<textarea id="feedback"></textarea></label><label>Vorgeschlagener Text<textarea lang="en" id="replacement"></textarea></label>'+action('outgoing','Vor dem Senden prüfen','primary')
+ case 'outgoing':return '<small>An das Team · Schichtübergabe #10</small><h1>Vorschlag prüfen</h1><p id="message"></p>'+comparison()+'<p>Hier endet das Beispiel. Dein Kommentar bleibt ein Entwurf.</p>'+action('reply','Weiter bearbeiten','soft')+action('review','Zurück zu #10')
+ case 'edit':return '<small>Atlas / shift.md'+(dirty?' · Bearbeitet':'')+'</small><h1 lang="en">Prepare the handover report</h1><label>Text der Checkliste<textarea lang="en" id="draft"></textarea></label><div class="row" id="actions" aria-live="polite">'+editActions()+'</div>'
+ case 'publish':return '<small>Schichtübergabe #10 · Nur lokal gesichert</small><h1>Änderung prüfen</h1><p class="'+(saved===instruction?'good':'')+'">'+(saved===instruction?'Der Wortlaut stimmt mit der Empfangskarte überein.':'Der Wortlaut weicht vom Vorschlag ab. Bitte prüfe die Änderung.')+'</p>'+comparison()+'<p>Hier endet das Beispiel. Das Team hat noch keine Änderung erhalten.</p>'+action('review','Zurück zu #10','soft')
  }
 }
 function editActions(){
@@ -148,6 +147,18 @@ function render(){
  frame.innerHTML='<div class="tools"><div class="row"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>'+(historyStack.length?action('back','‹ Zurück','chrome'):'')+'<strong>Atlas / '+(labels[view]||'Vorschau')+'</strong></div>'+(variant==='read'?'<span id="recipient">Codex · '+(includeChecklist?'Zwei Textstellen':'Nur der markierte Satz')+'</span>':(view==='review'?'':'<span>Schichtübergabe #10</span>'))+'</div>'+
  (tabs.length>1?'<nav class="tabs" aria-label="Geöffnete Seiten">'+tabs.map(t=>'<button data-id="'+t+'" '+((tabs.includes(view)?view:root)===t?'aria-current="page"':'')+'>'+(labels[t]||'Vorschau')+(t==='edit'&&dirty?' •':'')+'</button>').join('')+'</nav>':'')+
  '<div class="layout '+(answer?'':'single')+'"><article>'+content()+'</article>'+inspector+'</div>'
+ // Drafts and replies remain plain text, including when a reader pastes Markdown with HTML.
+ for (const [id, value] of Object.entries({draft, feedback, replacement})) {
+   const field = frame.querySelector('textarea#' + id)
+   if (field) field.value = value
+ }
+ const message = frame.querySelector('#message')
+ if (message) message.textContent = feedback
+ const proposal = frame.querySelector('#proposal')
+ if (proposal) {
+   const text = view === 'publish' ? saved : view === 'outgoing' ? replacement : instruction
+   proposal.textContent = text || 'Absatz entfernt'
+ }
  for(const el of frame.querySelectorAll('details')){
    const key=el.closest('aside')?'evidence':view
    el.open=opened.has(key)

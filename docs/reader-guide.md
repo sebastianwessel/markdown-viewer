@@ -1,6 +1,6 @@
 # Reading and writing Markdown on macOS
 
-[Open a file or folder](#open-a-file) to browse formatted documents, follow links and [find text](#find-text). [Write Markdown](#write-markdown) with live formatting, [collect comments](#work-through-comments) or [compare Git revisions](#review-git-changes) and send feedback to the author.
+Select a Markdown file in Finder and press **Space** for a quick look. [Open a file or folder](#open-a-file) to follow links and [edit a page](#write-markdown). Choose **Review documents** in a project to [check your knowledge base](#check-a-folder) for conflicting instructions, missing details and open tasks.
 
 You can read, write and review without an AI account. If you [ask an assistant](#ask-an-assistant) about a passage, check the selected text and destination before sending. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
 
@@ -11,7 +11,7 @@ You can read, write and review without an AI account. If you [ask an assistant](
 - [Find text](#find-text) · [Inspect images and diagrams](#inspect-images-and-diagrams) · [Work through comments](#work-through-comments)
 - [Prepare a review](#prepare-a-review) · [Check changes after a review](#check-changes-after-a-review) · [Open in an editor](#open-in-an-editor) · [Review Git changes](#review-git-changes)
 - [Ask an assistant](#ask-an-assistant) · [Siri and Writing Tools](#siri-and-writing-tools) · [Print and share](#print-and-share) · [Preview in Finder](#preview-in-finder)
-- [Example walkthrough for a release plan](#example-walkthrough-for-a-release-plan) · [Check for updates](#check-for-updates) · [Report a problem](#report-a-problem)
+- [Try Atlas](#try-atlas) · [Check for updates](#check-for-updates) · [Report a problem](#report-a-problem)
 
 ## Install Markdown Viewer
 
@@ -445,7 +445,7 @@ Hover over a shortened quote to see the full selection. Type beside the passage.
 
 ### Follow up on one question or several
 
-Choose **Comments** (⌃⌘2). **On This Mac** collects comments across the folder you opened. With only one document open, it shows that file’s comments. **Notes** in the right inspector still follows the current file. Older highlights appear as **Saved passage**. Choose **Add Comment** to turn one into a question.
+Choose **Comments** (⌃⌘2). **On This Mac** collects comments across the folder you opened. If you opened a file without its folder, it shows just that file’s comments. **Notes** in the right inspector still follows the current file. Older highlights appear as **Saved passage**. Choose **Add Comment** to turn one into a question.
 
 **By topic** groups comments by subject. The app starts with the section heading or words from the comment or passage. Switch to **By file** to browse paths and linked requests. Search by topic, filename or wording.
 
@@ -453,7 +453,7 @@ For example, check a question in the setup guide and another in the runbook. Cho
 
 1. Check a comment to select it for a group action. Click its document link to revisit the sentence or choose **Explore** for related passages. With the row focused, **Space** toggles the checkbox and **Return** opens the source. If you have an open draft of the file, the app looks for the passage there. Check the original quote if the wording has changed. Choose **… → Edit document** to make the change yourself. For a saved suggestion with supporting evidence, **Review suggestion** checks both pages again.
 2. Choose **Ask Assistant** for one question or **Ask about topic** for the visible open comments in a group. To choose a different set, check the comments you want across files. A dash in the topic checkbox means some comments are selected. Click the checkbox to select the group. When several groups are shown, **Select All** selects matching comments. Changing the search or status clears your selection. If the app is still looking for an assistant, choosing **Stop**, switching tabs or editing the prepared question cancels the queued request. Check the recipient and question before sending again.
-3. If Assistant needs a decision, type your answer in the same chat. Earlier answers and the selected files stay together. If the app flags a comment, check the original or ask about the remaining comments. Only edits matched to exact passages appear for approval.
+3. If Assistant needs a decision, type your answer in the same chat. The proposal stays with this discussion in this tab. A new discussion about the same files starts separately. If a selected comment changes, copy any unsent wording, return to **Comments** and select the current comments again. Only edits matched to exact passages appear for approval.
 4. For your own files, check the proposed changes. **Private topic** starts with the shared topic when there is one. Enter a name to group the approved edits or leave it blank to keep each comment’s topic. Choose **Open drafts**. With several approved drafts, **Save and check** saves the matching drafts together and checks the files on disk. If one save fails, earlier saves stay in place. Check the named files and retry the remaining drafts. For an optional second opinion, choose **Recheck saved changes** in the original conversation. [Review the saved changes by topic](#review-saved-changes-by-topic) before sharing. During review, use the answer to prepare feedback.
 5. Choose **… → Done for me** to put a local comment away. Switch **Open** to **Done** to find it again and choose **Reopen**. This leaves discussions on GitHub alone.
 
@@ -768,9 +768,9 @@ Only the open document goes to Apple’s on-device model. It skips documents lar
 
 ### Start with the text
 
-Ask a specific question for a direct answer. Choose **Analyze Document** when you want a review of the whole document. The assistant considers the text in its original language and quotes the original wording. The review count includes risks, conflicts, tasks, questions and proposed edits. Headings and sample questions don’t automatically become work to review.
+Ask a specific question for a direct answer. Choose **Analyze Document** to start a review. Check the source menu after it starts. For documents over 8 KiB, **On This Mac** can switch to **Document excerpt**, which covers only the first 2,048 characters. Select a later passage and choose **Explain Selection** to check it separately. The review count includes risks, conflicts, tasks, questions and proposed edits. Headings and sample questions don’t automatically become work to review.
 
-For a first question about a longer document, type a specific name or phrase such as “When does the alarm fire above 2% in eu-west?” If the reader finds a close match, choose **Ask with matching passages** to use just those excerpts. Check the original text behind each answer. A definition or exception elsewhere may be missing. To use the usual document scope, press Return or click Send. To see the exact excerpts first, open the lock menu and choose **Review Matching Passages**. A connected provider can use the matching passages immediately. Expanding to the document still requires confirmation.
+For a first question about a longer document, type a specific name or phrase such as “When does the alarm fire above 2% in eu-west?” If the reader finds a close match, choose **Ask with matching passages** to use just those excerpts. Check the original text behind each answer. A definition or exception elsewhere may be missing. To use the usual document scope, press Return or click Send. For an external assistant, open the lock menu and choose **Review Matching Passages** to see those excerpts first. A connected provider can use the matching passages immediately. Expanding to the document still requires confirmation.
 
 **Overview** appears after your chosen assistant generates findings. The review opens in the main area with chat beside it. Click **Overview** to return to the document or reopen the review. Use the same floating message box for a new question, a reply or a follow-up. For headings, use **Outline**. To review Git edits without sending anything, use [Show Change Highlights](#review-the-important-changes-first).
 
@@ -782,17 +782,17 @@ Use **Show** to check the original passage. When reviewing several files, follow
 
 A table heading or nearby definition can supply the unit. Click **settings.md** above the message box to include the [approved console settings](../Examples/Atlas/product/settings.md). Links in the current document can appear here even before analysis.
 
-Choose **Analyze Document** in an open project. When the analysis finishes, your Mac also looks for related Markdown files, including ones the author didn’t link. It looks for shared wording, phrases from cited passages and, for supported languages, similar meaning. For example, the East Quay pilot and the rollout plan both describe when to route traffic back.
+After a full **Analyze Document** review in an open project, your Mac also looks for related Markdown files, including ones the author didn’t link. The search uses shared wording, phrases from cited passages and, for supported languages, similar meaning. A **Document excerpt** review skips this search. For example, the East Quay pilot and the rollout plan both describe when to route traffic back.
 
 Click a filename to add it, or **Add both** to include the two files shown. When answering a question, use **Add both to reply** to keep the question attached. The number beside the files opens more suggestions. Your draft stays in the box. Adding files sends nothing.
 
 To inspect more matches, choose **Add context (+) → Find Related Files…**. Search stops at nested checkouts. In the GitHub download it respects Git exclusions. Check the folder name and any partial-results notice. A search can miss relevant files.
 
-Select the files you want to check. **Selected files** stays visible as you filter. Choose **Check on This Mac** if available, or **Check with** your assistant. The count shows how many excerpts will be checked. For the top matches instead, clear the filter and uncheck all files. External checks always ask before sharing the current passage and excerpts. **Stop** ends the current check and keeps your search, checked files and unsent answer.
+Select the files you want to check. **Selected files** stays visible as you filter. The check uses the provider you selected in Assistant. Choose **Check on This Mac** for the local model or **Check with** the named external provider. The count shows how many excerpts will be checked. For the top matches, clear the filter and uncheck all files. An external check always asks before sharing the topic and excerpts. Check the preview for the topic, which can be the beginning of the document or the passage you’re replying to. **Stop** ends the current check and keeps your search, checked files and unsent answer.
 
 If a file changed, choose **Refresh**. Your filter and unchanged selections stay in place. Check the new wording before selecting an updated file again. If the original document changed, reopen the search from that document.
 
-Choose **Include Files** or **Add to Reply**. Only the files you checked join the review. Send when ready.
+Choose **Include Files** or **Add to Reply** to add the full saved contents of the checked files. Check the filenames and send when ready.
 
 Choose **Check Consistency** to review both files. Check the quoted setting and its definition together. Use **Compare…** for conflicting passages. Confirm that the environment, version and setting match before choosing a value. In a selected-files review, choose **Comment** on a source. When the saved passage can be matched, edit and save a local **Question** in its source tab. If you see **Copy Question** instead, edit the question beneath the passage. Choose **Copy Question** or press ⌘Return. Only your question is copied. If copying fails, the wording stays available to try again.
 
@@ -848,7 +848,7 @@ For a narrower check in the edited document, choose **Review Since Checkpoint**.
 
 Try [Atlas](../Examples/Atlas/README.md), a fictional library search project. In **Add context (+) → Choose Markdown Files…**, select `operations/rollout.md`, `architecture/indexing.md` and `releases/2.4.md`. Check the selection, then choose **Check Consistency**. Ask which settings in the two drafts disagree with the approved runbook. Check both citations for each conflict. The picker accepts up to 12 saved Markdown files totaling 512 KiB. It uses their saved contents.
 
-Use **Include Private Notes** for open comments with their quoted passages, or **Include PR Feedback** for loaded PR comments with paths and line numbers. These are separate contexts. For an external assistant, check **Review Shared Content** before sending. Save fixes in each file, then [review the changes together](#update-an-open-pull-request) or [create a new pull request](#create-a-pull-request-from-saved-files).
+Use **Include Private Notes** for all open comments and their quotations in the current document. To choose only some comments, start in [Comments](#follow-up-on-one-question-or-several). **Include PR Feedback** includes loaded discussions and replies, the repository, revisions, paths and available author names and line numbers. It skips threads known to be resolved. These are separate contexts. For an external assistant, check **Review Shared Content** before sending. Save fixes in each file, then [review the changes together](#update-an-open-pull-request) or [create a new pull request](#create-a-pull-request-from-saved-files).
 
 ### Manage providers and sharing
 
@@ -868,21 +868,21 @@ Choices are saved separately on this Mac for each provider and apply to subseque
 
 ### Control sharing across documents
 
-In **Settings → Assistant**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
+In **Settings → Assistant**, set permissions separately for Claude Code and Codex, even when a tool is missing. The lock menu in Assistant lets you switch to **Ask first** or **Never allow**. To enable **Allow in all chats**, use Settings. Each choice applies across documents and open chats for that provider.
 
-- **Ask first** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context. A separate analysis or reply can ask again.
+- **Ask first** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context. Under **Ask first**, starting an analysis or answering a finding requires separate confirmation.
 - **Allow in all chats** lets a verified provider answer about saved documents, matching passages and the checked saved passages in Explore without asking each time. Changing the setting sends nothing. Select **Ask first** to restore confirmation.
 - **Never allow** blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still write a question locally.
 
 Use **Settings → Assistant → Sharing** to check or change each provider’s permission. The model menu sets which model to request. If you see **Files and Git only**, your earlier permission still applies. Select **Allow in all chats** to include matching passages and saved Explore selections. To check installation or sign-in, choose **Check tools and sign-in**.
 
-**Send Once** still protects drafts, draft selections in any view, older Explore revisions, separately added files, private notes, PR feedback, checkpoint changes and checks for related files. Use the lock menu to inspect shared content or switch back to **Ask first**.
+**Send Once** still protects drafts, draft selections in any view, older Explore revisions, separately added files, private notes, PR feedback, checkpoint changes and checks for related files. Explore also asks when the selected text differs from the underlying Markdown. Check the preview for hidden link destinations before sending.
 
 **If a request fails**, follow the message beside your question. **Refresh Context** updates changed text without sending it. If a selected file disappeared, choose the files again. **New Chat** appears under **…** when there’s an unsent question or conversation to clear.
 
 **Resume an unfinished question.** Switching files or changing the comparison ends the conversation. Return to the file in the same tab and open **Ask Assistant**. The app can restore an unsent question after navigation or **Edit → Save → Read**. Returning from Edit reopens the same inspector when the file and passage still match. If you had switched from a selection to Document, that choice stays with you. A restored question keeps its previous provider. If that provider is unavailable, choose another to continue. Check the context before sending. Restoring a question does not send it or restore temporary approvals.
 
-Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. A question about a comparison also needs the same pair of Git revisions. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
+Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. The app can’t restore unsent replies or questions about drafts, selected files, private notes, PR feedback or checkpoint changes. Copy any wording you want to keep before switching files. Recovery needs a matching local file version. A question about a comparison also needs the same pair of Git revisions. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
 
 **Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and unsent question. Your document and saved sharing settings stay as they are. A selection review follows that exact passage. Selecting identical words elsewhere starts a separate review.
 
@@ -916,19 +916,17 @@ Select a Markdown file and press **Space** for Quick Look. Use the arrow keys to
 
 If Finder shows source text, search System Settings for **Extensions** and check the Markdown Viewer Quick Look extension. Finder manages preview providers separately from the default app.
 
-## Example walkthrough for a release plan
+## Try Atlas
 
-Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
+[Watch Markdown Viewer in action (1:43)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
 
-[Watch Markdown Viewer in action (3:00)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+Atlas is a fictional library project. Open a writable copy of the [Atlas folder](../Examples/Atlas/README.md). The app doesn’t install it. The film uses sample revisions, a recorded Codex answer and simulated GitHub activity. You can try the first three steps offline.
 
-The film uses Atlas, a fictional library project, with simulated GitHub activity and recorded Codex responses. Your answers may differ. Open the [Atlas folder](../Examples/Atlas/README.md) in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.
-
-1. **Follow a change.** Select the rollout plan in Finder and press **Space**. Open it in Markdown Viewer, scroll the [timeline](#trace-a-change-through-time) and select a paragraph to follow just those lines.
-2. **Clarify an instruction.** In the [East Quay pilot](#find-instructions-that-leave-room-for-guessing), check what “30” means against the approved settings. For an open question, choose **Answer in chat** and ask for 30 seconds in both files. Click **settings.md**, [review both edits](#answer-a-question-and-review-the-edits) and save both drafts. Refresh the context and ask whether both files now specify the unit.
-3. **Review the pull request.** [Open a pull request](#review-a-specific-pull-request) and choose **Compare**. Choose **Analyze Pull Request** and check the timeout against both sources. The film demonstrates this step in a local comparison, where the action is **Analyze Changes**. Select the passage, add a question and choose **Prepare Review**. [Check the lines and account](#submit-a-github-review) before submitting or saving a pending review.
-4. **Address the feedback.** As the author, choose **Edit Locally** on a comment. Save each fix and [compare the files together](#update-an-open-pull-request). Check the ones that belong together and choose **Commit and Push**.
-5. **Publish a guide.** Write the rollback steps in Live and link to them from the plan. [Create a pull request](#create-a-pull-request-from-saved-files), select both files and name the branch. Check the title and preview the description before creating the pull request.
+1. **Open a page.** Start with the README and follow a link. Switch between [Live and Source](#write-markdown) while editing a task.
+2. **Check a rule.** Choose [Review documents](#check-a-folder) in the sidebar. Find the request timeout in `product/clarity.md`. Compare the unit in `product/settings.md`. Accept or adjust the wording, check the draft and save.
+3. **Fill in a gap.** Add a prerequisite or [finish a task](#check-a-folder) and explain what you checked. Review [what the save affects](#check-what-a-save-affects).
+4. **Investigate a decision.** Select an instruction and [explore its sources](#follow-a-decision-across-files). If you use an assistant, check the cited lines before following its advice.
+5. **Work with your team.** In a local Git checkout, [trace the history](#trace-a-change-through-time) and compare the wording. On a project you can publish, [review a pull request](#review-a-specific-pull-request) and [resolve competing edits](#resolve-a-conflict-in-a-pull-request) if needed.
 
 ## Check for updates
 
