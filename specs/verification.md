@@ -1,6 +1,34 @@
 # Verification
 
+## Wider Explore default
+
+26 December 2026 · MD-CONNECTED-REVIEW · Direct app on Apple M1 Max, macOS 27.2.1, Swift 6.4.4
+
+**What changed.** Explore now prepares a wider set for a new selection in a folder. The focused text and up to eleven related excerpts share the existing twelve-passage and file-size limits. This still uses a single provider request. Existing chats and manual exclusions keep their scope. The previous Select more experiment below is historical.
+
+**New evaluation.** The three fictional libraries in `Tests/KnowledgeEvaluation/portfolios.tsv` covered a museum, a railway and a theatre. Each had 179 Markdown files, 77,601–80,677 bytes, with eight independent questions and 150 generated shift reports repeating plausible alternatives. English, French, German, Italian, Japanese and Spanish source material used an English interface. Eighteen questions needed two passages, three needed one and three had no answer. The original and wider runs alternated order on one local scan per question. All required passages were retrieved. Local scan plus selection took a median 466 ms, with sampling reported on 20/24 searches. A second local run after protecting task qualifiers and excluding lines with hidden comments reproduced both sets of checked excerpts exactly.
+
+| One request per question | Two passages, complete and cited | All correct outcomes | Required facts | Related excerpts sent | Total excerpt bytes | Median provider time | Mean input tokens | Mean output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original shortlist | 15/18 | 21/24 | 36/39 | 59 | 8,609 | 5.68 s | 8,511 | 108 |
+| Wider, including weak archived matches | 18/18 | 24/24 | 39/39 | 143 | 19,624 | 5.53 s | 8,618 | 110 |
+| Default after archive refinement, completed answers including one retry | 18/18 | 24/24 | 39/39 | 70 | 9,615 | 7.34 s | 8,521 | 110 |
+
+The first 48 real Codex calls used fresh sessions pinned to `gpt-6.1-terra`, low reasoning, the app’s project prompt and citation checks. The grader had a fixed rubric and independently shuffled A/B responses with sources. A correct answer needed all operational conditions with supporting citations. Citing the reader’s question alone did not count. The original shortlist missed clearance from shunting control (de2), the empty-stage condition (fr3) and the technical log (it3). Both approaches handled all single-passage controls and abstained on all three unanswerable questions. No unsupported positive claim was identified. Question references still added noise in 47/48 answers.
+
+**Follow-up.** 77 of 143 related excerpts in the wide run came from archived reports. Keeping strong matches but excluding retired pages when filling spare places reduced this to 4 of 70. This was a later, separate run. All 18 two-passage questions passed on the first attempt. The last single-passage question (it0) timed out after 120 seconds, giving **23/24 first-attempt successes**, with median 7.45 seconds including the timeout. The same grader checked the 23 responses against the original rubric. The isolated retry used identical sources and correctly distinguished the artists’ entrance from the box office in 5.43 seconds, checked against the Italian text. The last table row includes the successful retry and excludes the failed attempt, whose token usage is unknown. All 24 completed replies still cited the question as well as supporting text. A separate local replay reproduced all 24 sets. This set used two to four related passages per request. Capacity was exercised separately in the window test.
+
+Timings cover executable verification, CLI launch and response. Input includes cached tokens. Bytes include excerpt headers. Neither is a billing estimate. One answer per configuration and question, concurrent local builds, short synthetic policies and repeated distractors limit generalization. The experiment exercised the retrieval and provider path separately from window tests. It does not establish a speed advantage, production accuracy or parity with other providers.
+
+**Earlier regression material.** On the original 60 checklists with language features enabled, the narrow shortlist included 56 required excerpts in 56 checks. The new Explore default included 60 required excerpts in 64 checks. Coverage of questions requiring both passages rose from 9/18 to 13/18. All 30 single-passage questions retained their source and all twelve unsupported questions remained unchecked. With language models disabled, two-passage coverage went from 11/18 to 13/18. These are local source checks, not new model scores. The earlier unfiltered experiment below gave the model more material. In particular, some indirect wording in German, Italian, French and Japanese still requires manual selection.
+
+**Window checks.** A mounted choir rehearsal folder opened Sources with twelve passages including the selection. Removing a source, choosing **This passage only** and **Restore sources**, and refreshing kept the removed excerpt out of the prepared request. Cancelling approval made no call. Checked the full source list in the 1490 × 820 window and restore control at 1024 × 700 in English light and German dark. No hands-on VoiceOver or live Claude session.
+
+The full coverage suite during development passed 1,601 tests with 18 skips. After the archive, qualifier and hidden-comment checks and selector cleanup, 82 focused tests passed with two skips, including local replays with and without language assets. Workflow checks, localization, changed-line Swift formatting and release-script tests passed. The earlier GitHub Verify run did not acquire a macOS runner. See the PR for current status.
+
 ## Selecting additional Explore passages
+
+This opt-in interaction was superseded by the [wider default](#wider-explore-default).
 
 26 December 2026 · MD-CONNECTED-REVIEW · Direct app on Apple M1 Max, macOS 27.2.1
 

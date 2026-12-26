@@ -40,7 +40,7 @@ EXPLORE_PORTFOLIO_LOCAL=1 EXPLORE_FILTER_OUTPUT="$results" \
   xcrun swift test --force-resolved-versions --enable-code-coverage --filter ExploreFilteringBenchmark.testMultilingualPortfolios
 ```
 
-**Only with explicit permission for paid calls**, replace `EXPLORE_PORTFOLIO_LOCAL=1` with `EXPLORE_PORTFOLIO_LIVE=gpt-6.1-terra`. This sends fictional passages from the digest-checked set to Codex at low reasoning. Never enable this in CI. The paired run alternates order per question, using the same scan for the original shortlist (`current`) and the app’s actual default (`wide`), 48 requests total. Add `EXPLORE_PORTFOLIO_WIDE_ONLY=1` for a 24-request retest of just the default. Use fresh output directories. Grade every answer against its clauses and exact citations as below. See [measurements and limitations](../../specs/verification.md#wider-explore-default).
+**Only with explicit permission for paid calls**, replace `EXPLORE_PORTFOLIO_LOCAL=1` with `EXPLORE_PORTFOLIO_LIVE=gpt-6.1-terra`. This sends fictional passages from the digest-checked set to Codex at low reasoning. Never enable this in CI. The paired run alternates order per question, using the same scan for the original shortlist (`current`) and the app’s actual default (`wide`), 48 requests total. Add `EXPLORE_PORTFOLIO_WIDE_ONLY=1` for a 24-request retest of just the default. To retry just one case, also set `EXPLORE_FILTER_CASE` to its ID. Report any retries separately. Use fresh output directories. Grade every answer against its clauses and exact citations as below. See [measurements and limitations](../../specs/verification.md#wider-explore-default).
 
 ## Compare Explore with a separate filtering call
 

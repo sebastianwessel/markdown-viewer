@@ -211,6 +211,10 @@
             let records = String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map {
                 $0.split(separator: "\t").map(String.init)
             }
+            let requested = env["EXPLORE_FILTER_CASE"]
+            if let requested, !records.contains(where: { $0[1] == requested }) {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
             var installation: AssistantInstallation?
             if live {
                 installation = try XCTUnwrap(AssistantInstallation.discover().first { $0.provider == .codex })
@@ -279,6 +283,7 @@
                 }
                 for (n, record) in library.enumerated() {
                     let id = record[1]
+                    if let requested, requested != id { continue }
                     let document = root.appendingPathComponent("desk/\(id).md")
                     let bytes = try XCTUnwrap(files[document])
                     let source = String(decoding: bytes, as: UTF8.self)

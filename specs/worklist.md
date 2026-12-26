@@ -6,10 +6,10 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
-- [x] [Let readers select more evidence before asking](verification.md#selecting-additional-explore-passages) without changing the sharing default or overriding exclusions.
+- [x] [Include wider Explore evidence by default](verification.md#wider-explore-default). Keep the source list editable and let readers narrow it to the marked passage or restore their previous checks.
 - [x] [Compare automatic suggestions, wider evidence and a separate filter](verification.md#explore-with-a-separate-filtering-call) on the same multilingual questions. Record coverage, missed facts, extra citations, time, tokens and sharing.
 
-- [ ] [Follow up on the Explore benchmark](verification.md#explore-with-a-separate-filtering-call). Test a single request with more evidence inside the approved scope on longer, noisier documents. Preserve manual exclusions and avoid citing irrelevant passages when there is no answer. Check written numbers across languages without accepting unsupported quantities.
+- [ ] [Follow up on the Explore benchmark](verification.md#explore-with-a-separate-filtering-call). Measure long, independently authored policies beyond the generated portfolios. Reduce question-only references. Preserve manual exclusions and avoid citing irrelevant passages when there is no answer. Check written numbers across languages without accepting unsupported quantities.
 
 - [x] [Verify discussion scope, delivery recovery, folder regrouping and editor performance](verification.md#review-scope-reliability-and-product-tour). Update the site, reader instructions and captioned Atlas tour together.
 - [x] [Review a correction, fill in a missing detail or finish a task](verification.md#folder-actions-and-markdown-forms) beside its source. Use the shared Markdown editor across work and review. Keep related topics in Explore.
