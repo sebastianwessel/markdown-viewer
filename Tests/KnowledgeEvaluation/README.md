@@ -20,12 +20,37 @@ The sixty selections include 48 answerable questions and twelve negatives. Eight
 The first twenty results and timing figures are observations. The tests compare the full returned list and the automatic checks with each question’s evidence addresses. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
 
 - Recall at 20 counts required passages present in the first twenty local results before suggested checks are moved to the top.
+- The one-passage and multiple-passage breakdown reports complete coverage separately. Selecting a rule without its required exception leaves the question incomplete, even if both appear in the results.
 - Checked precision divides correct checks by all automatic checks. An abstention contributes no checks. Unanswered positives counts answerable selections with no checks. Fully covered counts answerable selections with every required passage checked, even if extra passages were checked too.
 - Negative abstentions count unsupported questions with no automatic checks. An extra is any checked passage outside the required set. A potentially useful lead may count as extra under this strict labeling.
 - Task pairs count exact links between a checklist question and a required passage found in the separate local folder review. Other types of groups are outside this metric.
 - The first timing covers a local Explore scan and selection per question without prior index reuse. A second pass reuses the parsed index and checks that every evidence address and suggested choice agrees. Data setup, visual rendering, folder grouping, evidence assertions and provider work are excluded. Results depend on language assets and load.
 
 The test checks exact source bytes, range and line agreement, folder isolation, selected indices and count, and unchanged file contents. The corpus is too small to establish production accuracy. It does not evaluate model explanations, edit safety, or whether someone completed a task.
+
+## Compare Explore with a separate filtering call
+
+[ExploreFilteringBenchmark](../ReaderAppTests/ExploreFilteringBenchmark.swift) replays the saved checklist selection through the local index, Explore prompt, signed Codex runner and citation validation. This is a pipeline measurement. It does not exercise window rendering or permission dialogs. It uses all 18 two-passage questions plus one single-passage question and one unsupported question per library (IDs ending in 01 and 09).
+
+**The live test uses account quota and can incur charges.** It sends fictional excerpts to OpenAI, including candidates the app would normally leave unchecked. Review the fixtures first. Use an empty private output directory and explicit permission for this run only. The test checks the fixture digest and pins `gpt-6.1-terra` at low reasoning. Never set these variables in CI.
+
+```sh
+results=$(mktemp -d)
+EXPLORE_FILTER_LIVE=gpt-6.1-terra EXPLORE_FILTER_OUTPUT="$results" \
+  xcrun swift test --force-resolved-versions --enable-code-coverage --filter ExploreFilteringBenchmark
+```
+
+Set `EXPLORE_FILTER_CASE` to an individual included case ID to repeat only that triple in a new directory. Keep diagnostic repeats separate from the original sample.
+
+The test rotates three approaches per question, using the same local scan. Each call starts a new session. A complete run with valid filters makes 120 calls.
+
+- **Current** sends the selection and the app’s automatic suggestions to the existing explanation prompt.
+- **Wide** sends the selection and up to eleven locally ranked candidates to that prompt in one call. The project limit includes the selection.
+- **Filtered** sends the same wide set to a separate relevance prompt. It accepts up to three distinct candidate numbers, preserves their local order and rebuilds the source numbering for the explanation. Only the selection and chosen passages reach the second call. The answering call receives neither the labels nor the filter’s reasoning.
+
+Each local JSON file holds the case ID, approach, language, candidate and selected addresses, timing, usage, validated answer and cited excerpts or a rejection category. Count a rejected answer as an unsuccessful result. Check all expected IDs and approaches before aggregating. Sum the filter and answer durations and token counts per question. Cached input is already included in input. The excerpt byte counts include Markdown source headers and repeat the selection when sent twice.
+
+For a blind review, shuffle the three outputs independently for each question and hide the approach, timings and selected set. Check the answer against the required lines in `labels.tsv`. Count a complete answer only if it includes every necessary instruction, exception and condition without inventing facts. Score coverage of the required source lines separately. Unsupported questions need an explicit statement that the evidence is insufficient. Report extra citations separately, since explaining why a distraction is irrelevant can be accurate but noisy. See the [measured comparison](../../specs/verification.md#explore-with-a-separate-filtering-call).
 
 ## Second holdout
 

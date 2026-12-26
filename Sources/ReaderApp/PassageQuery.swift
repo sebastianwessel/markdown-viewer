@@ -91,6 +91,7 @@ struct PassageQuery {
         let raw = source as NSString
         var localFocus = words
         var context = phrase
+        var anchorInLine: NSRange?
         var nearby = ""
         var title = ""
         if let subject, !subject.isEmpty, !partial {
@@ -101,6 +102,7 @@ struct PassageQuery {
             if let span, span.length > 0, Range(span, in: source) != nil {
                 let containing = raw.lineRange(for: span)
                 context = raw.substring(with: containing)
+                anchorInLine = NSRange(location: span.location - containing.location, length: span.length)
                 // Keep a selected fragment of an emphasized rule in context.
                 // This expansion is local and never changes the quote or its source range.
                 if subject.contains(where: \.isNumber), context.utf8.count <= 8192 {
@@ -151,10 +153,25 @@ struct PassageQuery {
         topic =
             subject != nil && !partial && !identifiersOnly && !phrase.isEmpty
             ? PassageTopic(text: phrase, heading: title) : nil
-        let query = String((quotes.isEmpty ? title + " " + context : quotes.joined(separator: "\n")).prefix(600))
+        let query = Self.embeddingText(heading: title, context: context, anchor: anchorInLine, quotes: quotes)
         embeddings =
             useLanguageModels && !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
             ? PassageEmbeddings(query: query) : nil
+    }
+
+    /// Keep a long heading or an unrelated opening sentence from using up
+    /// the semantic input. This local choice never changes the shared excerpt.
+    private static func embeddingText(heading: String, context: String, anchor: NSRange?, quotes: [String]) -> String {
+        let limit = 600
+        if !quotes.isEmpty { return String(quotes.joined(separator: "\n").prefix(limit)) }
+        let title = heading + " "
+        let line = String((title + context).prefix(limit))
+        guard let anchor, title.utf16.count + NSMaxRange(anchor) > line.utf16.count,
+            let range = Range(anchor, in: context)
+        else { return line }
+        let focus = context[range]
+        let selected = (title + focus).prefix(limit + 1)
+        return selected.count <= limit ? String(selected) : String(focus.prefix(limit))
     }
 
     private static func uniqueRange(of text: String, in source: String) -> NSRange? {

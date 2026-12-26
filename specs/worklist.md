@@ -6,6 +6,10 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Compare automatic suggestions, wider evidence and a separate filter](verification.md#explore-with-a-separate-filtering-call) on the same multilingual questions. Record coverage, missed facts, extra citations, time, tokens and sharing.
+
+- [ ] [Follow up on the Explore benchmark](verification.md#explore-with-a-separate-filtering-call). Test a single request with more evidence inside the approved scope on longer, noisier documents. Preserve manual exclusions and avoid citing irrelevant passages when there is no answer. Check written numbers across languages without accepting unsupported quantities.
+
 - [x] [Verify discussion scope, delivery recovery, folder regrouping and editor performance](verification.md#review-scope-reliability-and-product-tour). Update the site, reader instructions and captioned Atlas tour together.
 - [x] [Review a correction, fill in a missing detail or finish a task](verification.md#folder-actions-and-markdown-forms) beside its source. Use the shared Markdown editor across work and review. Keep related topics in Explore.
 - [x] Integrate [competing edits](reader.md#resolve-competing-edits) into the PR report. Check a real conflict and a clean result, preserve both sides’ unrelated work, prepare discussion or review the combined result, verify a disposable update and recover from uncertain delivery. See [evidence and live limits](verification.md#resolve-competing-edits).

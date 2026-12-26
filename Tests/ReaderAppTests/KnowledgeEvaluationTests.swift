@@ -35,6 +35,8 @@ final class KnowledgeEvaluationTests: XCTestCase {
         var useful = 0
         var allChecked = 0
         var answerable = 0
+        var multipleRequired = 0
+        var multipleCovered = 0
         var silent = 0
         var negatives = 0
         var correctAbstentions = 0
@@ -59,7 +61,12 @@ final class KnowledgeEvaluationTests: XCTestCase {
             } else {
                 answerable += 1
                 if selected.isEmpty { silent += 1 }
-                if selected.isSuperset(of: test.required) { allChecked += 1 }
+                let covered = selected.isSuperset(of: test.required)
+                if covered { allChecked += 1 }
+                if test.required.count > 1 {
+                    multipleRequired += 1
+                    if covered { multipleCovered += 1 }
+                }
             }
         }
 
@@ -70,7 +77,9 @@ final class KnowledgeEvaluationTests: XCTestCase {
             let p95 = sorted[Int(ceil(0.95 * Double(sorted.count))) - 1]
             print(
                 "Knowledge \(label) recall@20 \(recall)/\(required), checked precision \(useful)/\(checked), "
-                    + "fully covered \(allChecked)/\(answerable), unanswered positives \(silent), "
+                    + "fully covered \(allChecked)/\(answerable), "
+                    + "one passage \(allChecked - multipleCovered)/\(answerable - multipleRequired), "
+                    + "multiple passages \(multipleCovered)/\(multipleRequired), unanswered positives \(silent), "
                     + "negative abstentions \(correctAbstentions)/\(negatives), task pairs \(connected) of \(grouped) offered, "
                     + "ms p50 \(Int(p50.rounded())) p95 \(Int(p95.rounded()))")
         }

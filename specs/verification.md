@@ -1,5 +1,52 @@
 # Verification
 
+## Explore with a separate filtering call
+
+26 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max, macOS 27.2.1, Swift 6.4.4 · Direct debug tests with coverage
+
+The wider one-call prompt recovered the same eight incomplete answers as a separate filter followed by an answer. The separate filter was slower on all 18 two-passage questions. In these short examples the limiting factor was which passages reached the model. The small final prompt savings did not offset the additional Codex session.
+
+| Two-passage questions | Complete and cited | Required facts delivered | Median seconds | Mean input | Cached within input | Mean output | Mean total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current automatic suggestions | 9/18 | 26/36 | 5.30 | 8,475 | 6,528 | 82 | 8,557 |
+| Wider candidates, one request | 17/18 | 34/36 | 5.62 | 8,563 | 6,528 | 92 | 8,655 |
+| Separate filter and answer | 17/18 | 34/36 | 10.21 | 16,415 | 12,693 | 104 | 16,519 |
+
+`ExploreFilteringBenchmark` used the checked-in fictional checklist libraries in English, German, French, Spanish, Japanese and Italian. Each question had one local search with language features enabled. The three approaches rotated order, with fresh Codex sessions pinned to `gpt-6.1-terra`, low reasoning, English interface. Both experimental paths used the same first eleven local matches or fewer when unavailable. The filter returned only passage numbers, up to three. Every final request used the app’s Explore prompt with its own renumbered sources and the reader’s normal citation and quantity checks. No answer key or prior replies went to Terra. A separate agent graded shuffled replies and their matched citations against the source lines using a rubric prepared before the run. A partial reply or a rejection received no credit for a complete answer.
+
+- All 36 required passages were among the 94 candidates on the two-passage questions. The automatic shortlist had 26 required passages and no extras. The separate filter kept all 36 and no extras. The wider one-call answers cited no extra passages on these questions. Taking the first three by rank alone would have covered both sources for only 14/18. This last observation measures retrieval only.
+- In `fen07`, the current answer explained the microphone markings but missed the replacement log and deadline. In `cielo04`, it supplied the communications review requirement but missed written family permission. Both experimental approaches covered both requirements in each case.
+- In `tate03`, the current reply gave only the photo location. The reader rejected both wider replies despite receiving both passages. Four further calls repeated this one comparison with diagnostic checks. Both wider replies had citations but a quantity absent from their literal quotes. The limit in the Japanese source uses 百二十. Decimal digits and spelled-out numbers are not equivalent to the current checker. The original rejected text was not retained. These diagnostic calls and their 33,648 tokens are excluded from the tables.
+- All methods answered the six single-passage controls and abstained on the six unsupported controls. The wider one-call version cited a non-required passage in three single-passage replies and all six abstentions. Some contrasts were useful, others distracting. Explore currently asks the model to explain mismatches and requires a related citation when candidates are included. The grader found no substantive invented answers among the validated replies. That does not establish safety on other documents.
+
+| All 30 questions | Correct outcomes including abstentions | Median seconds | Mean tokens | Total excerpt bytes sent |
+| --- | ---: | ---: | ---: | ---: |
+| Current | 21/30 | 5.08 | 8,534 | 5,718 |
+| Wider, one request | 29/30 | 5.46 | 8,635 | 15,547 |
+| Separate filter and answer | 29/30 | 9.75 | 16,472 | 22,223 |
+
+The 120 calls used 1,009,215 reported tokens, including 772,608 cached input tokens. These counts include CLI overhead and do not measure billing. Across the two-passage cases the filter reduced final input by 1,367 tokens in total but added 142,712 input and 167 output tokens of its own. Excerpt bytes include source headings and repeated sends. On those 18 questions the current, wider and filtered paths sent 4,222, 10,560 and 15,740 bytes respectively. A separate provider filter already receives the wider set, even if the answer uses only a few excerpts.
+
+Times sum verification, CLI launch and response per question, including rejections. Local scan and suggestion time had a median of 83 ms across all questions, measured once per triple and excluded from provider times. The independent app test suite ran concurrently for part of this run. No UI, consent or streaming latency was measured. One sample per method and question, small libraries, cache variation and network load limit generalization. The experiment made no changes to the reader’s sharing defaults.
+
+The full suite passed 1,600 tests with 17 opt-in skips and no failures. After adding diagnostic reporting, the focused test confirmed invalid IDs are rejected and live requests remain off by default. The direct build, archive preparation and workflow checks passed.
+
+## Explore selection and local ranking
+
+26 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max, macOS 27.2.1 · Direct debug build with coverage
+
+The selection action in a mounted Atlas window included the request timeout instruction and its unit definition, excluded the health probe definition, requested a single explanation and resumed without a second send. This used a controlled answer. The toolbar compass, standalone selection and permission cases passed as well. Explore asks for relevance and explanation in the same request. The optional check in Find Related Files returns candidate IDs and reasons separately.
+
+In a new visitor guide, adding a long introduction about the cafeteria before a luggage question changed the local cosine score for the same locker instruction from 0.633 to 0.327. The old embedding input ended before the question. With the anchor preserved the score matched the standalone sentence under the same heading. Lexical evidence already found the correct file. Both search configurations selected only the locker instruction. The prompt now cautions against diagnosing missing text from an excerpt boundary. No live provider answer was evaluated here.
+
+The labeled libraries in `Tests/KnowledgeEvaluation` returned all 127 required addresses within the first twenty results across 121 questions. Automatic selection included 114 required addresses and four extras. The same addresses were missed before and after the long-line correction. On the 60 checklist questions, median scan and suggestion time was 24 ms on both runs without parsed index reuse and about 11 ms on both with reuse. This excludes UI and provider time. Disabling optional language features on those 60 questions returned 66 of 66 required addresses and selected 58, compared with 56 selected with them enabled. This switch also affects linguistic analysis, so the difference cannot be attributed to embeddings alone.
+
+On the checklist subset, automatic selection covered all 30 questions requiring one passage and 9 of 18 requiring two. For example, `fen07` selected the rule for marking the microphone and missed the separate instruction to record its replacement before leaving the boardwalk. Both passages were available locally. The remaining 12 questions had no supported answer and no automatic selections. The report now breaks out complete coverage by the number of passages required.
+
+The full coverage run passed 1,599 tests with 16 opt-in skips and no failures. It reproduced the same retrieval and automatic selection counts. The 60-question medians in that run were 29 ms without index reuse and 13 ms with reuse. The 24 ms and 11 ms measurements above came from focused runs. None of these timings is a release threshold.
+
+For comparison, isolated cosine similarity using the English Apple sentence model (revision 1) on the Atlas request instruction in `product/clarity.md` scored the export timeout in `product/settings.md` at 0.670, the request definition at 0.606 and the search definition at 0.483. Those are raw sentence scores, independent of the app’s link, heading and wording evidence.
+
 ## Review scope, reliability and product tour
 
 26 December 2026 · Direct build · Apple M1 Max, macOS 27.2.1, Swift 6.4.4, SDK 27.3
