@@ -88,13 +88,8 @@ extension PassageChange {
 
 @MainActor
 extension ReaderWindow {
-    /// Use the same review sheet as multi-file proposals and rename repairs.
-    /// Reconcile again after approval in case a new conflicting definition,
-    /// ignore rule or ambiguous link appeared while the sheet was open.
-    func reviewKnowledgeFix(_ fix: KnowledgeFix, previewed: Bool = false) {
-        inspectKnowledgeFix(fix, passage: nil, previewed: previewed, stillActive: { true })
-    }
-
+    /// Check the current sources and destination, including when the proposed
+    /// wording was already shown inline before approval.
     func inspectKnowledgeFix(
         _ fix: KnowledgeFix, passage: RelatedPassage?, previewed: Bool = false, stillActive: @escaping () -> Bool
     ) {

@@ -17,7 +17,7 @@ flowchart TD
     Save[Save in an opened project] --> Check[Compare saved pages with earlier versions]
     Check -->|New concern| Focus[Show affected passages]
     Check -->|Incomplete| Scope[Inspect coverage or retry]
-    Focus -->|Evidence supports a change| Choice[Review options and refine wording]
+    Focus -->|Evidence supports a change| Choice[Choose an instruction or write your own]
     Focus -->|Decision needed| Question[Draft a question with sources]
     Question --> Comments[Keep private or share deliberately]
     Comments -->|Decision reached| Choice
@@ -259,7 +259,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | Understand a file | Finder, Open or a document link | Text at my last position, no setup | Select → **Explain**. A direct answer and its sources appear beside the text. **Find passages** stays local. |
 | Understand a folder | Open Folder, then a document | Files, current path, links | A selection can draw on the authorized folder. I can compare the sources without starting a full check. |
-| Keep guidance consistent | **Review documents** in the sidebar or the Review menu | “Find broken links, conflicting instructions and missing context in Atlas.” Name what was actually checked locally. Separate possible issues from verified broken links. | Choose a finding → inspect evidence → **Review options** or **Draft a question**. Return to the same filtered list. |
+| Keep guidance consistent | **Review documents** in the sidebar or the Review menu | “Find broken links, conflicting instructions and missing context in Atlas.” Name what was actually checked locally. Separate possible issues from verified broken links. | Open the finding → choose or refine the wording beside the sources, or **Draft a question**. **Overview** returns to the same filtered list. |
 | Write or extend guidance | **Edit** on a local file or **New document** in the folder | One editable draft per file. Live and Source show the same text. | Save, then **Review my changes** at the folder. Select files, inspect the combined change, create a branch if needed and preview the PR. Ordinary Save ends a standalone edit. |
 | Review another person's work | A PR link, a known row under Reviews, or Open Review | Request title and outcome first, unresolved questions and changes since my last visit | Inspect change → **Draft suggestion** or **Ask a question** → **Review and send**. I can finish reading without sending anything. |
 | Respond to feedback | My review or a link to a discussion | Latest unanswered request, decision and affected passages | Reply, disagree, or **Review proposed changes**. Verify local access before editing. Save and review the update. Return to the discussion after publication. |

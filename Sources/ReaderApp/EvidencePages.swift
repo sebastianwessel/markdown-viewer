@@ -17,6 +17,7 @@ struct EvidenceAction {
 struct EvidencePages: View {
     let source: RelatedPassage
     let related: [RelatedPassage]
+    var citations: [AssistantComparison.Citation] = []
     var path: (RelatedPassage) -> String = { $0.url.lastPathComponent }
     var focus: NSRange?
     var revision: String?
@@ -31,20 +32,27 @@ struct EvidencePages: View {
     var openDraft: (() -> Void)?
     var fixAction: EvidenceAction?
     var presentCanvas: ((EvidencePages) -> Bool)?
+    var returnTitle: String?
+    var onNavigation: (() -> Void)?
+    var stageDecision: ((EvidenceAction) -> Void)?
     var closeCanvas: (() -> Void)?
     let onOpen: (RelatedPassage) -> Void
 
     @State private var index = 0
-    @State private var lens = EvidenceLens()
-    @State private var expanded = false
-    @State private var destination: RelatedPassage?
-    @State private var afterDismissal: (() -> Void)?
+    private let lens = EvidenceLens()
     @State private var proposalHeight: CGFloat = 0
-    @State private var inspection: (board: UUID, id: Int)?
     @State private var textSize = ReaderTextSize.large
     @Environment(\.colorScheme) private var appearance
 
-    private var title: String { evidenceString(related.isEmpty ? "context" : "compare") }
+    var title: String { evidenceString(related.isEmpty ? "context" : "compare") }
+    var backTitle: String {
+        [localized("Back"), lens.inspection != nil ? title : returnTitle].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func goBack() {
+        if lens.inspection != nil { lens.inspection = nil } else { closeCanvas?() }
+    }
+
     private var selected: Int { min(index, max(0, related.count - 1)) }
 
     private var action: EvidenceAction? {
@@ -94,52 +102,74 @@ struct EvidencePages: View {
                 }
             }
         }
-        .sheet(isPresented: $expanded, onDismiss: openAfterDismissal) {
-            workspace
-                .frame(minWidth: 340, idealWidth: related.isEmpty ? 560 : 990, minHeight: 300, idealHeight: 640)
-                .presentationSizing(.fitted)
-        }
+        .disabled(closeCanvas == nil && presentCanvas == nil)
     }
 
     // Give the main pane its own viewport and SwiftUI state. Source changes
     // in the inspector must never move a paper the reader is inspecting.
-    func canvas(close: @escaping () -> Void, open: @escaping (RelatedPassage) -> Void) -> Self {
+    func canvas(
+        returningTo destination: String? = nil, onNavigation: (() -> Void)? = nil,
+        close: @escaping () -> Void, open: @escaping (RelatedPassage) -> Void
+    ) -> Self {
         Self(
-            source: source, related: related, path: path, focus: focus, revision: revision,
+            source: source, related: related, citations: citations, path: path, focus: focus, revision: revision,
             initialIndex: initialIndex, suppliesDefinition: suppliesDefinition, fix: fix, onReview: onReview,
-            next: next, openDraft: openDraft, fixAction: fixAction, closeCanvas: close, onOpen: open)
+            next: next, openDraft: openDraft, fixAction: fixAction, returnTitle: destination,
+            onNavigation: onNavigation, stageDecision: stageDecision,
+            closeCanvas: close, onOpen: open)
     }
 
     private func expand() {
-        if presentCanvas?(self) != true { expanded = true }
+        guard let presentCanvas else { return }
+        var pages = self
+        if !launcherOnly && !widget { pages.initialIndex = selected }
+        if !presentCanvas(pages) { NSSound.beep() }
     }
 
     private var workspace: some View {
         let papers = lens.papers(source: source, related: related, focus: focus, revision: revision)
-        let reading = inspection?.board == papers.id ? inspection?.id : nil
+        let reading = lens.inspection?.board == papers.id ? lens.inspection?.id : nil
         let current = min(lens.activeID, papers.items.count - 1)
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 if let reading, let page = papers.pages.first(where: { $0.contains(reading) }) {
-                    Button(localized("Back"), systemImage: "chevron.backward") { inspection = nil }
-                        .labelStyle(.iconOnly).help(localized("Back")).keyboardShortcut(.cancelAction)
+                    let back = ReviewBackButton(title: title, action: goBack)
+                        .help(backTitle).keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("EvidenceBack")
-                    documentHeader(papers, id: reading)
-                    Spacer(minLength: 0)
-                    if page.count > 1, let position = page.firstIndex(of: reading) {
-                        movement(position, count: page.count) { inspection = (papers.id, page[$0]) }
+                    let location = documentHeader(papers, id: reading)
+                    let marks = Group {
+                        if page.count > 1, let position = page.firstIndex(of: reading) {
+                            movement(position, count: page.count) { lens.inspection = (papers.id, page[$0]) }
+                        }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            back.fixedSize()
+                            location.fixedSize()
+                            Spacer(minLength: 0)
+                            marks
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                back
+                                Spacer(minLength: 0)
+                                marks
+                            }
+                            location
+                        }
                     }
                 } else {
+                    ReviewBackButton(title: returnTitle ?? localized("Back"), action: goBack)
+                        .help(backTitle).keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("EvidenceReturn")
+                    Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     Spacer(minLength: 0)
                     if papers.items.count > 1 {
                         movement(current, count: papers.items.count, move: focusPage)
                     }
-                    Button(sidebarString("Done")) {
-                        if let closeCanvas { closeCanvas() } else { expanded = false }
-                    }
-                    .keyboardShortcut(.cancelAction)
                 }
             }.padding(ReaderChrome.inset)
                 .background(.bar)
@@ -153,13 +183,12 @@ struct EvidencePages: View {
                         read: { id in
                             guard papers.excerpts.indices.contains(id), papers.excerpts[id] != nil else { return }
                             lens.activeID = id
-                            inspection = (papers.id, id)
+                            lens.inspection = (papers.id, id)
                         }
                     ) {
-                        graph(papers).environment(\.colorScheme, appearance)
+                        graph(papers).environment(\.colorScheme, appearance).fixedSize()
                     }
                     .id(papers.id)
-                    .id(appearance)
                     // The controls have their own unscaled space. Nothing on a
                     // zoomed or panned page can disappear behind the buttons.
                     if reading == nil { zoomControls.padding(.bottom, ReaderChrome.inset) }
@@ -169,11 +198,11 @@ struct EvidencePages: View {
                 .allowsHitTesting(reading == nil)
                 .accessibilityHidden(reading != nil)
                 if let reading, let document = papers.document(at: reading) {
-                    EvidenceDocumentView(document: document, size: textSize, back: { inspection = nil }) { delta in
+                    EvidenceDocumentView(document: document, size: textSize, back: goBack) { delta in
                         guard let page = papers.pages.first(where: { $0.contains(reading) }),
                             let position = page.firstIndex(of: reading), page.indices.contains(position + delta)
                         else { return }
-                        inspection = (papers.id, page[position + delta])
+                        lens.inspection = (papers.id, page[position + delta])
                     }
                     .padding(.horizontal, 8).padding(.top, 22).padding(.bottom, 8)
                     .background(EvidencePaper(dark: appearance == .dark))
@@ -189,9 +218,9 @@ struct EvidencePages: View {
             }
         }
         .environment(\.colorScheme, appearance)
+        .onChange(of: reading != nil) { onNavigation?() }
         .onAppear {
-            let start = closeCanvas == nil ? selected : initialIndex
-            if start > 0, related.indices.contains(start) { focusPage(start + 1) }
+            if initialIndex > 0, related.indices.contains(initialIndex) { focusPage(initialIndex + 1) }
         }
     }
 
@@ -199,33 +228,55 @@ struct EvidencePages: View {
         let position = String.localizedStringWithFormat(evidenceString("position"), id + 1, papers.items.count)
         guard let excerpt = papers.excerpts[id] else { return position + ", " + passageString("changed") }
         return [
-            position, "⁨" + path(papers.items[id]) + "⁩", proposalReviewString("line", excerpt.line),
+            position, name(papers.items[id], id: id), location(id, line: excerpt.line),
             String(excerpt.marked.characters),
         ].joined(separator: ", ")
     }
 
+    private func name(_ item: RelatedPassage, id: Int) -> String {
+        "⁨" + (citations.indices.contains(id) ? citations[id].name : path(item)) + "⁩"
+    }
+
+    private func location(_ id: Int, line: Int) -> String {
+        if citations.indices.contains(id) { return citations[id].location }
+        let label =
+            id == 0
+            ? revision ?? evidenceString("review") : evidenceString(suppliesDefinition ? "definition" : "related")
+        return label + " · " + proposalReviewString("line", line)
+    }
+
+    private func readsSnapshot(_ id: Int) -> Bool {
+        if citations.indices.contains(id) { return citations[id].kind != .file }
+        return id == 0 && revision != nil
+    }
+
     private func documentHeader(_ papers: EvidencePapers, id: Int) -> some View {
-        let name = "⁨" + path(papers.items[id]) + "⁩"
-        let line = proposalReviewString("line", papers.excerpts[id]?.line ?? 1)
-        let location = [id == 0 ? revision : nil, line].compactMap { $0 }.joined(separator: " · ")
+        let name = name(papers.items[id], id: id)
+        let location = location(id, line: papers.excerpts[id]?.line ?? 1)
+        let snapshot = readsSnapshot(id)
         return HStack(spacing: 6) {
-            Button {
-                openPage(id)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: name).font(.headline).lineLimit(1).truncationMode(.middle)
-                        Image(systemName: "arrow.up.forward").font(.caption)
-                    }
-                    Text(verbatim: location).font(.callout).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            let heading = VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(verbatim: name).font(.headline).lineLimit(1).truncationMode(.middle)
+                    if !snapshot { Image(systemName: "arrow.up.forward").font(.caption) }
                 }
-                .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+                Text(verbatim: location).font(.callout).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .buttonStyle(.link)
-            .help(name + " · " + location)
-            .accessibilityLabel([passageString("open"), name, location].joined(separator: ", "))
-            .layoutPriority(1)
+            .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+            if snapshot {
+                heading.help(name + " · " + location)
+            } else {
+                Button {
+                    openPage(id)
+                } label: {
+                    heading
+                }
+                .buttonStyle(.link)
+                .help(name + " · " + location)
+                .accessibilityLabel([passageString("open"), name, location].joined(separator: ", "))
+                .layoutPriority(1)
+            }
             Menu {
                 Picker(localized("Text Size"), selection: $textSize) {
                     ForEach(ReaderTextSize.allCases, id: \.rawValue) { size in
@@ -288,13 +339,9 @@ struct EvidencePages: View {
 
     private func decision(_ action: EvidenceAction) -> some View {
         let button = EvidenceButton(action: action, isFix: fix != nil) {
-            if let closeCanvas {
-                closeCanvas()
-                DispatchQueue.main.async { action.perform() }
-            } else {
-                afterDismissal = action.perform
-                expanded = false
-            }
+            stageDecision?(action)
+            closeCanvas?()
+            if stageDecision == nil { DispatchQueue.main.async { action.perform() } }
         }.fixedSize()
         return Group {
             if let fix, fixAction != nil || openDraft != nil || onReview != nil {
@@ -409,10 +456,12 @@ struct EvidencePages: View {
 
     private func openPage(_ id: Int) {
         guard id == 0 || related.indices.contains(id - 1) else { return }
+        if readsSnapshot(id) {
+            lens.viewport?.read(id)
+            return
+        }
         let passage = id == 0 ? source : related[id - 1]
-        if closeCanvas != nil { return onOpen(passage) }
-        destination = passage
-        expanded = false
+        onOpen(passage)
     }
 
     private func sheetPage(_ papers: EvidencePapers, ids: [Int]) -> some View {
@@ -439,20 +488,6 @@ struct EvidencePages: View {
         .background(EvidencePaper(dark: appearance == .dark))
     }
 
-    private func openAfterDismissal() {
-        inspection = nil
-        lens = EvidenceLens()
-        // SwiftUI invokes onDismiss while AppKit still reports an attached sheet.
-        // Let it detach before the navigation controller revalidates the original.
-        if let destination {
-            self.destination = nil
-            DispatchQueue.main.async { onOpen(destination) }
-        } else if let afterDismissal {
-            self.afterDismissal = nil
-            DispatchQueue.main.async { afterDismissal() }
-        }
-    }
-
     private var expandButton: some View {
         let showsPage = !launcherOnly && related.isEmpty
         let label = showsPage ? evidenceString("expand") : title
@@ -461,7 +496,6 @@ struct EvidencePages: View {
             ? "arrow.up.left.and.arrow.down.right"
             : related.isEmpty ? "doc.text.magnifyingglass" : "rectangle.split.2x1"
         return Button {
-            if launcherOnly { index = initialIndex }
             expand()
         } label: {
             Label(label, systemImage: symbol)
@@ -483,19 +517,21 @@ struct EvidencePages: View {
     }
 
     private func movement(_ position: Int, count: Int, move: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 4) {
-            ReviewIconButton(title: evidenceString("previous"), symbol: "chevron.backward") { move(position - 1) }
-                .disabled(position == 0)
-                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-                .accessibilityIdentifier("EvidencePrevious")
+        HStack(spacing: ReaderChrome.gap) {
             Text(verbatim: String.localizedStringWithFormat(overviewString("position"), position + 1, count))
-                .font(.callout.monospacedDigit()).fixedSize()
+                .monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 .accessibilityLabel(
                     String.localizedStringWithFormat(evidenceString("position"), position + 1, count))
-            ReviewIconButton(title: evidenceString("next"), symbol: "chevron.forward") { move(position + 1) }
-                .disabled(position + 1 >= count)
-                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                .accessibilityIdentifier("EvidenceNextMark")
+            HStack(spacing: 0) {
+                ReviewIconButton(title: evidenceString("previous"), symbol: "chevron.backward") { move(position - 1) }
+                    .disabled(position == 0)
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .accessibilityIdentifier("EvidencePrevious")
+                ReviewIconButton(title: evidenceString("next"), symbol: "chevron.forward") { move(position + 1) }
+                    .disabled(position + 1 >= count)
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .accessibilityIdentifier("EvidenceNextMark")
+            }.glassEffect(.regular, in: .capsule)
         }.fixedSize()
     }
 
@@ -536,11 +572,12 @@ struct EvidencePages: View {
         grouped: Bool = false, showsMetadata: Bool = true
     ) -> some View {
         if let excerpt {
-            let name = "⁨" + path(passage) + "⁩"
-            let location = proposalReviewString("line", excerpt.line)
-            let label =
-                id == 0
-                ? revision ?? evidenceString("review") : evidenceString(suppliesDefinition ? "definition" : "related")
+            let name = name(passage, id: id)
+            let location = location(id, line: excerpt.line)
+            let snapshot = expanded && readsSnapshot(id)
+            let read =
+                citations.indices.contains(id) && citations[id].kind == .excerpt
+                ? passageString("excerpt") : evidenceString("read")
             let heading = passage.heading?.trimmingCharacters(in: .whitespacesAndNewlines)
             let dark = appearance == .dark
             let ink = dark ? Color.white.opacity(0.94) : Color.black.opacity(0.92)
@@ -548,21 +585,16 @@ struct EvidencePages: View {
             let inset: CGFloat = expanded ? 25 : 12
             VStack(alignment: .leading, spacing: expanded ? 12 : 7) {
                 Button {
-                    if expanded && closeCanvas == nil {
-                        destination = passage
-                        self.expanded = false
-                    } else {
-                        onOpen(passage)
-                    }
+                    if expanded { openPage(id) } else { onOpen(passage) }
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 5) {
                             Image(systemName: "doc.text")
                             Text(verbatim: name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.forward").font(.caption)
+                            Image(systemName: snapshot ? "book" : "arrow.up.forward").font(.caption)
                         }.font(.system(size: 15, weight: .medium))
-                        Text(verbatim: label + " · " + location)
+                        Text(verbatim: location)
                             .font(.body).foregroundStyle(quiet)
                     }
                     .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
@@ -575,7 +607,7 @@ struct EvidencePages: View {
                 } action: { frame in
                     if expanded { lens.viewport?.linkFrames[id] = frame }
                 }
-                .accessibilityLabel([passageString("open"), name, label, location].joined(separator: ", "))
+                .accessibilityLabel([snapshot ? read : passageString("open"), name, location].joined(separator: ", "))
                 .help(name + " · " + location)
                 Rectangle().fill(quiet.opacity(0.22)).frame(height: 1)
                 VStack(alignment: .leading, spacing: expanded ? 12 : 7) {
@@ -612,7 +644,7 @@ struct EvidencePages: View {
                     Button {
                         lens.viewport?.read(id)
                     } label: {
-                        Label(evidenceString("read"), systemImage: "book")
+                        Label(read, systemImage: "book")
                             .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -622,7 +654,7 @@ struct EvidencePages: View {
                     } action: { frame in
                         lens.viewport?.readFrames[id] = frame
                     }
-                    .accessibilityLabel([evidenceString("read"), name, location].joined(separator: ", "))
+                    .accessibilityLabel([read, name, location].joined(separator: ", "))
                 }
                 if showsMetadata, !passage.metadata.isEmpty {
                     Rectangle().fill(quiet.opacity(0.22)).frame(height: 1)

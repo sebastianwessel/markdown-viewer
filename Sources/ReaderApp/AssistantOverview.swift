@@ -57,6 +57,7 @@ final class AssistantOverview: ObservableObject {
     }
     @Published var briefStatus: BriefStatus?
     var onBriefStatus: ((BriefStatus) -> Void)?
+    var presentCanvas: ((EvidencePages) -> Bool)?
     @Published var composingReply = false
     var grouped = false
     var isDiff = false
@@ -647,7 +648,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                     EvidencePages(
                         source: fix.source, related: [fix.evidence], suppliesDefinition: true, fix: fix,
                         onReview: { model.inspectKnowledgeFix(at: index, revision: revision) }, widget: true,
-                        embedded: true, openDraft: approve, fixAction: action
+                        embedded: true, openDraft: approve, fixAction: action, presentCanvas: model.presentCanvas
                     ) { passage in
                         model.inspectKnowledgeFix(at: index, revision: revision, passage: passage)
                     }
@@ -802,6 +803,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                     ?? passage.url.lastPathComponent
             },
             next: model.canReply(to: item) && !model.composingReply ? reply : nil, widget: true, embedded: true,
+            presentCanvas: model.presentCanvas,
             onOpen: { passage in
                 guard let offset = pages.firstIndex(where: { $0.sameSource(as: passage) }) else { return }
                 model.perform(.show, at: index, citation: offset, revision: revision)

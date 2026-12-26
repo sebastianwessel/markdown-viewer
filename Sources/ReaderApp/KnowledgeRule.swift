@@ -3,6 +3,14 @@ import Foundation
 /// Local clues for a side-by-side check. A difference is never proof of a conflict
 /// and never enough to pick an authoritative instruction or write a correction.
 struct KnowledgeRule {
+    /// Unrecognized headings can still identify different products or policies.
+    /// Keep a possible match visible, but do not call it a conflict or copy a
+    /// value across two different named subjects, even via an untitled page.
+    static func compatibleHeadings(_ passages: [RelatedPassage]) -> Bool {
+        let subjects = passages.compactMap { $0.heading?.lowercased() }
+        return Set(subjects).count <= 1
+    }
+
     /// Only an explicit placeholder or an explicitly required field is a gap.
     /// Blank optional cells, everyday prose, quoted code and ordinary labels
     /// introducing a list are insufficient evidence.

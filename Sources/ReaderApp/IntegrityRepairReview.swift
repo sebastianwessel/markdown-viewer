@@ -1,71 +1,50 @@
 import AppKit
 import ReaderRendering
-import SwiftUI
 
 @MainActor
 extension ReaderWindow {
-    func reviewIntegrityFix(_ issue: KnowledgeIndex.Issue, report: KnowledgeIntegrity) {
+    func reviewIntegrityFix(_ preview: IntegrityRepairPreview) {
+        let plan = preview.plan
+        let issue = plan.issue
+        let report = plan.report
         guard let host = window, host.attachedSheet == nil, let root = knowledgeRoot, root == report.index.root,
             let grant = ProjectFolderIdentity(root), let sessions = writingSessions,
-            report.issues.contains(where: { $0.fingerprint == issue.fingerprint }),
-            reviewDestination != .history, !reviewDestination.isReview
+            let folder = relatedPassages.folder, folder.isSelected(issue), folder.decision(for: issue) === preview,
+            preview.canApply, let index = preview.choice
         else { return }
         let session = knowledgeSession
         let destination = reviewDestination
-        let folder = relatedPassages.folder
+        let edits = preview.selected
+        preview.checking = true
+        preview.unavailable = false
         Task { [weak self] in
+            defer { preview.checking = false }
             guard let self else { return }
             @MainActor func current() -> Bool {
                 !Task.isCancelled && self.window === host && host.isVisible && host.attachedSheet == nil
                     && self.reviewDestination == destination && self.knowledgeSession === session
                     && self.knowledgeRoot == root && ProjectFolderIdentity(root) == grant
-                    && self.relatedPassages.folder === folder
+                    && self.relatedPassages.folder === folder && folder.isSelected(issue)
+                    && folder.decision(for: issue) === preview
             }
-            let plan: IntegrityRepair
-            if let prepared = folder?.preparedRepair(for: issue, matching: report) {
-                plan = prepared
-            } else {
-                plan = await Task.detached(priority: .userInitiated) {
-                    IntegrityRepair(issue: issue, report: report)
-                }.value
-            }
-            guard current(), folder?.isSelected(issue) == true else { return }
-            guard !plan.options.isEmpty else {
-                reviewTeamQuestion(issue)
-                return
-            }
-            let preview = IntegrityRepairPreview(plan: plan)
-            let response = await preview.present(in: host)
             guard current() else { return }
-            if response == .alertThirdButtonReturn, folder?.isSelected(issue) == true {
-                reviewTeamQuestion(issue)
-                return
-            }
-            guard response == .OK, let index = preview.choice else { return }
-            let edits = preview.selected
-            var prepared: [IntegrityRepair.Prepared]?
             let checked = await activity.check(knowledgeFixString("checking"), on: comparison.view) {
                 guard let latest = try? await session.reconcile(root, authorizedBy: grant), current() else {
-                    return false
+                    return nil as [IntegrityRepair.Prepared]?
                 }
-                prepared = await Task.detached(priority: .userInitiated) {
+                return await Task.detached(priority: .userInitiated) {
                     guard let fresh = try? report.rechecking(index: latest), plan.stillOffered(in: fresh, option: index)
                     else { return nil as [IntegrityRepair.Prepared]? }
                     return try? plan.prepare(index, wording: edits)
                 }.value
-                return prepared != nil
             }
-            guard current(), checked != nil else { return }
+            guard current(), let checked, preview.choice == index, preview.selected == edits else { return }
             do {
-                guard let prepared else { throw MarkdownDraft.Failure.conflict }
+                guard let prepared = checked else { throw MarkdownDraft.Failure.conflict }
                 try plan.open(prepared, from: self, sessions: sessions)
             } catch {
-                folder?.refresh()
-                let alert = NSAlert()
-                alert.messageText = knowledgeFixString("unavailable")
-                if let visible = host.tabGroup?.selectedWindow ?? self.window, visible.attachedSheet == nil {
-                    await alert.beginSheetModal(for: visible)
-                }
+                preview.unavailable = true
+                folder.refresh(background: true)
             }
         }
     }

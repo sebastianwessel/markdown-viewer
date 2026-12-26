@@ -496,18 +496,8 @@ extension KnowledgeFlowTests {
         review.selection = first.id
         try await captureExploreWindow(host, named: "atlas-fix")
         review.act(on: first)
-        try await wait { host.attachedSheet != nil }
-        let sheet = try XCTUnwrap(host.attachedSheet)
-        XCTAssertEqual(sheet.title, proposalReviewString("title"))
-        try await captureExploreWindow(sheet, named: "atlas-review-draft")
-        sheet.contentView?.layoutSubtreeIfNeeded()
-        let confirm = try XCTUnwrap(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: sheet.windowNumber, context: nil, characters: "\r",
-                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        XCTAssertTrue(sheet.performKeyEquivalent(with: confirm), "Return opens the reviewed draft")
         try await wait { opened?.writer?.hasChanges == true }
+        XCTAssertNil(host.attachedSheet, "The proposed correction was already reviewed beside its sources")
         let writer = try XCTUnwrap(opened?.writer)
         XCTAssertTrue(writer.editor.string.contains("Set the request timeout to 30 seconds."))
         try await captureExploreWindow(XCTUnwrap(opened?.window), named: "atlas-edit-draft")
@@ -536,12 +526,27 @@ extension KnowledgeFlowTests {
         XCTAssertEqual(disagreement.primaryAction, "ask")
         await review.prepareRepair(for: disagreement)
         XCTAssertTrue(review.offersOptions(disagreement))
-        let current = try XCTUnwrap(review.snapshot)
-        let report = try XCTUnwrap(KnowledgeIntegrity.review(disagreement, in: current))
-        XCTAssertFalse(try XCTUnwrap(review.preparedRepair(for: disagreement, matching: report)).options.isEmpty)
+        let decision = try XCTUnwrap(review.decision(for: disagreement))
+        XCTAssertTrue(review.conflict(for: disagreement))
+        XCTAssertNotNil(review.decisionSummary(for: disagreement))
+        XCTAssertNil(decision.choice)
+        review.selection = disagreement.id
+        try await captureExploreWindow(host, named: "atlas-choose")
+        let keepApproved = try XCTUnwrap(
+            decision.plan.options.firstIndex { $0.edits.first?.source.url == origin })
+        decision.choose(keepApproved)
+        XCTAssertTrue(decision.canApply)
+        XCTAssertNil(host.attachedSheet)
         XCTAssertTrue(disagreement.source.quote.contains("10 seconds"))
         XCTAssertTrue(disagreement.related.contains { $0.quote.contains("20 seconds") })
         try await captureExploreWindow(host, named: "atlas-different-rules")
+        owner.goBack(nil)
+        XCTAssertNil(review.selection)
+        XCTAssertEqual(review.query, "export timeout")
+        XCTAssertEqual(review.position, disagreement.id)
+        review.selection = disagreement.id
+        XCTAssertTrue(review.decision(for: disagreement) === decision)
+        XCTAssertEqual(decision.choice, keepApproved)
         review.query = "evening shift"
         let task = try XCTUnwrap(review.issues.first)
         XCTAssertEqual(task.primaryAction, "openTask")
@@ -567,6 +572,9 @@ extension KnowledgeFlowTests {
         let origin = try reader(root, file: file, width: 1200)
         let source = origin.readingSource
         let sibling = try ReaderWindow(root: root, document: nil)
+        let sessions = WritingSessions()
+        defer { withExtendedLifetime(sessions) {} }
+        sibling.writingSessions = sessions
         sibling.inheritProjectAccess(from: origin)
         defer {
             sibling.close()
@@ -606,6 +614,32 @@ extension KnowledgeFlowTests {
         let split = try XCTUnwrap(tab.contentViewController as? NSSplitViewController)
         XCTAssertTrue(try XCTUnwrap(split.splitViewItems.last).isCollapsed)
         XCTAssertEqual(view.bounds.width, sibling.comparison.view.safeAreaRect.width, accuracy: 1)
+        try await captureExploreWindow(tab, named: "review-dashboard")
+        let decisions = try XCTUnwrap(model.results.sections[.decisions])
+        XCTAssertNotNil(decisions.first?.conflictingValues)
+        model.filter = .decisions
+        XCTAssertEqual(model.issues.map(\.id), decisions.map(\.id))
+        XCTAssertNil(model.selection)
+        let conflict = try XCTUnwrap(model.issues.first)
+        model.selection = conflict.id
+        try await wait { model.decision(for: conflict) != nil }
+        let answer = try XCTUnwrap(model.decision(for: conflict))
+        XCTAssertNil(answer.choice)
+        try await captureExploreWindow(tab, named: "review-conflict")
+        let approved = try XCTUnwrap(answer.plan.options.firstIndex { $0.edits.first?.source.url == file })
+        answer.choose(approved)
+        try await captureExploreWindow(tab, named: "review-proposed")
+        if ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil {
+            let frame = tab.frame
+            tab.setContentSize(NSSize(width: tab.contentMinSize.width, height: 640))
+            try await captureExploreWindow(tab, named: "review-stack")
+            tab.setFrame(frame, display: true)
+        }
+        sibling.goBack(nil)
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.position, conflict.id)
+        XCTAssertEqual(model.filter, .decisions)
+        model.showAllResults()
         if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
             for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 tab.appearance = NSAppearance(named: appearance)
@@ -636,6 +670,50 @@ extension KnowledgeFlowTests {
 }
 
 extension KnowledgeFlowTests {
+    func testNextConflictPreparesItsOwnChoicesAndBackKeepsThePriorAnswer() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("Visitor desk.md")
+        let manual = root.appendingPathComponent("Staff handbook.md")
+        let first = """
+            Return visitor badges within 24 hours.
+
+            Keep parking receipts for 15 days.
+            """
+        let second = """
+            Return visitor badges within 48 hours.
+
+            Keep parking receipts for 45 days.
+            """
+        try Data(first.utf8).write(to: file)
+        try Data(second.utf8).write(to: manual)
+        let owner = try reader(root, file: nil)
+        let sessions = WritingSessions()
+        owner.writingSessions = sessions
+        defer { withExtendedLifetime(sessions) { owner.close() } }
+        owner.checkFolder(nil)
+        let model = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { model.snapshot != nil }
+        model.filter = .decisions
+        let start = try XCTUnwrap(model.issues.first)
+        let next = try XCTUnwrap(model.issues.dropFirst().first)
+        XCTAssertTrue(model.conflict(for: start) && model.conflict(for: next))
+        // Let the mounted detail prepare the choices just as it does on a click.
+        model.selection = start.id
+        try await wait { model.decision(for: start) != nil }
+        let choice = try XCTUnwrap(model.decision(for: start))
+        choice.choose(0)
+        model.advance(from: start, forward: true)
+        try await wait { model.decision(for: next) != nil }
+        let other = try XCTUnwrap(model.decision(for: next))
+        XCTAssertNil(other.choice)
+        XCTAssertEqual(other.plan.issue.id, next.id)
+        model.advance(from: next, forward: false)
+        XCTAssertTrue(model.decision(for: start) === choice)
+        XCTAssertEqual(choice.choice, 0)
+        XCTAssertEqual(try Data(contentsOf: file), Data(first.utf8))
+        XCTAssertEqual(try Data(contentsOf: manual), Data(second.utf8))
+    }
+
     func testBackgroundChangesPreserveSelectionAndDoNotRestartTheVisibleScan() async throws {
         let root = try folder()
         let file = root.appendingPathComponent("Departures.md")

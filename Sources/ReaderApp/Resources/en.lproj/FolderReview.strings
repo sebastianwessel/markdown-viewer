@@ -10,7 +10,7 @@
 "rechecked" = "The sources changed. Results are up to date.";
 "filter" = "Filter results";
 "reset" = "Show hidden results";
-"hide" = "Hide";
+"hide" = "Hide this finding";
 "all" = "All results";
 "links" = "Links to check";
 "task" = "Open tasks";

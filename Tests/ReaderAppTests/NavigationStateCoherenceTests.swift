@@ -615,7 +615,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
                     XCTAssertEqual(root, files.root)
                     verified = true
                 }
-                owner.reviewKnowledgeFix(fix, previewed: true)
+                owner.inspectKnowledgeFix(fix, passage: nil, previewed: true, stillActive: { true })
                 if author {
                     try await waitUntil { opened?.writer != nil }
                     let editor = try XCTUnwrap(opened?.writer)

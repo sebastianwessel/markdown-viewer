@@ -3,10 +3,10 @@
 "comments" = "拉取请求评论…";
 "createButton" = "在 GitHub 上继续";
 "loading" = "正在检查仓库…";
-"input" = "拉取请求编号或 GitHub 网址";
+"input" = "标题、作者、分支、拉取请求编号或链接";
 "retry" = "重试";
 "matches" = "开放的拉取请求";
-"manual" = "请输入 #42、pull/42 或 GitHub 拉取请求链接。";
+"noPullMatches" = "没有匹配的拉取请求。请尝试其他关键词或输入拉取请求编号。";
 "invalid" = "请输入拉取请求编号（如 #42），或粘贴 github.com 拉取请求链接。";
 "wrongRepository" = "此链接属于其他仓库。请打开该仓库，或输入上方仓库的拉取请求。";
 "detached" = "请在 Git 客户端中切换到要共享的分支后重试。";

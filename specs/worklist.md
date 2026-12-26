@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] Verify the [folder report and inline decisions](reader.md#folder-review), the return path through the papers and the searchable [pull request list](reader.md#reviewing-a-pull-request) in the app. See [checks and remaining manual coverage](verification.md#folder-decisions-and-source-navigation).
+
 - [x] [Recheck saved passages in Explore](verification.md#recheck-saved-passages-in-explore) after editing both the selection and its reference. Preserve the earlier conversation, retire outdated fixes and check for external edits when returning to a saved group.
 
 - [x] [Keep actions with their targets](native-review.md#keep-actions-with-their-targets) during a search, a first comment, interrupted gestures and a GitHub handoff. See [the verification record](verification.md#keep-actions-with-their-targets) for limits on desktop and accessibility checks.

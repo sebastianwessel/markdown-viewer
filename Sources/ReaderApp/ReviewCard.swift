@@ -68,6 +68,29 @@ private struct ReviewHover: ViewModifier {
     }
 }
 
+/// Show where Back leads. On a narrow page the label stays available to
+/// VoiceOver while the chevron keeps its full hit area.
+struct ReviewBackButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: "chevron.backward").fixedSize()
+                Image(systemName: "chevron.backward")
+            }
+            .padding(.horizontal, 5)
+            .frame(minWidth: ReaderChrome.actionSize, minHeight: ReaderChrome.actionSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .reviewHover()
+        .accessibilityLabel(localized("Back") + " · " + title)
+    }
+}
+
 /// Put the hit area inside the button so its keyboard ring, pointer and
 /// pressed state describe the same target, even for a small chevron.
 struct ReviewIconButton: View {

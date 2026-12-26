@@ -44,10 +44,24 @@ final class FolderReview: ObservableObject {
     }
     private func invalidateEvidence() {
         cachedResults = nil
+        for (key, state) in repairs {
+            switch state {
+            case .preparing(let task): task.cancel()
+            case .ready(let preview): pendingInputs[key] = preview.input
+            }
+        }
         if !repairs.isEmpty { repairs.removeAll() }
+        if snapshot == nil { pendingInputs.removeAll() }
     }
 
-    @Published private var repairs = [String: IntegrityRepair]()
+    private var pendingInputs = [String: IntegrityRepairPreview.Input]()
+
+    private enum RepairState {
+        case preparing(Task<IntegrityRepair?, Never>)
+        case ready(IntegrityRepairPreview)
+    }
+
+    @Published private var repairs = [String: RepairState]()
     private let preparation = FolderRepairPreparation()
     private var saveObservation: AnyCancellable?
 
@@ -60,7 +74,15 @@ final class FolderReview: ObservableObject {
         knowledgeString(integrity?.outgoing == true ? "outgoing" : "integrity")
     }
 
-    var filterTitle: String { filter == .integrity ? integrityTitle : knowledgeString(filter.rawValue) }
+    func title(for filter: Filter) -> String {
+        switch filter {
+        case .integrity: integrityTitle
+        case .clarification: knowledgeString("ready")
+        default: knowledgeString(filter.rawValue)
+        }
+    }
+
+    var filterTitle: String { title(for: filter) }
     var title: String {
         filter == .integrity ? integrityTitle + " · " + root.lastPathComponent : root.lastPathComponent
     }
@@ -111,7 +133,13 @@ final class FolderReview: ObservableObject {
             }
         }
     }
-    @Published var selection: String?
+    @Published var selection: String? {
+        didSet {
+            guard oldValue != selection else { return }
+            if selection != nil, !needsAttention { feedback = nil }
+            owner?.updateReturnTitle()
+        }
+    }
     @Published private(set) var changed = Set<String>() {
         didSet { cachedResults = nil }
     }
@@ -152,7 +180,7 @@ final class FolderReview: ObservableObject {
     }
 
     enum Filter: String, CaseIterable {
-        case all, integrity, clarification, links, task, changedCopy, topic, changes, team
+        case all, integrity, clarification, decisions, links, task, changedCopy, topic, changes, team
     }
 
     enum Group: String, CaseIterable {
@@ -165,6 +193,11 @@ final class FolderReview: ObservableObject {
         self.root = root
         identity = ProjectFolderIdentity(root)
         self.owner = owner
+    }
+
+    func presentCanvas(_ pages: EvidencePages) -> Bool {
+        guard visible, authorized, let owner else { return false }
+        return owner.presentEvidence(pages, returningTo: knowledgeString("check")) != nil
     }
 
     // A linked section that was emptied can only be recognized by comparing
@@ -193,6 +226,20 @@ final class FolderReview: ObservableObject {
         let next = forward ? index + 1 : index - 1
         guard current.indices.contains(next) else { return }
         selection = current[next].id
+    }
+
+    func exitCurrentLevel() {
+        if checking || checkingPassage {
+            stop()
+        } else if selection != nil {
+            returnToResults()
+        } else if !query.isEmpty {
+            query = ""
+        } else if filter != .all {
+            filter = .all
+        } else {
+            onClose?()
+        }
     }
 
     func returnToResults() {
@@ -227,7 +274,8 @@ final class FolderReview: ObservableObject {
                     guard [.missingLink, .missingHeading, .ambiguous].contains(item.kind) else { return false }
                 case .task: guard item.kind == .task else { return false }
                 case .changedCopy: guard [.changedCopy, .repeated].contains(item.kind) else { return false }
-                case .topic: guard item.kind == .topic else { return false }
+                case .decisions: guard item.group == .decisions else { return false }
+                case .topic: guard item.group == .topic else { return false }
                 case .changes:
                     guard affected(item) else { return false }
                 }
@@ -239,6 +287,13 @@ final class FolderReview: ObservableObject {
             }
         // Return and Previous/Next must follow the same order as the sections on screen.
         var groups = Dictionary(grouping: filtered, by: \.group)
+        // A verified disagreement deserves attention before speculative matches.
+        // Keep document order within each class and retain the saved-change priority.
+        if let decisions = groups[.decisions] {
+            groups[.decisions] =
+                decisions.filter { $0.conflictingValues != nil }
+                + decisions.filter { $0.conflictingValues == nil }
+        }
         if !changed.isEmpty {
             for (group, rows) in groups {
                 var priority = [KnowledgeIndex.Issue]()
@@ -292,11 +347,13 @@ final class FolderReview: ObservableObject {
     }
 
     func preparingOptions(_ issue: KnowledgeIndex.Issue) -> Bool {
-        isRepairCandidate(issue) && repairs[issue.fingerprint] == nil
+        if case .preparing = repairs[issue.fingerprint] { return true }
+        return false
     }
 
     func offersOptions(_ issue: KnowledgeIndex.Issue) -> Bool {
-        isRepairCandidate(issue) && repairs[issue.fingerprint]?.options.isEmpty == false
+        guard case .ready(let preview) = repairs[issue.fingerprint] else { return false }
+        return !preview.plan.options.isEmpty
     }
 
     func isRepairCandidate(_ issue: KnowledgeIndex.Issue) -> Bool {
@@ -321,21 +378,67 @@ final class FolderReview: ObservableObject {
         return KnowledgeIntegrity.review(issue, in: snapshot)
     }
 
-    func preparedRepair(for issue: KnowledgeIndex.Issue, matching report: KnowledgeIntegrity) -> IntegrityRepair? {
-        guard let prepared = repairs[issue.fingerprint],
-            prepared.report.index.generation == report.index.generation,
-            prepared.report.baseline.generation == report.baseline.generation
+    func conflict(for issue: KnowledgeIndex.Issue) -> Bool {
+        issue.conflictingValues != nil
+    }
+
+    func decisionSummary(for issue: KnowledgeIndex.Issue) -> String? {
+        guard let values = issue.conflictingValues, let peer = issue.related.first else { return nil }
+        let sameFileName = issue.source.url.lastPathComponent == peer.url.lastPathComponent
+        func source(_ row: RelatedPassage) -> String {
+            guard sameFileName else { return row.url.lastPathComponent }
+            guard let line = row.sourceLine else { return path(row) }
+            return path(row) + " · " + proposalReviewString("line", line)
+        }
+        if case .ready(let preview) = repairs[issue.fingerprint], let change = preview.plan.restoration {
+            if change.source.sameSource(as: issue.source), change.previous.quote == peer.quote {
+                return integrityAction("changedValue", source(issue.source), values.peer, values.source, source(peer))
+            }
+            if change.source.sameSource(as: peer), change.previous.quote == issue.source.quote {
+                return integrityAction("changedValue", source(peer), values.source, values.peer, source(issue.source))
+            }
+        }
+        return integrityAction("conflict", source(issue.source), values.source, source(peer), values.peer)
+    }
+
+    var canOpenDraft: Bool {
+        guard let owner, owner.writingSessions != nil else { return false }
+        return owner.reviewDestination != .history && !owner.reviewDestination.isReview
+    }
+
+    func decision(for issue: KnowledgeIndex.Issue) -> IntegrityRepairPreview? {
+        guard canOpenDraft, case .ready(let preview) = repairs[issue.fingerprint], !preview.plan.options.isEmpty
         else { return nil }
-        return prepared
+        return preview
+    }
+
+    func openDrafts(_ preview: IntegrityRepairPreview) {
+        let issue = preview.plan.issue
+        guard authorized, isSelected(issue), decision(for: issue) === preview, preview.canApply else { return }
+        owner?.reviewIntegrityFix(preview)
     }
 
     func prepareRepair(for issue: KnowledgeIndex.Issue) async {
-        guard let id = repairID(for: issue), authorized, visible, repairs[issue.fingerprint] == nil,
-            let report = repairReport(for: issue),
-            let plan = await preparation.plan(for: issue, report: report),
-            !Task.isCancelled, repairID(for: issue) == id, visible, authorized
-        else { return }
-        repairs[issue.fingerprint] = plan
+        let key = issue.fingerprint
+        guard !Task.isCancelled, let id = repairID(for: issue), authorized, visible else { return }
+        // The review owns a single request per finding, even if resizing or
+        // revisiting the detail recreates the SwiftUI task while it is running.
+        let request: Task<IntegrityRepair?, Never>
+        switch repairs[key] {
+        case .ready: return
+        case .preparing(let task): request = task
+        case nil:
+            guard let report = repairReport(for: issue) else { return }
+            request = Task { [preparation] in await preparation.plan(for: issue, report: report) }
+            repairs[key] = .preparing(request)
+        }
+        let result = await request.value
+        guard case .preparing(request) = repairs[key] else { return }
+        guard let plan = result, repairID(for: issue) == id, visible, authorized else {
+            repairs[key] = nil
+            return
+        }
+        repairs[key] = .ready(IntegrityRepairPreview(plan: plan, restoring: pendingInputs.removeValue(forKey: key)))
     }
 
     func savedPrivateQuestion() {
@@ -352,19 +455,19 @@ final class FolderReview: ObservableObject {
             && reviewEvidence.contains { $0.id == issue.id && $0.fingerprint == issue.fingerprint }
     }
 
-    func act(on issue: KnowledgeIndex.Issue, ask: Bool = false, previewed: Bool = false) {
+    func act(on issue: KnowledgeIndex.Issue, ask: Bool = false) {
         guard visible, authorized, let owner, owner.window?.attachedSheet == nil,
             isSelected(issue), let snapshot
         else { return }
-        guard ask || !preparingOptions(issue) else { return }
-        if ask || (isRepairCandidate(issue) && !offersOptions(issue)) {
-            owner.reviewTeamQuestion(issue)
-        } else if offersOptions(issue), let report = repairReport(for: issue) {
-            owner.reviewIntegrityFix(issue, report: report)
-        } else if snapshot.team.status(for: issue) != nil {
+        // Inline previews can only be accepted by their explicit draft action.
+        guard ask || (!preparingOptions(issue) && decision(for: issue) == nil) else { return }
+        if ask || isRepairCandidate(issue) || snapshot.team.status(for: issue) != nil {
             owner.reviewTeamQuestion(issue)
         } else if let fix = correction(for: issue) {
-            owner.reviewKnowledgeFix(fix, previewed: previewed)
+            guard canOpenDraft else { return }
+            owner.inspectKnowledgeFix(fix, passage: nil, previewed: true) { [weak self] in
+                self?.isSelected(issue) == true && self?.canOpenDraft == true
+            }
         } else if issue.kind == .task || issue.kind.isBroken {
             visit(issue, passage: issue.source, explore: false)
         } else {
@@ -381,7 +484,11 @@ final class FolderReview: ObservableObject {
 
     var canReset: Bool { !deferred.isEmpty }
     func hide(_ item: KnowledgeIndex.Issue) {
+        guard filter != .integrity, let index = issues.firstIndex(where: { $0.fingerprint == item.fingerprint }) else {
+            return
+        }
         deferred.insert(item.fingerprint)
+        position = issues.isEmpty ? nil : issues[min(index, issues.count - 1)].id
         selection = nil
     }
     func reset() {
@@ -570,6 +677,10 @@ final class FolderReview: ObservableObject {
             {
                 owner.integritySession.reconciled(changes.report, replacing: prior.report)
             }
+        }
+        if !pendingInputs.isEmpty {
+            let current = Set(next.issues.map(\.fingerprint)).union(changes?.issues.map(\.fingerprint) ?? [])
+            pendingInputs = pendingInputs.filter { current.contains($0.key) }
         }
         updateChanges(Set(owner.changedFiles.keys))
         guard let record = requestedQuestion, filter == .team else { return }

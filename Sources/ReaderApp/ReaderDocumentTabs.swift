@@ -143,7 +143,7 @@ extension ReaderWindow {
     func updateTabTitle() {
         guard let window else { return }
         let destination =
-            reviewContentTitle ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
+            visibleReviewTitle ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
         let location = documentURL.flatMap { tabTitles?.location(for: $0) }
         let edited = window.isDocumentEdited
         let tab = window.tab

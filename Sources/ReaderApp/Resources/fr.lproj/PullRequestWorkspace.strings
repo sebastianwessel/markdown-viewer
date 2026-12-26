@@ -3,10 +3,10 @@
 "comments" = "Commentaires de la demande de tirage…";
 "createButton" = "Continuer sur GitHub";
 "loading" = "Vérification du dépôt…";
-"input" = "Numéro de la demande de tirage ou URL GitHub";
+"input" = "Titre, auteur, branche, numéro ou lien de la demande";
 "retry" = "Réessayer";
 "matches" = "PR ouvertes";
-"manual" = "Saisissez #42, pull/42 ou un lien vers une demande de tirage GitHub.";
+"noPullMatches" = "Aucune demande trouvée. Modifiez la recherche ou saisissez un numéro.";
 "invalid" = "Saisissez un numéro de demande de tirage comme #42 ou collez un lien vers une demande sur github.com.";
 "wrongRepository" = "Ce lien concerne un autre dépôt. Ouvrez ce dépôt ou indiquez une demande de tirage du dépôt affiché ci-dessus.";
 "detached" = "Passez à la branche à partager dans votre client Git, puis réessayez.";

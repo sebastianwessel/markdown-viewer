@@ -70,13 +70,15 @@
             }
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            let sandbox = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent(suite, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: false)
             defer {
                 defaults.removePersistentDomain(forName: suite)
-                try? FileManager.default.removeItem(at: folder)
+                try? FileManager.default.removeItem(at: sandbox)
             }
+            let folder = sandbox.appendingPathComponent(atlas ? "Atlas" : "Documents", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let file: URL
             let reference: URL
             let original: Data
@@ -344,18 +346,17 @@
             try sendEvidenceClick(at: point, in: window)
             var button: NSButton?
             try await waitFor {
-                guard let content = owner.reviewContent, content.identifier?.rawValue == "ExplorePaperCanvas" else {
-                    return false
-                }
+                guard let content = owner.evidenceContent else { return false }
                 let views = self.descendants(content)
                 button = views.first { $0.identifier?.rawValue == "EvidenceReviewFix" } as? NSButton
                 return button?.isEnabled == true && views.contains { ($0 as? EvidenceViewport)?.pageFrames.count == 2 }
             }
             XCTAssertNil(window.attachedSheet)
-            XCTAssertEqual(owner.reviewContentTitle, evidenceString("compare"))
+            XCTAssertEqual(owner.visibleReviewTitle, evidenceString("compare"))
             try await captureExploreWindow(window, named: "atlas-approval")
             if editBoth {
-                owner.closeReviewBrief()
+                owner.goBack(nil)
+                XCTAssertNil(owner.evidenceContent)
                 try await reviewBothPassages(
                     in: owner, sessions: sessions, files: [file, reference], originals: [original, other])
                 return
@@ -379,7 +380,7 @@
                 target = draft
                 return draft
             }
-            let papers = try XCTUnwrap(owner.reviewContent)
+            let papers = try XCTUnwrap(owner.evidenceContent)
             let viewport = try XCTUnwrap(descendants(papers).compactMap { $0 as? EvidenceViewport }.first)
             let board = try XCTUnwrap(viewport.documentView)
             let link = try XCTUnwrap(viewport.linkFrames[0])
@@ -390,7 +391,7 @@
             XCTAssertEqual(visit.documentURL, file)
             visit.goBack(nil)
             try await waitFor { window.tabGroup?.selectedWindow === window }
-            XCTAssertTrue(owner.reviewContent === papers)
+            XCTAssertTrue(owner.evidenceContent === papers)
             XCTAssertTrue(owner.relatedPassages.list === list)
             visit.close()
             target = nil

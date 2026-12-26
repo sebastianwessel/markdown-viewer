@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 private enum QuestionDestination {
@@ -25,24 +26,28 @@ struct TeamQuestionRow: View {
 
     var body: some View {
         if let canShare {
-            ReviewResultRow {
-                summary
-            } actions: {
-                Button(knowledgeString("discussion"), action: open)
-                    .accessibilityLabel(knowledgeString("discussion") + " · " + item.question)
+            HStack(spacing: ReaderChrome.inset) {
+                discussion
+                Divider()
                 ShareQuestion(item: item).labelStyle(.iconOnly).disabled(!canShare)
-            }
+            }.reviewCard(selected: false)
         } else {
-            Button(action: open) {
-                HStack {
-                    summary
-                    Image(systemName: "chevron.forward").font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary).accessibilityHidden(true)
-                }
-                .padding(8)
-                .multilineTextAlignment(.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).reviewHover()
+            discussion
         }
+    }
+
+    private var discussion: some View {
+        Button(action: open) {
+            HStack {
+                summary
+                Image(systemName: "chevron.forward").font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .padding(8)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).reviewHover()
+        .help(knowledgeString("discussion"))
     }
 
     private var summary: some View {

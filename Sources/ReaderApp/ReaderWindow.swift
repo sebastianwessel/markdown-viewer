@@ -13,11 +13,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var outline: NSSplitViewItem { inspector.item }
     let reader: ReaderView
     let comparison: DocumentReviewSession
-    var reviewContent: NSView? {
+    var reviewSurface: ReviewContentSurface? {
         didSet { writer?.guidance?.updateVisibility() }
     }
     var workspaceDestination: ReaderWorkspaceDestination = .work
-    var suspendedBrief: (view: NSView, title: String, close: () -> Void)?
+    var suspendedBrief: ReviewContentSurface?
     private var workspaceCollapsedInspector = false
 
     func coverDocumentInspector(_ covered: Bool) {
@@ -34,8 +34,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         toolbarController.refreshWorkspace()
         writingChanged?()
     }
-    var reviewContentTitle: String?
-    var onCloseReviewContent: (() -> Void)?
     private lazy var toolbarController = ReaderToolbar(
         reader: self, files: contents, find: find, ask: #selector(askAssistant),
         comment: { [weak self] in self?.review?.makeCommentItem(identifier: $0) })
@@ -108,10 +106,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             updateReturnTitle()
         }
     }
-    private func updateReturnTitle() {
+    var activeFolderFinding: FolderReview? {
+        guard evidenceContent == nil, let report = reviewContent as? InspectorHost<FolderReviewPane>,
+            report.rootView.model.selection != nil
+        else { return nil }
+        return report.rootView.model
+    }
+
+    func updateReturnTitle() {
         let discovery = relatedPassages.hasReturn(history.current?.discoveryReturn)
         let title =
-            passageReturn?.title ?? sourceReturn?.title
+            evidenceContent?.rootView.backTitle
+            ?? (activeFolderFinding == nil ? nil : workspaceString("Overview"))
+            ?? passageReturn?.title ?? sourceReturn?.title
             ?? (discovery ? localized("Back") + " · " + passageString("related") : nil)
         toolbarController.setPassageReturn(title, canGoBack: history.canGoBack || backTab != nil)
     }
@@ -1635,6 +1642,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     @objc func goBack(_ sender: Any?) {
+        if let papers = evidenceContent {
+            if window?.attachedSheet == nil { papers.rootView.goBack() }
+            return
+        }
+        if let report = activeFolderFinding {
+            if window?.attachedSheet == nil { report.returnToResults() }
+            return
+        }
         if workspaceDestination != .work {
             showWorkspace(.work)
             return
@@ -2186,7 +2201,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             else { return }
             openTimeline(.init(source: source, range: item.sourceRange, question: question))
         case .compare(let items):
-            ReaderPassageSheet.compare(items, in: source, scope: scope, project: assistant.project, window: window)
+            guard
+                let pages = AssistantComparison.pages(
+                    items, in: source, scope: scope, document: assistant.sourceURL, project: assistant.project,
+                    open: { [weak assistant] item in _ = assistant?.onEvidence?(scope, [item], 0, true) }
+                )
+            else { return }
+            _ = presentEvidence(pages, returningTo: assistantString("Findings"))
         case .comment(let item, let body):
             if scope == .project {
                 guard let project = assistant.project, project.current,
@@ -2397,7 +2418,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         // refresh independently when the source tab takes focus.
         let reviewRevision = origin.pullReport?.input.id ?? origin.activeAssistant?.analysis.revision
         let visit = reviewVisit || (!chat && self !== origin && (origin.exploreActive || resumable))
-        let context = origin.reviewContentTitle ?? (resumable ? knowledgeString("check") : passageString("related"))
+        let context = origin.visibleReviewTitle ?? (resumable ? knowledgeString("check") : passageString("related"))
         let title = chat ? assistantString("Back to Assistant") : localized("Back") + " · " + context
         let investigation = visit ? origin.relatedPassages.investigationIdentity : nil
         let pinned = investigation != nil
@@ -2961,7 +2982,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case #selector(renameDocument(_:)), #selector(trashDocument(_:)): return movableDocument != nil
         case #selector(proposeDocument(_:)): return proposalDocument != nil
         case #selector(goBack(_:)):
-            return (passageReturn?.valid() == true || sourceReturn != nil || history.canGoBack || backTab != nil)
+            return
+                (evidenceContent != nil || activeFolderFinding != nil || passageReturn?.valid() == true
+                || sourceReturn != nil || history.canGoBack || backTab != nil)
                 && writer?.canPerformCommands != false
         case #selector(goForward(_:)):
             return (history.canGoForward || forwardTab != nil) && writer?.canPerformCommands != false

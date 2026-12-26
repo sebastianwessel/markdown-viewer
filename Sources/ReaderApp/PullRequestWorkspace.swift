@@ -27,7 +27,7 @@ final class PullRequestPanel: NSPanel {
 }
 
 @MainActor
-final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSMenuItemValidation {
+final class PullRequestWorkspace: NSObject, NSSearchFieldDelegate, NSWindowDelegate, NSMenuItemValidation {
     enum Action: String {
         case open, create, comments
         var title: String { pullRequestString(rawValue) }
@@ -51,11 +51,16 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         contentRect: NSRect(x: 0, y: 0, width: 560, height: 236),
         styleMask: [.titled], backing: .buffered, defer: false)
     private let heading = NSTextField(labelWithString: "")
-    private let input = NSTextField()
+    private let input = NSSearchField()
     private let mode = NSSegmentedControl(
         labels: [pullRequestString("changesTab"), pullRequestString("commentsTab")],
         trackingMode: .selectOne, target: nil, action: nil)
-    private let picker = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let picker = PullRequestList()
+    private let refresh = NSButton()
+    private let back = NSButton(title: pullRequestString("matches"), target: nil, action: nil)
+    private var target: PullRequestTarget?
+    private var enteredReference = false
+    private var didDiscover = false
     private let detail = NSTextField(labelWithString: "")
     private let status = ReviewStatusLine(
         width: 520 - ReaderChrome.actionSize - ReaderChrome.gap, outcomeIdentifier: "pullRequest.outcome")
@@ -169,7 +174,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         filter.action = #selector(filterComments)
         panel.title = action.title
         heading.font = ReviewSheetLayout.headingFont
-        detail.font = ReviewSheetLayout.pathFont
+        detail.font = action == .create ? ReviewSheetLayout.pathFont : .systemFont(ofSize: NSFont.systemFontSize)
         detail.textColor = .secondaryLabelColor
         heading.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingTail
@@ -181,11 +186,25 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         mode.target = self
         mode.action = #selector(changeMode)
         mode.isHidden = true
-        picker.addItem(withTitle: pullRequestString("matches"))
-        picker.isHidden = true
-        // Long titles belong in the pull-down menu, never in the number field's space.
-        picker.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
-        picker.setAccessibilityLabel(pullRequestString("matches"))
+        picker.onSelection = { [weak self] pull in
+            guard let self, !picker.scroll.isHidden else { return }
+            edited = true
+            if enteredReference { input.stringValue = "" }
+            updateSelection(known: pull)
+        }
+        picker.onOpen = { [weak self] in
+            guard let self, download == nil else { return }
+            confirm()
+        }
+        ReviewSheetLayout.symbol(refresh, title: pullRequestString("refresh"), image: "arrow.clockwise")
+        refresh.target = self
+        refresh.action = #selector(refreshPulls)
+        refresh.isEnabled = false
+        back.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: nil)
+        back.imagePosition = .imageLeading
+        back.target = self
+        back.action = #selector(backToPulls)
+        back.isHidden = true
         primary.target = self
         primary.action = #selector(confirm)
         primary.isEnabled = false
@@ -199,7 +218,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             leading: [browser], cancel: cancel, primary: primary)
         entry.orientation = .horizontal
         entry.addArrangedSubview(input)
-        entry.addArrangedSubview(picker)
+        entry.addArrangedSubview(refresh)
         input.setContentHuggingPriority(.defaultLow, for: .horizontal)
         input.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let stack = NSStackView()
@@ -211,7 +230,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
             rows.append(NSStackView(views: [heading, NSView(), mode]))
-            rows.append(entry)
+            rows.append(contentsOf: [entry, picker.scroll])
         }
         if action == .create {
             rows.append(detail)
@@ -221,7 +240,10 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             checkout.isHidden = true
             detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            rows.append(NSStackView(views: [detail, NSView(), checkout]))
+            let identity = NSStackView(views: [back, detail, NSView(), checkout])
+            identity.setHuggingPriority(.required, for: .vertical)
+            rows.append(identity)
+            comments.isHidden = true
         }
         rows.append(status)
         if action == .create {
@@ -262,7 +284,15 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         }
     }
 
+    @objc private func refreshPulls() {
+        guard refresh.isEnabled, !entry.isHidden else { return }
+        edited = true
+        load()
+    }
+
     private func load() {
+        discovery?.cancel()
+        refresh.isEnabled = false
         heading.stringValue = pullRequestString("loading")
         status.message = ""
         detail.stringValue = ""
@@ -276,7 +306,13 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         }
         status.indicate(heading.stringValue)
         discovery = Task {
-            defer { if !Task.isCancelled { status.indicate(nil) } }
+            var checkedOrigin = false
+            defer {
+                if !Task.isCancelled {
+                    status.indicate(nil)
+                    refresh.isEnabled = true
+                }
+            }
             do {
                 if action == .create {
                     let draft = try await client.preparePullRequest()
@@ -314,12 +350,22 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 }
                 let origin = try await client.origin()
                 try Task.checkCancellation()
+                checkedOrigin = true
+                if let repository, repository.caseInsensitiveCompare(origin) != .orderedSame {
+                    clearRepository()
+                    input.stringValue = ""
+                }
                 repository = origin
                 heading.stringValue = origin
                 heading.toolTip = origin
                 mode.isHidden = false
                 if let selectedPull, !edited, action == .open {
                     self.selectedPull = nil
+                    guard selectedPull.belongs(to: origin) else {
+                        updateSelection()
+                        showError(GitHubReviewError.stale)
+                        return
+                    }
                     input.stringValue = "#\(selectedPull.number)"
                     updateSelection(known: selectedPull, loading: true)
                     let target = try PullRequestTarget(input: input.stringValue, repository: origin)
@@ -332,7 +378,6 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                         showError(GitHubReviewError.stale)
                         return
                     }
-                    input.stringValue = "#\(preferredPull.number)"
                     updateSelection(known: preferredPull, loading: action == .comments)
                     if action == .comments {
                         if let list = initialComments, list.conversation != nil,
@@ -349,38 +394,26 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                             showComments(cached)
                             return
                         }
-                        lookup(try PullRequestTarget(input: input.stringValue, repository: origin))
+                        if let target { lookup(target) }
                         return
                     }
                 } else {
-                    updateSelection()
-                    guard input.stringValue.isEmpty else { return }
-                    detail.stringValue = pullRequestString("finding")
+                    updateSelection(known: displayedPull)
                 }
-                status.indicate(pullRequestString("finding"))
-                // HEAD is a convenience for suggestions, never a comparison endpoint.
+                status.working(pullRequestString("finding"))
+                // HEAD only ranks the local list. Opening still checks the current revisions.
                 let head = try? await client.git(["rev-parse", "--verify", "HEAD^{commit}"])
+                try Task.checkCancellation()
                 let available = try await client.openPulls(in: origin)
                 try Task.checkCancellation()
+                didDiscover = true
                 let matches = available.filter { $0.head.sha == head }
                 pulls = matches + available.filter { $0.head.sha != head }
-                for pull in pulls {
-                    picker.addItem(withTitle: "#\(pull.number)  \(pull.title.prefix(72))")
-                    picker.lastItem?.target = self
-                    picker.lastItem?.action = #selector(pick(_:))
-                    picker.lastItem?.tag = pull.number
-                }
-                picker.toolTip = pullRequestString("matches")
-                if !edited && input.stringValue.isEmpty, matches.count == 1 || pulls.count == 1, let first = pulls.first
-                {
-                    input.stringValue = "#\(first.number)"
-                    input.selectText(nil)
-                }
-                updateSelection()
-                if input.stringValue.isEmpty, matches.count > 1 {
+                let selected = pulls.first { $0.number == target?.number }
+                let suggest = !edited && target == nil && (matches.count == 1 || pulls.count == 1)
+                updateSelection(known: suggest ? pulls.first : selected, filtering: target == nil)
+                if target == nil, input.stringValue.isEmpty, matches.count > 1 {
                     status.message = gitHubReviewString("multiplePulls")
-                } else if input.stringValue.isEmpty && pulls.isEmpty {
-                    status.message = localized("emptyPulls", table: "RepositoryNavigation")
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -395,7 +428,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                         return
                     }
                 #endif
-                if repository == nil {
+                if !checkedOrigin {
+                    if action != .create { clearRepository() }
                     entry.isHidden = true
                     heading.stringValue = action.title
                     detail.stringValue = client.root.path
@@ -410,14 +444,30 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     }
                     showError(error)
                 } else {
-                    let reason = error as? GitHubReviewError ?? .cannotRead
-                    if input.stringValue.isEmpty {
-                        detail.stringValue = pullRequestString("manual")
-                        showError(reason)
-                    }
+                    // A failed refresh must not silently replace the user's selection.
+                    updateSelection(known: displayedPull)
+                    showError(error)
                 }
             }
         }
+    }
+
+    // A failed list request can leave useful rows available. A changed or
+    // missing repository invalidates every row, including browser actions.
+    private func clearRepository() {
+        clearIdentity()
+        target = nil
+        repository = nil
+        didDiscover = false
+        pulls.removeAll()
+        picker.display([], selected: nil)
+        picker.scroll.isHidden = true
+        mode.isHidden = true
+        browser.isHidden = true
+        detail.isHidden = false
+        heading.toolTip = nil
+        primary.isEnabled = false
+        sizeForComments(false)
     }
 
     @objc private func changeMode() {
@@ -425,56 +475,92 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         action = mode.selectedSegment == 0 ? .open : .comments
         panel.title = action.title
         updateSelection(known: displayedPull)
-        if action == .comments { loadSelectedComments() }
+        if action == .comments, let target { lookup(target) }
     }
 
-    @objc private func pick(_ item: NSMenuItem) {
-        guard validateMenuItem(item), !picker.isHidden else { return }
-        edited = true
-        input.stringValue = "#\(item.tag)"
-        updateSelection()
-        if action == .comments { loadSelectedComments() }
-    }
-
-    private func loadSelectedComments() {
-        guard let repository, let target = try? PullRequestTarget(input: input.stringValue, repository: repository)
-        else { return }
-        lookup(target)
+    @objc private func backToPulls() {
+        guard back.isEnabled else { return }
+        updateSelection(known: displayedPull)
+        if !didDiscover { refreshPulls() }
+        panel.makeFirstResponder(input)
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        guard notification.object as? NSSearchField === input, input.isEnabled,
+            (input.currentEditor() as? NSTextView)?.hasMarkedText() != true
+        else { return }
         edited = true
-        updateSelection()
+        updateSelection(filtering: true)
     }
 
-    private func updateSelection(known: GitHubReviewClient.Pull? = nil, loading: Bool = false) {
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard control === input, input.isEnabled, !textView.hasMarkedText() else { return false }
+        switch command {
+        case #selector(NSResponder.moveDown(_:)): return picker.moveSelection(by: 1)
+        case #selector(NSResponder.moveUp(_:)): return picker.moveSelection(by: -1)
+        case #selector(NSResponder.insertNewline(_:)):
+            guard primary.isEnabled else { return false }
+            confirm()
+            return true
+        default: return false
+        }
+    }
+
+    private func updateSelection(
+        known: GitHubReviewClient.Pull? = nil, loading: Bool = false, filtering: Bool = false
+    ) {
         guard let repository else { return }
         displayedComments = nil
         download = nil
+        target = nil
+        enteredReference = false
         filter.isHidden = true
         filter.stringValue = ""
         comments.rootView = nil
-        // Preserve the expanded comments pane while changing a number or
-        // choosing another PR. Collapse only on an explicit return to Changes.
-        if action == .open { sizeForComments(false) }
-        let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        picker.isHidden = pulls.isEmpty
+        comments.isHidden = true
+        entry.isHidden = false
+        back.isHidden = true
         primary.title = action == .open ? gitHubReviewString("Compare") : pullRequestString("commentsButton")
         primary.isEnabled = false
         browser.isHidden = true
-        status.showHint(action == .open ? gitHubReviewString("compareHelp") : pullRequestString("commentsHelp"))
-        detail.stringValue = pullRequestString("manual")
+        detail.isHidden = true
+        detail.stringValue = ""
         detail.toolTip = nil
-        guard !text.isEmpty else { return clearIdentity() }
+        picker.scroll.isHidden = pulls.isEmpty
+        status.showHint(action == .open ? gitHubReviewString("compareHelp") : pullRequestString("commentsHelp"))
+        let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        defer { sizeForComments(false) }
         do {
-            let target = try PullRequestTarget(input: text, repository: repository)
+            switch try PullRequestQuery(text, repository: repository, pulls: pulls) {
+            case .reference(let reference):
+                enteredReference = true
+                target = reference
+                picker.display(pulls, selected: reference.number)
+            case .results(let results):
+                // A title, branch or author can change while the list is refreshing.
+                // Never activate an invisible row or silently substitute another PR.
+                let visible = known.flatMap { pull in
+                    !didDiscover || results.contains { $0.number == pull.number } ? pull : nil
+                }
+                let selected = visible ?? (filtering && !text.isEmpty && results.count == 1 ? results.first : nil)
+                picker.display(results, selected: selected?.number)
+                if let selected {
+                    target = try PullRequestTarget(input: "#\(selected.number)", repository: repository)
+                } else if results.isEmpty, didDiscover {
+                    status.showHint(
+                        text.isEmpty
+                            ? localized("emptyPulls", table: "RepositoryNavigation")
+                            : pullRequestString("noPullMatches"))
+                }
+            }
+            guard let target else { return clearIdentity() }
             if let pull = known ?? pulls.first(where: { $0.number == target.number }) ?? displayedPull,
                 pull.number == target.number
             {
-                // Automatic lookups check revisions themselves and may need a fetch on failure.
                 showIdentity(pull, canCheckOut: loading ? true : nil)
             } else {
                 clearIdentity()
+                detail.isHidden = false
                 detail.stringValue = "\(repository)#\(target.number)"
                 checkout.isHidden = branchAction == nil
             }
@@ -482,6 +568,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             browser.isHidden = false
         } catch {
             clearIdentity()
+            enteredReference = true
+            picker.display(pulls, selected: nil)
             showError(error)
         }
     }
@@ -493,8 +581,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     private func showIdentity(_ pull: GitHubReviewClient.Pull, canCheckOut: Bool? = nil) {
-        detail.stringValue = "#\(pull.number) · \(pull.head.ref) → \(pull.base.ref) · \(pull.title)"
-        detail.toolTip = detail.stringValue
+        detail.isHidden = !picker.scroll.isHidden && picker.table.selectedRow >= 0
+        detail.stringValue = "#\(pull.number) · \(pull.title)"
+        detail.toolTip = "\(detail.stringValue) · \(pull.head.ref) → \(pull.base.ref)"
         guard displayedPull != pull || canCheckOut != nil else { return }
         clearIdentity()
         displayedPull = pull
@@ -515,7 +604,11 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
 
     private func sizeForComments(_ visible: Bool) {
         let availableHeight = (panel.sheetParent?.contentView?.bounds.height ?? 590) - 30
-        let height: CGFloat = visible ? min(560, max(400, availableHeight)) : 236
+        let limit = min(560, max(400, availableHeight))
+        // Reserve room for the original list while filtering. Keep the primary
+        // action in place when a search narrows the rows or a number is pasted.
+        let pickerHeight = picker.scroll.isHidden ? 236 : 212 + picker.height(for: pulls.count)
+        let height: CGFloat = visible ? limit : min(limit, pickerHeight)
         guard panel.contentLayoutRect.height != height else { return }
         panel.setContentSize(NSSize(width: 560, height: height))
     }
@@ -530,6 +623,10 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         let earlier = replySession.earlierDrafts(for: list)
         filter.stringValue = drafts === filteredDrafts ? lastFilter : ""
         setBusy(false)
+        picker.scroll.isHidden = true
+        entry.isHidden = true
+        back.isHidden = false
+        comments.isHidden = !list.hasMessages && earlier.isEmpty
         showIdentity(list.pull, canCheckOut: list.canCheckOut)
         filter.isHidden = !list.hasMessages
         primary.title = pullRequestString("refresh")
@@ -636,15 +733,13 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(pick(_:)) {
-            return picker.isEnabled && item.menu === picker.menu && pulls.contains { $0.number == item.tag }
-        }
-        return item.action == #selector(findInDocument(_:)) && !filter.isHidden
+        let canSearch = !filter.isHidden || (didDiscover && !entry.isHidden && input.isEnabled)
+        return item.action == #selector(findInDocument(_:)) && canSearch
             && item.tag == NSTextFinder.Action.showFindInterface.rawValue
     }
 
     @objc func findInDocument(_ sender: NSMenuItem) {
-        if validateMenuItem(sender) { filter.selectText(nil) }
+        if validateMenuItem(sender) { (filter.isHidden ? input : filter).selectText(nil) }
     }
 
     @objc private func confirm() {
@@ -658,9 +753,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             if let pushed { publish(pushed) } else { openGitHub() }
             return
         }
-        guard let repository else { return }
+        guard let target else { return }
         do {
-            let target = try PullRequestTarget(input: input.stringValue, repository: repository)
             if let download {
                 guard download.number == target.number, download.belongs(to: target.repository) else {
                     throw GitHubReviewError.stale
@@ -721,7 +815,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
 
     private func setBusy(_ busy: Bool) {
         mode.isEnabled = !busy
-        picker.isEnabled = !busy && !pulls.isEmpty
+        picker.table.isEnabled = !busy
+        back.isEnabled = !busy
+        refresh.isEnabled = !busy
         input.isEnabled = !busy
         checkout.isEnabled = !busy
         browser.isEnabled = !busy
@@ -730,9 +826,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     @objc private func checkoutSelected() {
-        guard let repository, checkout.isEnabled, !checkout.isHidden,
-            let target = try? PullRequestTarget(input: input.stringValue, repository: repository)
-        else { return }
+        guard let target, checkout.isEnabled, !checkout.isHidden else { return }
         lookup(target, switchBranch: true)
     }
 
@@ -747,7 +841,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         let loading = action == .comments && comment == nil
         status.working(
             switchBranch
-            ? pullRequestString("checkingPRBranch")
+                ? pullRequestString("checkingPRBranch")
                 : loading ? pullRequestString("loadingComments") : gitHubReviewString("Checking the current revision…"))
         request = Task {
             defer {
@@ -865,8 +959,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 url = createdURL
             } else if let creation {
                 url = creation.url
-            } else if let repository {
-                url = try PullRequestTarget(input: input.stringValue, repository: repository).conversation
+            } else if let target {
+                url = target.conversation
             } else {
                 return
             }

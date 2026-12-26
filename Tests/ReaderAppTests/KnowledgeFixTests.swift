@@ -161,7 +161,7 @@ final class KnowledgeFixTests: XCTestCase {
         }
         let host = try XCTUnwrap(reader.window)
         for response in [NSApplication.ModalResponse.cancel, .OK] {
-            reader.reviewKnowledgeFix(fix)
+            reader.inspectKnowledgeFix(fix, passage: nil, stillActive: { true })
             for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
             let sheet = try XCTUnwrap(host.attachedSheet)
             XCTAssertEqual(sheet.title, proposalReviewString("title"))

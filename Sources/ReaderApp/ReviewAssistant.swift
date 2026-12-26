@@ -919,6 +919,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private func configureOverview(_ model: AssistantOverview) {
+        model.presentCanvas = { [weak self, weak model] pages in
+            guard let self, self.analysis === model, !self.closed, let owner = self.knowledgeOwner else { return false }
+            var presentation = pages
+            if self.comparing { presentation.revision = assistantString(Scope.current.rawValue) }
+            return owner.presentEvidence(presentation, returningTo: assistantString("Findings")) != nil
+        }
         model.onBriefStatus = { [weak self, weak model] status in
             guard let self, let model, model === self.analysis, self.navigation.hasBrief, !self.closed,
                 !self.isShowingChat, model.briefStatus == status

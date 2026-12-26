@@ -17,6 +17,7 @@ struct KnowledgeTopics {
         let task: String?
         let header: RelatedPassage?
         let technical: Bool
+        let scopeIsKnown: Bool
         let rule: KnowledgeRule?
         var links: [RelatedPassage]
 
@@ -28,6 +29,7 @@ struct KnowledgeTopics {
             self.task = task
             self.header = header
             self.technical = technical
+            scopeIsKnown = scope != nil
             self.links = links
             let raw = task ?? passage.quote
             // Destinations and repeated path components are not subject words.
@@ -90,6 +92,17 @@ struct KnowledgeTopics {
                 rows.append(header)
             }
             rows.append(passage)
+        }
+
+        /// A stronger claim than topical similarity. Only quote values for the
+        /// same instruction and scope, with all other source text intact.
+        func conflictingValues(with other: Entry) -> (source: String, peer: String)? {
+            guard scopeIsKnown, other.scopeIsKnown, KnowledgeRule.compatibleHeadings([passage, other.passage]),
+                let context = rule?.numericContext,
+                context == other.rule?.numericContext,
+                let pair = KnowledgeRule.alternatives(in: [passage.quote, other.passage.quote], requireSameFrame: true)
+            else { return nil }
+            return (pair[0], pair[1])
         }
 
         func relation(to other: Entry) -> (KnowledgeIndex.Kind, Int)? {
@@ -241,13 +254,16 @@ struct KnowledgeTopics {
             else { continue }
             // Every group starts with opposing statements. This keeps both
             // alternatives visible, including when a discussion fills up.
+            let conflict = entries[first].conflictingValues(with: entries[alternate])
             let peers = copies.filter { $0 != first && $0 != alternate }
             var remaining = peers[...]
             while !remaining.isEmpty {
                 try Task.checkCancellation()
                 let batch = remaining.prefix(Self.supportingPassages - 1)
                 let rows = [entries[alternate].passage] + batch.map { entries[$0].passage }
-                review.record(.changedCopy, entries[first].label, entries[first].passage, rows, repeatedRule: context)
+                review.record(
+                    .changedCopy, entries[first].label, entries[first].passage, rows, repeatedRule: context,
+                    conflictingValues: conflict)
                 remaining = remaining.dropFirst(batch.count)
             }
             grouped.formUnion(copies)
@@ -346,7 +362,13 @@ struct KnowledgeTopics {
                 let counterpart = rows.remove(at: index)
                 rows.insert(counterpart, at: 0)
             }
-            review.record(kind, seed.label, seed.passage, rows)
+            var conflict: (source: String, peer: String)?
+            if kind == .changedCopy, let first = related.first,
+                rows.first?.sameSource(as: entries[first.index].passage) == true
+            {
+                conflict = seed.conflictingValues(with: entries[first.index])
+            }
+            review.record(kind, seed.label, seed.passage, rows, conflictingValues: conflict)
         }
     }
 }

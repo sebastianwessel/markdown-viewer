@@ -58,9 +58,6 @@ final class FolderReviewAccessTests: XCTestCase {
             XCTAssertEqual(model.query, "Öffnungs")
             XCTAssertEqual(model.selection, issue.id)
             try await captureExploreWindow(panelWindow, named: "folder-detail-\(width)")
-            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-            for _ in 0..<100 where !model.query.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-            XCTAssertEqual(model.query, "")
             XCTAssertTrue(owner.exploreActive)
             XCTAssertNil(owner.documentURL)
             XCTAssertNil(owner.relatedPassages.chat)
@@ -72,6 +69,19 @@ final class FolderReviewAccessTests: XCTestCase {
                 XCTAssertEqual(model.selection, issue.id)
                 XCTAssertFalse(host.visibleRect.isEmpty)
             }
+            let escape = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panelWindow.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            panelWindow.sendEvent(escape)
+            for _ in 0..<100 where model.selection != nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNil(model.selection, "Escape should return to the same filtered overview")
+            XCTAssertEqual(model.query, "Öffnungs")
+            XCTAssertTrue(owner.exploreActive)
+            panelWindow.sendEvent(escape)
+            for _ in 0..<100 where !model.query.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(model.query, "")
             let first = try XCTUnwrap(model.issues.first)
             let last = try XCTUnwrap(model.issues.last)
             let previous = try XCTUnwrap(model.issues.dropLast().last)
@@ -97,6 +107,13 @@ final class FolderReviewAccessTests: XCTestCase {
             model.showAllResults()
             XCTAssertEqual(model.filter, .all)
             XCTAssertEqual(model.query, "")
+            XCTAssertEqual(model.issues.map(\.id), allIDs)
+            model.selection = issue.id
+            model.hide(issue)
+            XCTAssertTrue(model.canReset)
+            XCTAssertNil(model.selection)
+            XCTAssertFalse(model.issues.contains { $0.id == issue.id })
+            model.reset()
             XCTAssertEqual(model.issues.map(\.id), allIDs)
         }
     }

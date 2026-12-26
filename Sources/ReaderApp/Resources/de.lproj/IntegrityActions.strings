@@ -5,3 +5,9 @@
 "retry" = "Prüfung fehlgeschlagen · Erneut prüfen";
 "which" = "Welche Anweisung soll gelten?";
 "restore" = "Früheren Wortlaut wiederherstellen";
+"conflict" = "Für dieselbe Anweisung nennt %@ den Wert „%@“ und %@ den Wert „%@“.";
+"custom" = "Selbst formulieren";
+"customHint" = "Nur geänderte Textstellen öffnen sich als Entwurf.";
+"changedValue" = "In %@ wurde „%@“ in „%@“ geändert. In %@ steht noch der frühere Wert.";
+"update" = "%@ aktualisieren";
+"draftHint" = "Prüfe die Änderungen vor dem Sichern oder mache sie rückgängig.";

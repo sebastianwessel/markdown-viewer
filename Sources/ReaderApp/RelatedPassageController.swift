@@ -408,8 +408,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         suspended = true
     }
 
-    func resumeSourcePopover() {
-        guard suspended, let request = popoverRequest, let list, let owner, let host = owner.window,
+    func resumeSourcePopover(afterRestoring decision: EvidenceAction? = nil) {
+        guard suspended, paperView == nil, let request = popoverRequest, let list, let owner, let host = owner.window,
             host.tabGroup == nil || host.tabGroup?.selectedWindow === host
         else { return }
         suspended = false
@@ -417,7 +417,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let text = owner.writer?.visibleText ?? owner.comparison.focusedReader.textView
         if isPinned { list.unmount() }
         list.fail(relatedString("searching"))
-        load(request, restoring: savedResults)
+        load(request, restoring: savedResults, afterRestoring: decision)
         presentPopover(list, over: text, size: NSSize(width: 456, height: 510), resuming: true)
     }
 
@@ -814,23 +814,28 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     private func closePapers() {
-        if let paperView, owner?.reviewContent === paperView { owner?.closeReviewBrief() }
+        if let paperView { owner?.dismissEvidence(paperView) }
     }
 
     private func showPapers(_ pages: EvidencePages, in content: RelatedPassageList) -> Bool {
-        guard let owner, let window = owner.window, content.view.window === window,
-            window.attachedSheet == nil, owner.writer == nil,
-            owner.reviewContent == nil || owner.reviewContent === paperView
+        guard let owner, let window = owner.window, window.attachedSheet == nil,
+            content.view.window === window || popover?.contentViewController === content
         else { return false }
-        let canvas = pages.canvas(close: { [weak self] in self?.closePapers() }, open: pages.onOpen)
-        let host = NSHostingView(rootView: canvas)
-        host.sizingOptions = []
-        host.identifier = .init("ExplorePaperCanvas")
-        owner.presentReviewBrief(host, title: evidenceString(pages.related.isEmpty ? "context" : "compare")) {
-            [weak self] in self?.paperView = nil
+        var presentation = pages
+        var pending: EvidenceAction?
+        if popover != nil {
+            // Closing the canvas rebuilds a narrow popover's source list.
+            // Keep the decision with this presentation until its checks finish.
+            presentation.stageDecision = { pending = $0 }
+            suspendSourcePopover()
         }
-        paperView = host
-        return true
+        paperView = owner.presentEvidence(presentation, returningTo: passageString("related")) { [weak self] in
+            self?.paperView = nil
+            self?.resumeSourcePopover(afterRestoring: pending)
+            pending = nil
+        }
+        if paperView == nil { resumeSourcePopover() }
+        return paperView != nil
     }
 
     private func presentPopover(_ content: NSViewController, over text: NSTextView, size: NSSize, resuming: Bool) {
@@ -922,7 +927,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func load(_ request: Request, restoring: RelatedPassageList.Bookmark? = nil) {
+    private func load(
+        _ request: Request, restoring: RelatedPassageList.Bookmark? = nil,
+        afterRestoring decision: EvidenceAction? = nil
+    ) {
         if isPinned, list?.rows.isEmpty == true, workspace?.bookmarkMatchesChat == true, let savedConversation {
             return showSavedConversation(savedConversation)
         }
@@ -947,10 +955,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 list?.notice(passageString("choosePassage"))
             }
             guard let list else { return }
+            var restored = false
             if let prior, !prior.rows.isEmpty {
                 // A manual exclusion is a decision, including "pin only".
                 // Refresh and Back may remove stale rows but never add new ones.
-                if !list.restore(prior) { list.notice(passageString("updated")) }
+                restored = list.restore(prior)
+                if !restored { list.notice(passageString("updated")) }
             }
             savedResults = nil
             guard isPinned, let workspace, !list.rows.isEmpty else { return }
@@ -992,6 +1002,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 }
             #endif
             updateReviewFix()
+            if restored && list.sourcesReady { decision?.perform() }
         }
     }
 

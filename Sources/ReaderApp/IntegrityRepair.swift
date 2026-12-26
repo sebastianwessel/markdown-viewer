@@ -7,7 +7,7 @@ struct IntegrityRepair: Sendable {
     enum Origin: Equatable, Sendable {
         case passage(RelatedPassageKey)
         case link(IntegrityLinkOptions.Destination)
-        case restore, definition
+        case restore, definition, custom
     }
 
     struct RelatedPassageKey: Equatable, Sendable {
@@ -19,14 +19,46 @@ struct IntegrityRepair: Sendable {
         }
     }
 
-    struct Option: Sendable {
+    struct Option: Sendable, Equatable {
         let origin: Origin
         let edits: [PassageChange]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.origin == rhs.origin
+                && lhs.edits.elementsEqual(rhs.edits) {
+                    $0.source.sameSource(as: $1.source) && $0.replacement.utf8.elementsEqual($1.replacement.utf8)
+                }
+        }
+    }
+
+    /// Retain the checked sources and choices, never an old folder index.
+    /// The finding fingerprint binds all quoted pages' full revisions. A
+    /// moved link or an earlier wording can also depend on a separate page.
+    struct Evidence: Equatable, Sendable {
+        let fingerprint: String
+        let passages: [RelatedPassageKey]
+        let choices: [Option]
+        let destinations: [URL: Data]
+        let original: Data?
+    }
+
+    var evidence: Evidence {
+        var destinations = [URL: Data]()
+        for option in options {
+            if case .link(let target) = option.origin {
+                destinations[target.url] = report.index.library.pages[target.url]?.bytes
+            }
+        }
+        return Evidence(
+            fingerprint: issue.fingerprint, passages: passages.map(RelatedPassageKey.init), choices: choices,
+            destinations: destinations, original: restoration?.previous.bytes)
     }
 
     let issue: KnowledgeIndex.Issue
     let report: KnowledgeIntegrity
     let options: [Option]
+    let choices: [Option]
+    let restoration: (source: RelatedPassage, previous: RelatedPassage)?
 
     var passages: [RelatedPassage] { [issue.source] + issue.related }
 
@@ -47,7 +79,7 @@ struct IntegrityRepair: Sendable {
             // That does not make their values interchangeable.
             let pages = report.index.library.pages
             guard let context = pages[issue.source.url]?.instructionScope(at: issue.source.range.location),
-                !context.historical,
+                !context.historical, KnowledgeRule.compatibleHeadings(rows),
                 rows.allSatisfy({ row in
                     guard let peer = pages[row.url], !peer.isRetired, peer.bytes == row.bytes else { return false }
                     return peer.instructionScope(at: row.range.location) == context
@@ -80,7 +112,8 @@ struct IntegrityRepair: Sendable {
             }
         default: break
         }
-        if let change = report.restoration(for: issue),
+        restoration = report.restoration(for: issue)
+        if let change = restoration,
             !results.contains(where: {
                 $0.edits.count == 1 && $0.edits.first?.source.sameSource(as: change.source) == true
                     && $0.edits.first?.replacement == change.previous.quote
@@ -94,6 +127,22 @@ struct IntegrityRepair: Sendable {
                     ]))
         }
         options = results
+        // Custom wording may include the original source itself. Only allow
+        // passages that were already valid targets of a supported change.
+        if issue.kind == .changedCopy, results.count > 1 {
+            let peers = results.flatMap { option -> [PassageChange] in
+                guard case .passage = option.origin else { return [] }
+                return option.edits
+            }
+            let targets = ([issue.source] + issue.related).filter { row in
+                peers.contains { row.sameSource(as: $0.source) }
+            }
+            if targets.count > 1 {
+                let edits = targets.map { PassageChange(source: $0, replacement: $0.quote) }
+                results.append(Option(origin: .custom, edits: edits))
+            }
+        }
+        choices = results
     }
 
     /// Keep a target's own sentences, list prefixes and Markdown. Copy one
@@ -134,16 +183,10 @@ struct IntegrityRepair: Sendable {
     /// Keep the approved review bound to every supporting passage, including
     /// unchanged pages and the original evidence for a suggested restoration.
     func stillOffered(in current: KnowledgeIntegrity, option index: Int) -> Bool {
-        guard options.indices.contains(index), current.index.root == report.index.root,
+        guard choices.indices.contains(index), current.index.root == report.index.root,
             let match = current.issues.first(where: { $0.fingerprint == issue.fingerprint })
         else { return false }
-        let expected = options[index]
-        return Self(issue: match, report: current).options.contains { candidate in
-            candidate.origin == expected.origin
-                && candidate.edits.elementsEqual(expected.edits) {
-                    $0.source.sameSource(as: $1.source) && $0.replacement.utf8.elementsEqual($1.replacement.utf8)
-                }
-        }
+        return Self(issue: match, report: current).evidence == evidence
     }
 
     struct Prepared: Sendable {
@@ -155,9 +198,9 @@ struct IntegrityRepair: Sendable {
     }
 
     func prepare(_ index: Int, wording: [Int: String]) throws -> [Prepared] {
-        guard options.indices.contains(index), !wording.isEmpty, passages.allSatisfy(\.current)
+        guard choices.indices.contains(index), !wording.isEmpty, passages.allSatisfy(\.current)
         else { throw MarkdownDraft.Failure.conflict }
-        let option = options[index]
+        let option = choices[index]
         var support: [URL: Data] = [:]
         let changes = try wording.map { id, text -> (RelatedPassage, String) in
             guard option.edits.indices.contains(id), !text.contains("\0"),

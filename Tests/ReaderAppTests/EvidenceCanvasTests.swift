@@ -210,12 +210,11 @@ final class EvidenceCanvasTests: XCTestCase {
     ) async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
         _ = NSApplication.shared
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        defer {
-            if let sheet = panel.attachedSheet { panel.endSheet(sheet) }
-            panel.close()
-        }
+        let owner = try ReaderWindow(root: atlas, document: nil)
+        defer { owner.close() }
+        let panel = try XCTUnwrap(owner.window)
+        panel.setFrameAutosaveName("")
+        panel.setContentSize(NSSize(width: 1320, height: 760))
         let count = atlas.pathComponents.count
         var visits = [RelatedPassage]()
         var launches = 0
@@ -223,12 +222,12 @@ final class EvidenceCanvasTests: XCTestCase {
             source: source, related: related,
             path: { $0.url.pathComponents.dropFirst(count).joined(separator: "/") },
             launcherOnly: true, suppliesDefinition: definition,
-            presentCanvas: { _ in
+            presentCanvas: { [weak owner] pages in
                 launches += 1
-                return false  // No workspace tab in this host. Let Explore present its real sheet.
+                return owner?.presentEvidence(pages, returningTo: knowledgeString("check")) != nil
             },
             onOpen: { [weak panel] passage in
-                XCTAssertNil(panel?.attachedSheet, "The review controller only accepts visits after dismissal.")
+                XCTAssertNil(panel?.attachedSheet, "A visit must leave the papers in the workspace.")
                 visits.append(passage)
             })
         // Laying out the AppKit host does not guarantee that SwiftUI has
@@ -245,14 +244,14 @@ final class EvidenceCanvasTests: XCTestCase {
                     if launcherFrame == nil { ready.fulfill() }
                     launcherFrame = frame
                 }
-                .frame(width: 720, height: 520)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .coordinateSpace(name: "host")
                 .environment(\.colorScheme, dark ? .dark : .light))
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        panel.contentView = host
-        panel.setContentSize(host.fittingSize)
-        panel.center()
-        panel.makeKeyAndOrderFront(nil)
+        host.sizingOptions = []
+        owner.displayFolderContent(host, title: knowledgeString("check"), root: atlas) {}
+        owner.showWindow(nil)
+        panel.contentView?.layoutSubtreeIfNeeded()
         host.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
         await fulfillment(of: [ready], timeout: 3)
@@ -261,13 +260,17 @@ final class EvidenceCanvasTests: XCTestCase {
         XCTAssertTrue(host.visibleRect.contains(point))
         try click(point, in: host)
         for _ in 0..<120 {
-            panel.attachedSheet?.contentView?.layoutSubtreeIfNeeded()
-            if let sheet = panel.attachedSheet, sheet.isVisible, let canvas = viewport(in: sheet.contentView),
+            panel.contentView?.layoutSubtreeIfNeeded()
+            if let papers = owner.evidenceContent, let canvas = viewport(in: papers),
                 canvas.pageFrames.count == related.count + 1, canvas.linkFrames.count == related.count + 1,
                 !canvas.visibleRect.isEmpty
             {
                 XCTAssertEqual(launches, 1, "The click must activate the Explore launcher exactly once.")
-                try await inspect(sheet, canvas)
+                XCTAssertNil(panel.attachedSheet)
+                XCTAssertTrue(host.isHidden)
+                XCTAssertTrue(owner.reviewContent === host)
+                XCTAssertEqual(owner.visibleReviewTitle, evidenceString("compare"))
+                try await inspect(panel, canvas)
                 XCTAssertTrue(visits.isEmpty, "Canvas navigation must not open a file.")
                 canvas.fit()
                 let link = try XCTUnwrap(canvas.linkFrames[1])
@@ -275,16 +278,22 @@ final class EvidenceCanvasTests: XCTestCase {
                 for _ in 0..<120 where visits.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
                 XCTAssertEqual(visits.count, 1)
                 XCTAssertTrue(visits.first?.sameSource(as: related[0]) == true)
+                XCTAssertTrue(owner.evidenceContent === papers)
+                owner.goBack(nil)
+                XCTAssertNil(owner.evidenceContent)
+                XCTAssertTrue(owner.reviewContent === host)
+                XCTAssertFalse(host.isHidden)
+                XCTAssertEqual(owner.visibleReviewTitle, knowledgeString("check"))
                 return
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        let sheet = try XCTUnwrap(
-            panel.attachedSheet,
-            "Expected an Explore sheet after one click. Launches \(launches), button \(launcher), dark \(dark).")
-        let canvas = try XCTUnwrap(viewport(in: sheet.contentView), "The sheet did not mount an evidence canvas.")
+        let papers = try XCTUnwrap(
+            owner.evidenceContent,
+            "Expected papers after one click. Launches \(launches), button \(launcher), dark \(dark).")
+        let canvas = try XCTUnwrap(viewport(in: papers))
         XCTFail(
-            "Incomplete evidence layout. Sheet visible \(sheet.isVisible), canvas \(canvas.visibleRect), "
+            "Incomplete evidence layout. Canvas \(canvas.visibleRect), "
                 + "pages \(canvas.pageFrames.count), links \(canvas.linkFrames.count), expected \(related.count + 1).")
     }
 
@@ -296,7 +305,7 @@ final class EvidenceCanvasTests: XCTestCase {
             try passage("operations/rollback.md", containing: "The alarm fires after"),
         ]
         for dark in [false, true] {
-            try await mounted(source: source, related: related, definition: false, dark: dark) { sheet, canvas in
+            try await mounted(source: source, related: related, definition: false, dark: dark) { window, canvas in
                 canvas.fit()
                 let frames = canvas.pageFrames
                 XCTAssertEqual(Set(frames.keys), Set(0...related.count))
@@ -306,7 +315,7 @@ final class EvidenceCanvasTests: XCTestCase {
                     XCTAssertTrue(canvas.documentVisibleRect.intersects(frame))
                 }
                 let appearance = dark ? "dark" : "light"
-                try await captureExploreWindow(sheet, named: "atlas-canvas-\(appearance)")
+                try await captureExploreWindow(window, named: "atlas-canvas-\(appearance)")
                 let fit = canvas.magnification
                 let board = try XCTUnwrap(canvas.documentView)
                 let edge = NSPoint(x: 8, y: canvas.bounds.midY)
@@ -315,9 +324,9 @@ final class EvidenceCanvasTests: XCTestCase {
                 try click(edge, in: canvas, dragBy: CGSize(width: 40, height: 0))
                 XCTAssertEqual((center - canvas.contentView.bounds.midX) * fit, 40, accuracy: 2)
                 XCTAssertTrue(
-                    sheet.firstResponder === canvas,
-                    "Desk drag left focus on \(String(describing: sheet.firstResponder))")
-                try self.key("0", 29, in: sheet)
+                    window.firstResponder === canvas,
+                    "Desk drag left focus on \(String(describing: window.firstResponder))")
+                try self.key("0", 29, in: window)
                 XCTAssertEqual(canvas.contentView.bounds.midX, center, accuracy: 2)
                 canvas.zoom(by: 2)
                 XCTAssertGreaterThan(canvas.magnification, fit)
@@ -391,11 +400,11 @@ final class EvidenceCanvasTests: XCTestCase {
     func testBoardKeyboardAndAccessibilityReachBothPassagesWithoutOpeningFiles() async throws {
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
         let definition = try passage("product/settings.md", containing: "The request timeout is measured in seconds.")
-        try await mounted(source: source, related: [definition], definition: true, dark: false) { sheet, canvas in
-            let content = try XCTUnwrap(sheet.contentView)
-            XCTAssertTrue(sheet.makeFirstResponder(canvas))
+        try await mounted(source: source, related: [definition], definition: true, dark: false) { window, canvas in
+            let content = try XCTUnwrap(window.contentView)
+            XCTAssertTrue(window.makeFirstResponder(canvas))
             XCTAssertTrue(
-                sheet.firstResponder === canvas, "Desk focus moved to \(String(describing: sheet.firstResponder))")
+                window.firstResponder === canvas, "Desk focus moved to \(String(describing: window.firstResponder))")
             XCTAssertEqual(canvas.accessibilityHelp(), evidenceString("controls"))
             XCTAssertEqual(canvas.activeID, 0)
             let actions = try XCTUnwrap(canvas.accessibilityCustomActions())
@@ -405,34 +414,35 @@ final class EvidenceCanvasTests: XCTestCase {
             XCTAssertEqual(canvas.activeID, 1)
             XCTAssertTrue((canvas.accessibilityValue() as? String)?.contains(definition.quote) == true)
             XCTAssertTrue(canvas.contentView.bounds.contains(try XCTUnwrap(canvas.markFrames[1])))
-            try await captureExploreWindow(sheet, named: "atlas-canvas-focused")
-            try self.key("\u{f700}", 126, in: sheet, flags: [.command, .option, .function, .numericPad])
+            try await captureExploreWindow(window, named: "atlas-canvas-focused")
+            try self.key("\u{f700}", 126, in: window, flags: [.command, .option, .function, .numericPad])
             for _ in 0..<100 where canvas.activeID != 0 { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertEqual(canvas.activeID, 0)
             XCTAssertTrue(canvas.contentView.bounds.contains(try XCTUnwrap(canvas.markFrames[0])))
             XCTAssertTrue(
-                sheet.firstResponder === canvas, "Navigation moved focus to \(String(describing: sheet.firstResponder))"
+                window.firstResponder === canvas,
+                "Navigation moved focus to \(String(describing: window.firstResponder))"
             )
             let start = canvas.magnification
-            try self.key("+", 24, in: sheet)
+            try self.key("+", 24, in: window)
             XCTAssertGreaterThan(canvas.magnification, start)
             let before = canvas.contentView.bounds
-            try self.key("\u{f703}", 124, in: sheet, flags: [.function, .numericPad])
-            try self.key("\u{f701}", 125, in: sheet, flags: [.function, .numericPad])
+            try self.key("\u{f703}", 124, in: window, flags: [.function, .numericPad])
+            try self.key("\u{f701}", 125, in: window, flags: [.function, .numericPad])
             let after = canvas.contentView.bounds
             let zoom = canvas.magnification
             XCTAssertEqual((after.midX - before.midX) * zoom, 32, accuracy: 2)
             XCTAssertEqual((after.midY - before.midY) * zoom, 32, accuracy: 2)
-            try self.key("\r", 36, in: sheet)
+            try self.key("\r", 36, in: window)
             for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
             let text = try XCTUnwrap(self.document(content))
             XCTAssertEqual(text.selectedRange().location, source.range.location)
             XCTAssertFalse(canvas.canBecomeKeyView)
             XCTAssertFalse(actions[0].handler?() ?? true)
-            try self.key("\u{1b}", 53, in: sheet)
+            try self.key("\u{1b}", 53, in: window)
             for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertNil(self.document(content))
-            XCTAssertTrue(sheet.firstResponder === canvas)
+            XCTAssertTrue(window.firstResponder === canvas)
             XCTAssertEqual(canvas.contentView.bounds.midX, after.midX, accuracy: 2)
             XCTAssertEqual(canvas.contentView.bounds.midY, after.midY, accuracy: 2)
             XCTAssertEqual(canvas.magnification, zoom, accuracy: 0.01)
@@ -442,8 +452,8 @@ final class EvidenceCanvasTests: XCTestCase {
     func testReadAtlasAtSecondMarkAndReturnToSameCanvas() async throws {
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
         let next = try passage("product/clarity.md", containing: "Set the export timeout to 10 seconds.")
-        try await mounted(source: source, related: [next], definition: false, dark: false) { sheet, canvas in
-            let content = try XCTUnwrap(sheet.contentView)
+        try await mounted(source: source, related: [next], definition: false, dark: false) { window, canvas in
+            let content = try XCTUnwrap(window.contentView)
             canvas.focus(1)
             let zoom = canvas.magnification
             let button = try XCTUnwrap(canvas.readFrames[1])
@@ -451,7 +461,7 @@ final class EvidenceCanvasTests: XCTestCase {
             for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
             let view = try XCTUnwrap(self.document(content))
             XCTAssertTrue(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)
-            try self.key("0", 29, in: sheet, flags: [.command])
+            try self.key("0", 29, in: window, flags: [.command])
             XCTAssertEqual(view.string, String(decoding: next.bytes, as: UTF8.self))
             let storage = try XCTUnwrap(view.textStorage)
             let font = try XCTUnwrap(storage.attribute(.font, at: next.range.location, effectiveRange: nil) as? NSFont)
@@ -472,14 +482,14 @@ final class EvidenceCanvasTests: XCTestCase {
                         .backgroundColor, atCharacterIndex: mark.range.location,
                         effectiveRange: nil))
             }
-            try await captureExploreWindow(sheet, named: "atlas-read-marks")
-            try self.key("\u{f700}", 126, in: sheet, flags: [.command, .option, .function, .numericPad])
+            try await captureExploreWindow(window, named: "atlas-read-marks")
+            try self.key("\u{f700}", 126, in: window, flags: [.command, .option, .function, .numericPad])
             for _ in 0..<100 where view.selectedRange().location != source.range.location {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(view.selectedRange().location, source.range.location)
             checkPosition(1)
-            try self.key("\u{1b}", 53, in: sheet)
+            try self.key("\u{1b}", 53, in: window)
             for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertNil(self.document(content))
             XCTAssertFalse(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)
@@ -492,7 +502,7 @@ final class EvidenceCanvasTests: XCTestCase {
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
         let definition = try passage("product/settings.md", containing: "The request timeout is measured in seconds.")
         for dark in [false, true] {
-            try await mounted(source: source, related: [definition], definition: true, dark: dark) { sheet, canvas in
+            try await mounted(source: source, related: [definition], definition: true, dark: dark) { window, canvas in
                 let first = try XCTUnwrap(canvas.pageFrames[0])
                 let second = try XCTUnwrap(canvas.pageFrames[1])
                 XCTAssertFalse(first.intersects(second))
@@ -504,9 +514,105 @@ final class EvidenceCanvasTests: XCTestCase {
                     XCTAssertTrue(frame.contains(try XCTUnwrap(canvas.readFrames[id])))
                 }
                 try await captureExploreWindow(
-                    sheet, named: dark ? "atlas-unit-canvas-dark" : "atlas-unit-canvas-light")
+                    window, named: dark ? "atlas-unit-canvas-dark" : "atlas-unit-canvas-light")
             }
         }
+    }
+
+    func testAtlasFolderDecisionReturnsFromOriginalToZoomedPapersThenSameIssue() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
+        _ = NSApplication.shared
+        let owner = try ReaderWindow(root: atlas, document: nil)
+        let sessions = WritingSessions()
+        owner.writingSessions = sessions
+        defer { withExtendedLifetime(sessions) {} }
+        let window = try XCTUnwrap(owner.window)
+        var sibling: ReaderWindow?
+        defer {
+            owner.onOpenSourceTab = nil
+            sibling?.close()
+            owner.close()
+        }
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1320, height: 760))
+        owner.showWindow(nil)
+        owner.onOpenSourceTab = { [weak owner, atlas] url in
+            guard let target = try? ReaderWindow(root: atlas, document: url), let tab = target.window else {
+                return nil
+            }
+            target.localReview.ready = { false }
+            owner?.window?.addTabbedWindow(tab, ordered: .above)
+            target.showWindow(nil)
+            sibling = target
+            return target
+        }
+
+        owner.checkFolder(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        for _ in 0..<300 where review.snapshot == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let index = try XCTUnwrap(
+            review.issues.firstIndex { $0.kind == .clarification && $0.source.quote.contains("request timeout") })
+        let issue = review.issues[index]
+        review.selection = issue.id
+        let report = try XCTUnwrap(owner.reviewContent)
+        let reportTitle = owner.visibleReviewTitle
+        let pages = FolderReviewDetail(
+            model: review, item: issue, index: index, status: review.snapshot?.team.status(for: issue)
+        ).sources
+        let open = try XCTUnwrap(pages.presentCanvas)
+        XCTAssertTrue(open(pages))
+        XCTAssertNil(window.attachedSheet)
+        let papers = try XCTUnwrap(owner.evidenceContent)
+        XCTAssertTrue(report.isHidden)
+        XCTAssertTrue(papers.rootView.suppliesDefinition)
+        let fix = try XCTUnwrap(papers.rootView.fix)
+        XCTAssertTrue(papers.rootView.source.sameSource(as: fix.source))
+        XCTAssertTrue(papers.rootView.related.first?.sameSource(as: fix.evidence) == true)
+        XCTAssertEqual(fix.source.url.lastPathComponent, "clarity.md")
+        XCTAssertEqual(fix.evidence.url.lastPathComponent, "settings.md")
+        XCTAssertEqual(fix.replacement, "Set the request timeout to 30 seconds.")
+        for _ in 0..<120 where viewport(in: papers)?.linkFrames[0] == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let canvas = try XCTUnwrap(viewport(in: papers))
+        let action = try XCTUnwrap(reviewButton(in: papers))
+        XCTAssertEqual(action.title, proposalReviewString("draft"))
+        XCTAssertTrue(action.isEnabled)
+        canvas.focus(0)
+        let zoom = canvas.magnification
+        let link = try XCTUnwrap(canvas.linkFrames[0])
+        try click(NSPoint(x: link.midX, y: link.midY), in: XCTUnwrap(canvas.documentView))
+        for _ in 0..<120 where sibling == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let original = try XCTUnwrap(sibling)
+        XCTAssertEqual(original.documentURL, issue.source.url)
+        XCTAssertTrue(window.tabGroup?.selectedWindow === original.window)
+        original.goBack(nil)
+        XCTAssertTrue(window.tabGroup?.selectedWindow === window)
+        XCTAssertTrue(owner.evidenceContent === papers)
+        XCTAssertTrue(viewport(in: papers) === canvas)
+        XCTAssertEqual(canvas.magnification, zoom)
+        try await captureExploreWindow(window, named: "atlas-report-papers-return")
+        owner.showWorkspace(.comments)
+        XCTAssertTrue(owner.reviewContent === owner.commentsWorkspace)
+        owner.showWorkspace(.work)
+        XCTAssertTrue(owner.evidenceContent === papers)
+        XCTAssertTrue(viewport(in: papers) === canvas)
+        XCTAssertEqual(canvas.magnification, zoom)
+        canvas.read(0)
+        for _ in 0..<120 where document(papers) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(document(papers))
+        owner.goBack(nil)
+        for _ in 0..<120 where document(papers) != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(document(papers))
+        XCTAssertTrue(owner.evidenceContent === papers)
+        owner.goBack(nil)
+        XCTAssertNil(owner.evidenceContent)
+        XCTAssertTrue(owner.reviewContent === report)
+        XCTAssertFalse(report.isHidden)
+        XCTAssertEqual(owner.visibleReviewTitle, reportTitle)
+        XCTAssertEqual(review.selection, issue.id)
+        XCTAssertTrue(owner.relatedPassages.folder === review)
+        try await captureExploreWindow(window, named: "atlas-report-decision-return")
     }
 
     func testWidgetOpensTheProposalAndReviewsOnceAfterClosing() async throws {
@@ -522,15 +628,16 @@ final class EvidenceCanvasTests: XCTestCase {
         let definition = try passage("product/settings.md", containing: "The request timeout is measured in seconds.")
         let fix = KnowledgeFix(
             source: source, evidence: definition, replacement: "Set the request timeout to 30 seconds.")
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        defer {
-            if let sheet = panel.attachedSheet { panel.endSheet(sheet) }
-            panel.close()
-        }
+        let owner = try ReaderWindow(root: atlas, document: nil)
+        defer { owner.close() }
+        let panel = try XCTUnwrap(owner.window)
+        panel.setFrameAutosaveName("")
+        panel.setContentSize(NSSize(width: 1320, height: 760))
         var approvals = 0
-        let approve = { [weak panel] in
-            XCTAssertNil(panel?.attachedSheet)
+        let approve = { [weak owner] in
+            XCTAssertNil(owner?.window?.attachedSheet)
+            XCTAssertNil(owner?.evidenceContent)
+            XCTAssertFalse(owner?.reviewContent?.isHidden ?? true)
             approvals += 1
         }
         let pages = EvidencePages(
@@ -546,27 +653,30 @@ final class EvidenceCanvasTests: XCTestCase {
                     approve()
                 } : nil,
             fixAction: comment ? ReviewDestination.reviewer.action(approve) : nil,
+            presentCanvas: { [weak owner] pages in
+                owner?.presentEvidence(pages, returningTo: assistantString("Findings")) != nil
+            },
             onOpen: { _ in XCTFail("Review should not navigate.") })
         let host = NSHostingView(rootView: pages.frame(width: 295, height: 55))
-        panel.contentView = host
-        panel.setContentSize(host.fittingSize)
-        panel.orderBack(nil)
+        host.sizingOptions = []
+        owner.displayFolderContent(host, title: assistantString("Findings"), root: atlas) {}
+        owner.showWindow(nil)
+        panel.contentView?.layoutSubtreeIfNeeded()
         host.layoutSubtreeIfNeeded()
         try click(NSPoint(x: host.bounds.midX, y: host.bounds.midY), in: host)
         for _ in 0..<120 {
-            if let sheet = panel.attachedSheet, let content = sheet.contentView,
-                let canvas = viewport(in: content), canvas.pageFrames.count == 2
-            {
+            if let content = owner.evidenceContent, let canvas = viewport(in: content), canvas.pageFrames.count == 2 {
                 content.layoutSubtreeIfNeeded()
                 try await captureExploreWindow(
-                    sheet, named: comment ? "atlas-comment-widget" : (direct ? "atlas-open-widget" : "atlas-fix-widget")
+                    panel, named: comment ? "atlas-comment-widget" : (direct ? "atlas-open-widget" : "atlas-fix-widget")
                 )
                 XCTAssertEqual(approvals, 0)
                 let button = try XCTUnwrap(reviewButton(in: content))
                 XCTAssertEqual(button.accessibilityLabel(), button.title)
                 let canvasBounds = canvas.convert(canvas.bounds, to: content)
                 let actionBounds = button.convert(button.bounds, to: content)
-                XCTAssertTrue(content.bounds.contains(actionBounds), "The primary action must stay inside the sheet.")
+                XCTAssertTrue(
+                    content.bounds.contains(actionBounds), "The primary action must stay inside the content pane.")
                 XCTAssertFalse(canvasBounds.intersects(actionBounds), "Approving must never overlap page navigation.")
                 XCTAssertEqual(
                     button.title,

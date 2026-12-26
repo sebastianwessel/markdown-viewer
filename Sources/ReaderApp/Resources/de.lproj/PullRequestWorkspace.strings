@@ -3,10 +3,10 @@
 "comments" = "Kommentare zum Pull Request…";
 "createButton" = "Weiter auf GitHub";
 "loading" = "Repository wird geprüft…";
-"input" = "Nummer des Pull Requests oder GitHub-URL";
+"input" = "Titel, Autor, Branch, PR-Nummer oder Link";
 "retry" = "Erneut versuchen";
 "matches" = "Offene PRs";
-"manual" = "Gib #42, pull/42 oder den GitHub-Link zum Pull Request ein.";
+"noPullMatches" = "Kein passender Pull Request. Ändere die Suche oder gib eine PR-Nummer ein.";
 "invalid" = "Gib die Nummer eines Pull Requests wie #42 ein oder füge einen Link zum Pull Request auf github.com ein.";
 "wrongRepository" = "Der Link gehört zu einem anderen Repository. Öffne dieses Repository oder gib einen Pull Request für das oben gezeigte Repository ein.";
 "detached" = "Wechsle in deinem Git-Programm zu dem Branch, den du teilen möchtest. Versuche es dann erneut.";

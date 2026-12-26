@@ -3,10 +3,10 @@
 "comments" = "Commenti pull request…";
 "createButton" = "Continua su GitHub";
 "loading" = "Verifica del repository…";
-"input" = "Numero della pull request o URL GitHub";
+"input" = "Titolo, autore, branch, numero o link alla pull request";
 "retry" = "Riprova";
 "matches" = "PR aperte";
-"manual" = "Inserisci #42, pull/42 o il link a una pull request GitHub.";
+"noPullMatches" = "Nessuna pull request trovata. Cambia la ricerca o inserisci un numero.";
 "invalid" = "Inserisci un numero come #42 o incolla il link a una pull request su github.com.";
 "wrongRepository" = "Il link appartiene a un altro repository. Aprilo o inserisci una pull request per il repository indicato sopra.";
 "detached" = "Passa al branch da condividere nel client Git e riprova.";

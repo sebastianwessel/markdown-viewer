@@ -11,6 +11,7 @@ final class EvidenceLens {
     @ObservationIgnored weak var viewport: EvidenceViewport?
     @ObservationIgnored private var prepared: EvidencePapers?
     var activeID = 0
+    var inspection: (board: UUID, id: Int)?
 
     // Stepping between marks should not parse every paper on the board again.
     func papers(source: RelatedPassage, related: [RelatedPassage], focus: NSRange?, revision: String?) -> EvidencePapers
@@ -47,6 +48,7 @@ private final class EvidenceClip: NSClipView {
 }
 
 final class EvidenceViewport: NSScrollView {
+    fileprivate var boardAppearance: ColorScheme?
     var pageFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
     var linkFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
     var readFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
@@ -333,7 +335,8 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
         viewport.select = select
         viewport.open = open
         viewport.read = read
-        let board = NSHostingView(rootView: content().fixedSize())
+        viewport.boardAppearance = context.environment.colorScheme
+        let board = NSHostingView(rootView: content())
         let size = board.fittingSize
         board.sizingOptions = []
         board.setFrameSize(size)
@@ -341,9 +344,15 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
         return viewport
     }
 
-    // An open graph is one immutable set of excerpts. Rebuild only when the
-    // sheet's revision or appearance changes, never for a zoom step.
+    // Keep the viewport, keyboard focus and magnification on appearance
+    // changes. Only recolour the hosted papers, never rebuild for a zoom.
     func updateNSView(_ view: EvidenceViewport, context: Context) {
+        if view.boardAppearance != context.environment.colorScheme,
+            let board = view.documentView as? NSHostingView<Content>
+        {
+            view.boardAppearance = context.environment.colorScheme
+            board.rootView = content()
+        }
         // The separate hosting view has its own focus and accessibility tree.
         // Opacity alone leaves its links reachable behind the document.
         let returning = view.documentView?.isHidden == true && !reading

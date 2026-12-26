@@ -5,3 +5,9 @@
 "retry" = "Error · Reintentar";
 "which" = "¿Qué instrucción se debe aplicar?";
 "restore" = "Restaurar el texto anterior";
+"conflict" = "Para la misma instrucción, %@ indica «%@» y %@ indica «%@».";
+"custom" = "Redactar mi propia versión";
+"customHint" = "Solo los pasajes que edites se abrirán como borradores.";
+"changedValue" = "En %@, «%@» cambió a «%@». %@ aún usa el valor anterior.";
+"update" = "Actualizar %@";
+"draftHint" = "Revisa o deshaz los cambios antes de guardar.";

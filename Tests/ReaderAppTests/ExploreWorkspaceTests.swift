@@ -259,6 +259,60 @@ final class ExploreWorkspaceTests: XCTestCase {
         try await reviewImpact(narrow: true)
     }
 
+    func testNarrowPaperDecisionResumesTheSameSourcesBeforeApplying() async throws {
+        let owner = try reader()
+        let host = try XCTUnwrap(owner.window)
+        let file = try XCTUnwrap(owner.documentURL)
+        let folder = try XCTUnwrap(owner.openedProjectRoot)
+        let sessions = WritingSessions()
+        owner.writingSessions = sessions
+        var sibling: ReaderWindow?
+        var expectedChecks = Set<Int>()
+        defer {
+            owner.onOpenSourceTab = nil
+            sibling?.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak owner] url in
+            XCTAssertTrue(owner?.relatedPassages.list?.sourcesReady == true)
+            XCTAssertEqual(owner?.relatedPassages.list?.selected, expectedChecks)
+            guard sibling == nil, let target = try? ReaderWindow(root: folder, document: url),
+                let tab = target.window
+            else { return nil }
+            target.writingSessions = sessions
+            target.onEditMarkdown = { _, _, _ in }
+            sibling = target
+            host.addTabbedWindow(tab, ordered: .above)
+            target.showWindow(nil)
+            return target
+        }
+        host.setContentSize(NSSize(width: 640, height: 700))
+        host.contentView?.layoutSubtreeIfNeeded()
+        let list = try startExploring(owner)
+        try await waitFor { list.sourcesReady && list.primaryAction != nil && list.view.window != nil }
+        XCTAssertFalse(list.view.window === host)
+        expectedChecks = list.selected
+        let present = try XCTUnwrap(list.presentCanvas)
+        let pages = EvidencePages(
+            source: try XCTUnwrap(list.rows.first), related: expectedChecks.sorted().map { list.rows[$0] },
+            next: try XCTUnwrap(list.primaryAction), widget: true, presentCanvas: present,
+            onOpen: { _ in XCTFail("Editing must use the decision action") })
+        XCTAssertTrue(present(pages))
+        let papers = try XCTUnwrap(owner.evidenceContent)
+        func editButton() -> NSButton? {
+            descendants(papers).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "EvidenceNext" }
+        }
+        try await waitFor { editButton()?.isEnabled == true }
+        let edit = try XCTUnwrap(editButton())
+        XCTAssertEqual(edit.title, knowledgeFixString("edit"))
+        edit.performClick(nil)
+        try await waitFor { sibling?.writer != nil }
+        XCTAssertEqual(sibling?.documentURL, file)
+        XCTAssertEqual(sibling?.writer?.editor.string, owner.readingSource)
+        XCTAssertNil(owner.evidenceContent)
+        XCTAssertNil(host.attachedSheet)
+    }
+
     private func reviewImpact(narrow: Bool) async throws {
         let owner = try reader()
         let host = try XCTUnwrap(owner.window)

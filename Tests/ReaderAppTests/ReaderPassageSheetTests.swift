@@ -115,29 +115,48 @@ final class ReaderPassageSheetTests: XCTestCase {
         let reply = "Compare [[cite:Collect before noon.]] [[cite:Collect after noon.]] [[cite:Wait until Monday.]]"
         let items = AssistantEvidence.parse(reply, in: project.source, project: project).evidence
         XCTAssertEqual(items.count, 3)
-        func view() -> NSScrollView? {
-            ReaderPassageSheet.comparisonView(items, in: project.source, scope: .project, project: project)
+        var visits = [AssistantEvidence]()
+        func comparison() -> EvidencePages? {
+            AssistantComparison.pages(
+                items, in: project.source, scope: .project, document: excerpts[0].url, project: project
+            ) {
+                visits.append($0)
+            }
         }
-        let scroll = try XCTUnwrap(view())
-        let text = try XCTUnwrap(scroll.documentView as? NSTextView)
-        XCTAssertTrue(scroll.hasVerticalScroller)
-        XCTAssertTrue(text.isSelectable)
-        XCTAssertFalse(text.isEditable)
-        XCTAssertEqual(text.accessibilityLabel(), assistantString("Compare passages"))
-        XCTAssertFalse(text.string.contains(root.lastPathComponent))
+        let pages = try XCTUnwrap(comparison())
+        let passages = [pages.source] + pages.related
+        XCTAssertEqual(pages.citations.count, items.count)
         for (index, line) in [3, 2, 5].enumerated() {
             let file = index == 1 ? "Returns/README.md" : "Delivery/README.md"
-            XCTAssertTrue(text.string.contains(file + " · " + proposalReviewString("line", line)))
-            XCTAssertTrue(text.string.contains(try XCTUnwrap(items.dropFirst(index).first).quote))
+            let citation = pages.citations[index]
+            XCTAssertEqual(citation.name, file)
+            XCTAssertTrue(citation.location.contains(proposalReviewString("line", line)))
+            XCTAssertEqual(citation.kind, .excerpt)
+            XCTAssertEqual(String(decoding: passages[index].bytes, as: UTF8.self), items[index].quote)
         }
-        let host = host()
-        defer { host.close() }
-        ReaderPassageSheet.compare(items, in: project.source, scope: .project, project: project, window: host)
-        let panel = try XCTUnwrap(host.attachedSheet)
-        try await captureExploreWindow(panel, named: "compare-quoted-passages")
-        XCTAssertTrue(try key("\u{1b}", in: panel))
+        let owner = try ReaderWindow(root: root, document: excerpts[0].url)
+        defer { owner.close() }
+        owner.showWindow(nil)
+        let window = try XCTUnwrap(owner.window)
+        let report = NSView()
+        owner.presentReviewBrief(report) {}
+        XCTAssertNotNil(owner.presentEvidence(pages, returningTo: assistantString("Findings")))
+        XCTAssertNil(window.attachedSheet)
+        let papers = try XCTUnwrap(owner.evidenceContent)
+        try await captureExploreWindow(window, named: "compare-quoted-passages")
+        for _ in 0..<120 where !views(in: papers).contains(where: { $0 is EvidenceViewport }) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let viewport = try XCTUnwrap(views(in: papers).compactMap { $0 as? EvidenceViewport }.first)
+        viewport.open(1)
+        XCTAssertTrue(visits.isEmpty)
+        owner.goBack(nil)
+        XCTAssertTrue(owner.evidenceContent === papers)
+        owner.goBack(nil)
+        XCTAssertTrue(owner.reviewContent === report)
+        XCTAssertFalse(report.isHidden)
         try Data("Revised".utf8).write(to: excerpts[1].url)
-        XCTAssertNil(view())
+        XCTAssertNil(comparison())
     }
 
     func testSameDocumentAndSameLineKeepCitationNumbersButSelectionDoesNotClaimFileLines() throws {
@@ -146,18 +165,30 @@ final class ReaderPassageSheetTests: XCTestCase {
         let reply = "Check [[cite:Approve every return.]] [[cite:Reject damaged items.]] [[cite:Send the receipt.]]"
         let items = AssistantEvidence.parse(reply, in: source).evidence
         XCTAssertEqual(items.count, 3)
-        func view(_ scope: ReviewAssistant.Scope, text: String) -> NSTextView? {
-            ReaderPassageSheet.comparisonView(items, in: text, scope: scope, project: nil)?.documentView as? NSTextView
+        let url = URL(fileURLWithPath: "/tmp/Review.md")
+        func pages(_ scope: ReviewAssistant.Scope, text: String = source) -> EvidencePages? {
+            AssistantComparison.pages(items, in: text, scope: scope, document: url) { _ in XCTFail() }
         }
-        let document = try XCTUnwrap(view(.document, text: source))
+        let document = try XCTUnwrap(pages(.document))
         for (index, line) in [2, 2, 3].enumerated() {
             let label = String(format: overviewString("source"), index + 1)
-            XCTAssertTrue(
-                document.string.contains(
-                    label + " · " + assistantString("Document") + " · " + proposalReviewString("line", line)))
+            XCTAssertEqual(document.citations[index].location, label + " · " + proposalReviewString("line", line))
         }
-        let selection = try XCTUnwrap(view(.selection, text: source))
-        XCTAssertFalse(selection.string.contains(proposalReviewString("line", 2)))
-        XCTAssertNil(view(.document, text: source.replacingOccurrences(of: "receipt", with: "invoice")))
+        for scope in [ReviewAssistant.Scope.selection, .notes, .checkpoint, .feedback, .diff, .diffExcerpts] {
+            let partial = try XCTUnwrap(pages(scope))
+            XCTAssertEqual(partial.citations.first?.location, String(format: overviewString("source"), 1))
+            XCTAssertEqual(partial.citations.first?.kind, .excerpt)
+            XCTAssertEqual(partial.source.bytes, Data(items[0].quote.utf8))
+        }
+        for scope in [ReviewAssistant.Scope.draft, .previous, .current] {
+            let captured = try XCTUnwrap(pages(scope))
+            XCTAssertTrue(captured.citations.allSatisfy { $0.kind == .revision })
+            XCTAssertEqual(captured.source.bytes, Data(source.utf8))
+            let papers = EvidencePapers(source: captured.source, related: captured.related, focus: nil, revision: nil)
+            XCTAssertEqual(papers.pages, [[0, 1, 2]])
+            XCTAssertEqual(papers.document(at: 1)?.marks, items.map(\.sourceRange))
+            XCTAssertEqual(papers.document(at: 1)?.text, source)
+        }
+        XCTAssertNil(pages(.document, text: source.replacingOccurrences(of: "receipt", with: "invoice")))
     }
 }

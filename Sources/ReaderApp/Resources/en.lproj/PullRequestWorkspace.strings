@@ -3,10 +3,10 @@
 "comments" = "Pull Request Comments…";
 "createButton" = "Continue on GitHub";
 "loading" = "Checking this repository…";
-"input" = "Pull request number or GitHub URL";
+"input" = "Search by title, author or branch, or enter a PR number or link";
 "retry" = "Try Again";
 "matches" = "Open PRs";
-"manual" = "Enter #42, pull/42 or a GitHub pull request link.";
+"noPullMatches" = "No matching pull requests. Try another search or enter a PR number.";
 "invalid" = "Enter a pull request number like #42 or paste a github.com pull request link.";
 "wrongRepository" = "This link belongs to a different repository. Open that repository or enter a pull request for the one shown above.";
 "detached" = "Switch to the branch you want to share in your Git client, then try again.";

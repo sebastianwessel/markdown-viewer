@@ -8,33 +8,12 @@ struct FolderReviewPane: InspectorAppearance {
     }
     private let ink = Color.primary
     private let detail = Color.secondary
-    private let linkColor = Color.accentColor
     @ObservedObject var model: FolderReview
     @State private var scrollID: String?
     @FocusState private var filtering: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: model.title).foregroundStyle(ink)
-                        .font(.title2.bold()).lineLimit(1).truncationMode(.middle)
-                        .accessibilityAddTraits(.isHeader)
-                    if let snapshot = model.snapshot, !model.checking {
-                        coverage(snapshot)
-                    }
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    if !model.checking && !model.checkingPassage && model.authorized && model.snapshot != nil {
-                        ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") { model.refresh() }
-                    }
-                    let hide = String(format: localized("Hide %@"), sidebarString("Folder review"))
-                    ReviewIconButton(title: hide, symbol: "xmark") { model.onClose?() }
-                }
-                .glassEffect(.regular, in: .capsule)
-            }
-            .accessibilityElement(children: .contain)
             if model.checking || model.checkingPassage {
                 let count = model.checked > 0 && model.checking ? " · " + knowledgeString("checked", model.checked) : ""
                 ReviewActivityLine(relatedString("localProgress") + count, cancel: model.stop)
@@ -46,18 +25,14 @@ struct FolderReviewPane: InspectorAppearance {
                 }
             }
             if let snapshot = model.snapshot {
-                controls
-                if snapshot.coverage.moreFiles || snapshot.coverage.earlierFiles > 0 {
-                    HStack {
-                        if snapshot.coverage.moreFiles {
-                            Button(maintenanceString("more")) { model.refresh(action: .more) }
-                        }
-                        if snapshot.coverage.earlierFiles > 0 {
-                            Button(maintenanceString("restart")) { model.refresh(action: .restart) }
-                        }
-                    }.disabled(model.checking || model.checkingPassage)
+                if let index = model.issues.firstIndex(where: { $0.id == model.selection }) {
+                    FolderReviewDetail(
+                        model: model, item: model.issues[index], index: index,
+                        status: snapshot.team.status(for: model.issues[index])
+                    )
+                } else {
+                    overview(snapshot)
                 }
-                results(snapshot)
             } else {
                 Spacer()
                 Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
@@ -70,23 +45,122 @@ struct FolderReviewPane: InspectorAppearance {
                 Spacer()
             }
         }
-        .padding(18)
-        .frame(maxWidth: 850, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 20).padding(.top, 16)
+        .frame(maxWidth: 1180, maxHeight: .infinity, alignment: .topLeading)
         .environment(\.colorScheme, model.dark ? .dark : .light)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onExitCommand {
-            if model.checking || model.checkingPassage {
-                model.stop()
-            } else if !model.query.isEmpty {
-                model.query = ""
-            } else if model.selection != nil {
-                model.returnToResults()
-            } else if model.filter != .all {
-                model.filter = .all
-            } else {
-                model.onClose?()
+        .onExitCommand(perform: model.exitCurrentLevel)
+    }
+
+    @ViewBuilder private func overview(_ snapshot: KnowledgeIndex) -> some View {
+        let groups = model.results.sections
+        let questions = model.questions
+        HStack(spacing: ReaderChrome.gap) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: model.title)
+                    .font(.title.bold()).lineLimit(1).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                coverage(snapshot)
+            }
+            Spacer(minLength: 0)
+            if !model.checking && !model.checkingPassage && model.authorized {
+                ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") { model.refresh() }
+                    .glassEffect(.regular, in: .circle)
             }
         }
+        controls
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if snapshot.coverage.moreFiles || snapshot.coverage.earlierFiles > 0 {
+                    ReviewCardActions {
+                        if snapshot.coverage.moreFiles {
+                            Button(maintenanceString("more")) { model.refresh(action: .more) }
+                        }
+                        if snapshot.coverage.earlierFiles > 0 {
+                            Button(maintenanceString("restart")) { model.refresh(action: .restart) }
+                        }
+                    }.disabled(model.checking || model.checkingPassage)
+                }
+                if model.filter == .integrity, let focus = model.checkedChanges {
+                    integritySummary(focus)
+                }
+                if model.filter == .all && model.query.isEmpty {
+                    summary(groups, team: snapshot.team.count)
+                }
+                if model.canReset && model.filter != .integrity {
+                    Button(knowledgeString("reset"), systemImage: "eye") { model.reset() }
+                        .buttonStyle(.borderless)
+                }
+                ForEach(FolderReview.Group.allCases, id: \.self) { group in
+                    if let items = groups[group] {
+                        section(
+                            group, items, team: snapshot.team,
+                            expandable: groups.count > 1 && model.query.isEmpty && model.filter != .integrity)
+                    }
+                }
+                if !questions.isEmpty {
+                    questionList(questions)
+                } else if groups.isEmpty, model.filter == .integrity && model.query.isEmpty {
+                    if !model.checking, model.checkedChanges == nil {
+                        Text(passageString("updated")).foregroundStyle(detail)
+                    }
+                } else if groups.isEmpty {
+                    Text(verbatim: knowledgeString(model.query.isEmpty && model.filter == .all ? "empty" : "noMatch"))
+                        .foregroundStyle(detail).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding()
+                    if !model.query.isEmpty || model.filter != .all {
+                        Button(knowledgeString("all"), action: model.showAllResults).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.horizontal, 3).padding(.bottom, 18)
+            .scrollTargetLayout()
+        }
+        .scrollPosition(id: $scrollID, anchor: .top)
+        .onAppear { scrollID = model.position }
+        .onChange(of: snapshot.generation) { _, _ in
+            if model.filter == .team, let position = model.position { scrollID = position }
+        }
+        .onChange(of: model.filter) { _, _ in scrollID = model.position }
+        .onChange(of: scrollID) { _, value in model.position = value }
+    }
+
+    @ViewBuilder private func summary(_ groups: [FolderReview.Group: [KnowledgeIndex.Issue]], team: Int) -> some View {
+        Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
+            .fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 164), spacing: 10)], alignment: .leading, spacing: 10) {
+            if let focus = model.checkedChanges, !focus.issues.isEmpty {
+                category(.integrity, count: focus.issues.count, symbol: "text.badge.checkmark", color: .orange)
+            }
+            ForEach(FolderReview.Group.allCases, id: \.self) { group in
+                if let items = groups[group], let first = items.first {
+                    category(group.filter, count: items.count, symbol: group.symbol, color: first.kind.tint)
+                }
+            }
+            if team > 0 {
+                category(.team, count: team, symbol: "person.2", color: .accentColor)
+            }
+        }.padding(.vertical, 4)
+    }
+
+    private func category(_ filter: FolderReview.Filter, count: Int, symbol: String, color: Color) -> some View {
+        let title = model.title(for: filter)
+        return Button {
+            model.filter = filter
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
+                    Text(count, format: .number).font(.title2.bold())
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(verbatim: title).font(.callout.weight(.medium)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .reviewCard(selected: false).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).reviewHover(radius: 14)
+        .accessibilityLabel(title).accessibilityValue(Text(count, format: .number))
     }
 
     @ViewBuilder private func coverage(_ snapshot: KnowledgeIndex) -> some View {
@@ -119,102 +193,6 @@ struct FolderReviewPane: InspectorAppearance {
         }
     }
 
-    @ViewBuilder private func results(_ snapshot: KnowledgeIndex) -> some View {
-        let visible = model.issues
-        if let index = visible.firstIndex(where: { $0.id == model.selection }) {
-            let item = visible[index]
-            HStack(spacing: ReaderChrome.gap) {
-                Button(action: model.returnToResults) {
-                    Label(localized("Back"), systemImage: "chevron.backward")
-                        .lineLimit(1).frame(minHeight: ReaderChrome.actionSize)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(linkColor).reviewHover().help(model.filterTitle)
-                Spacer(minLength: 4)
-                if visible.count > 1 {
-                    Text(
-                        verbatim: String.localizedStringWithFormat(overviewString("position"), index + 1, visible.count)
-                    )
-                    .monospacedDigit().foregroundStyle(detail)
-                    HStack(spacing: 0) {
-                        ReviewIconButton(title: knowledgeString("previous"), symbol: "chevron.up") {
-                            model.advance(from: item, forward: false)
-                        }.disabled(index == 0)
-                        ReviewIconButton(title: knowledgeString("next"), symbol: "chevron.down") {
-                            model.advance(from: item, forward: true)
-                        }.disabled(index + 1 == visible.count)
-                    }
-                }
-            }
-            ScrollView {
-                question(item, snapshot: snapshot)
-            }.id(item.id)
-        } else {
-            let groups = model.results.sections
-            let questions = model.questions
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if model.filter == .integrity, let focus = model.checkedChanges {
-                        integritySummary(focus)
-                    }
-                    if model.filter == .all && model.query.isEmpty {
-                        Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let focus = model.checkedChanges, !focus.issues.isEmpty {
-                            Button {
-                                model.filter = .integrity
-                            } label: {
-                                Label(
-                                    model.integrityTitle + " · " + String(focus.issues.count),
-                                    systemImage: "text.badge.checkmark")
-                            }.buttonStyle(.borderless).foregroundStyle(linkColor)
-                        }
-                        if !snapshot.team.isEmpty {
-                            Button {
-                                model.filter = .team
-                            } label: {
-                                Label(
-                                    maintenanceString("folderQuestions") + " · " + String(snapshot.team.count),
-                                    systemImage: "person.2")
-                            }.buttonStyle(.borderless).foregroundStyle(linkColor)
-                        }
-                    }
-                    ForEach(FolderReview.Group.allCases, id: \.self) { group in
-                        if let items = groups[group] {
-                            section(
-                                group, items, team: snapshot.team,
-                                expandable: groups.count > 1 && model.query.isEmpty
-                                    && model.filter != .integrity)
-                            Divider()
-                        }
-                    }
-                    if !questions.isEmpty {
-                        questionList(questions)
-                    } else if visible.isEmpty, model.filter == .integrity && model.query.isEmpty {
-                        if !model.checking, model.checkedChanges == nil {
-                            Text(passageString("updated")).foregroundStyle(detail)
-                        }
-                    } else if visible.isEmpty {
-                        Text(
-                            verbatim: knowledgeString(model.query.isEmpty && model.filter == .all ? "empty" : "noMatch")
-                        )
-                        .foregroundStyle(detail).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding()
-                        if !model.query.isEmpty || model.filter != .all {
-                            Button(knowledgeString("all"), action: model.showAllResults).frame(maxWidth: .infinity)
-                        } else if model.canReset {
-                            Button(knowledgeString("reset")) { model.reset() }.frame(maxWidth: .infinity)
-                        }
-                    }
-                }.scrollTargetLayout()
-            }
-            .scrollPosition(id: $scrollID, anchor: .top)
-            .onAppear { scrollID = model.position }
-            .onChange(of: snapshot.generation) { _, _ in
-                if model.filter == .team, let position = model.position { scrollID = position }
-            }
-            .onChange(of: scrollID) { _, value in model.position = value }
-        }
-    }
-
     @ViewBuilder private func integritySummary(_ focus: FolderIntegrity) -> some View {
         let report = focus.report
         let files = report.unchecked.filter { $0.pathComponents.starts(with: model.root.pathComponents) }
@@ -243,7 +221,7 @@ struct FolderReviewPane: InspectorAppearance {
     @ViewBuilder private func section(
         _ group: FolderReview.Group, _ items: [KnowledgeIndex.Issue], team: TeamQuestions, expandable: Bool
     ) -> some View {
-        let caption = group == .decisions ? maintenanceString("worthChecking") : knowledgeString(group.rawValue)
+        let caption = knowledgeString(group.rawValue)
         let open = !expandable || model.expandedGroups.contains(group)
         let heading = HStack {
             if expandable {
@@ -316,16 +294,9 @@ struct FolderReviewPane: InspectorAppearance {
                                 && (filter != .team || model.snapshot?.team.isEmpty == false)
                                 && (filter != .clarification || model.snapshot?.fixes.isEmpty == false)
                         {
-                            Text(
-                                verbatim: filter == .integrity ? model.integrityTitle : knowledgeString(filter.rawValue)
-                            )
-                            .tag(filter)
+                            Text(verbatim: model.title(for: filter)).tag(filter)
                         }
                     }
-                }
-                if model.canReset && model.filter != .integrity {
-                    Divider()
-                    Button(knowledgeString("reset")) { model.reset() }
                 }
             } label: {
                 Label(
@@ -347,23 +318,35 @@ struct FolderReviewPane: InspectorAppearance {
     }
 
     private func row(_ issue: KnowledgeIndex.Issue, status: String?) -> some View {
-        ReviewResultRow(actionInset: ReaderChrome.actionSize) {
-            statement(issue, status: status)
-        } actions: {
-            rowActions(issue, status: status)
+        Button {
+            model.selection = issue.id
+        } label: {
+            HStack(spacing: ReaderChrome.inset) {
+                statement(issue, status: status)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .reviewCard(selected: false).contentShape(Rectangle())
         }
-        .task(id: model.repairID(for: issue)) { await model.prepareRepair(for: issue) }
+        .buttonStyle(.plain).reviewHover(radius: 14)
+        .accessibilityIdentifier("ReviewResult." + issue.kind.rawValue)
+        .disabled(model.checking || model.checkingPassage)
     }
 
     private func statement(_ issue: KnowledgeIndex.Issue, status: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: issue.kind.symbol)
-                .foregroundStyle(issue.kind.tint).frame(width: 18)
+            let conflict = model.conflict(for: issue)
+            Image(systemName: conflict ? "exclamationmark.triangle.fill" : issue.kind.symbol)
+                .foregroundStyle(conflict ? Color.orange : issue.kind.tint).frame(width: 18)
             VStack(alignment: .leading, spacing: 4) {
                 if let fix = model.correction(for: issue) {
                     ComparedInstructions(fix: fix).equatable().lineLimit(3)
                     caption(subtitle(issue, status: status))
                 } else if issue.kind == .changedCopy, let other = issue.related.first {
+                    if conflict {
+                        Text(verbatim: overviewString("conflict") + " · " + issue.reviewTitle)
+                            .font(.headline).lineLimit(2)
+                    }
                     ComparedInstructions(
                         firstLabel: location(issue.source), first: issue.source.quote,
                         secondLabel: location(other), second: other.quote
@@ -379,34 +362,6 @@ struct FolderReviewPane: InspectorAppearance {
             .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func rowActions(_ issue: KnowledgeIndex.Issue, status: String?) -> some View {
-        Group {
-            if status != nil || issue.kind != .topic && issue.kind != .repeated {
-                if model.preparingOptions(issue) {
-                    ProgressView().controlSize(.small).accessibilityLabel(integrityAction("checking"))
-                } else {
-                    let action = nextAction(issue, status: status)
-                    Button(action.title, systemImage: action.symbol) {
-                        model.selection = issue.id
-                        action.perform()
-                    }
-                    .accessibilityLabel(action.title + " · " + issue.title)
-                }
-            }
-            Button {
-                model.selection = issue.id
-            } label: {
-                Label(localized("Details"), systemImage: "info.circle")
-                    .padding(.horizontal, 4)
-                    .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(linkColor).reviewHover()
-            .accessibilityLabel(localized("Details") + " · " + issue.title)
-            .accessibilityIdentifier("ReviewResult." + issue.kind.rawValue)
-        }
-        .disabled(model.checking || model.checkingPassage)
     }
 
     private func caption(_ title: String) -> some View {
@@ -427,114 +382,33 @@ struct FolderReviewPane: InspectorAppearance {
         return caption + " · " + path
     }
 
-    private func nextAction(_ item: KnowledgeIndex.Issue, status: String?) -> EvidenceAction {
-        if model.offersOptions(item) {
-            return EvidenceAction(
-                title: knowledgeString(item.kind == .clarification ? "fix" : "reviewOptions"), symbol: "pencil.line"
-            ) {
-                model.act(on: item)
-            }
-        }
-        if model.isRepairCandidate(item) {
-            return EvidenceAction(
-                title: knowledgeString(status == nil ? "ask" : "discussion"), symbol: "bubble.left.and.bubble.right"
-            ) { model.act(on: item, ask: true) }
-        }
-        let symbol =
-            status != nil || item.primaryAction == "ask"
-            ? "bubble.left.and.bubble.right"
-            : item.kind == .clarification ? "pencil.line" : "arrow.up.forward"
-        return EvidenceAction(
-            title: knowledgeString(status == nil ? item.primaryAction : "discussion"),
-            symbol: symbol
-        ) { model.act(on: item) }
-    }
-
-    private func question(_ item: KnowledgeIndex.Issue, snapshot: KnowledgeIndex) -> some View {
-        let status = snapshot.team.status(for: item)
-        return VStack(alignment: .leading, spacing: 12) {
-            Label {
-                Text(verbatim: status ?? knowledgeString(item.kind.rawValue)).foregroundStyle(ink)
-            } icon: {
-                Image(systemName: item.kind.symbol).foregroundStyle(item.kind.tint)
-            }.fontWeight(.medium)
-            Text(verbatim: item.reviewTitle).font(.title3.bold()).foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if item.kind == .changedCopy || item.kind == .clarification {
-                Text(verbatim: item.kind == .changedCopy ? maintenanceString("checkScope") : knowledgeString("unit"))
-                    .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
-            }
-            let fix = status == nil ? model.correction(for: item) : nil
-            if let fix {
-                ComparedInstructions(fix: fix).equatable().reviewCard(selected: false)
-            }
-            ReviewCardActions { actions(item, status: status) }
-                .disabled(model.checking || model.checkingPassage)
-            EvidencePages(
-                source: item.source, related: item.related, path: model.path,
-                suppliesDefinition: fix != nil, fix: fix,
-                next: model.preparingOptions(item) ? nil : nextAction(item, status: status),
-                widget: fix != nil && !model.isRepairCandidate(item),
-                openDraft: fix == nil || model.isRepairCandidate(item) ? nil : { model.act(on: item, previewed: true) }
-            ) { passage in
-                model.visit(item, passage: passage, explore: false)
-            }
-            if model.filter != .integrity {
-                Button {
-                    model.hide(item)
-                } label: {
-                    Label(knowledgeString("hide"), systemImage: "eye.slash")
-                        .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(detail).reviewHover()
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
-            .task(id: model.repairID(for: item)) {
-                await model.prepareRepair(for: item)
-            }
-    }
-
-    @ViewBuilder private func actions(_ item: KnowledgeIndex.Issue, status: String?) -> some View {
-        if model.preparingOptions(item) {
-            ProgressView().controlSize(.small).accessibilityLabel(integrityAction("checking"))
-        } else if item.kind != .topic && item.kind != .repeated || status != nil {
-            let action = nextAction(item, status: status)
-            Button(action.title, systemImage: action.symbol, action: action.perform)
-                .buttonStyle(.borderedProminent)
-        }
-        if ReaderView.isMarkdownFile(item.source.url) {
-            Button(passageString("related"), systemImage: "safari") {
-                model.visit(item, passage: item.source, explore: true)
-            }.buttonStyle(.bordered)
-        }
-        if model.offersOptions(item)
-            || !model.isRepairCandidate(item) && status == nil
-                && (item.kind == .topic || item.kind == .repeated || item.kind.isBroken)
-        {
-            Button(knowledgeString(status == nil ? "ask" : "discussion"), systemImage: "bubble.left") {
-                model.act(on: item, ask: true)
-            }.buttonStyle(.bordered)
-        }
-    }
 }
 
-/// Headings disclose groups. Results are readable, with independent actions
-/// immediately below the text even when the report has room to spread out.
-struct ReviewResultRow<Statement: View, Actions: View>: View {
-    var actionInset: CGFloat = 0
-    @ViewBuilder let statement: () -> Statement
-    @ViewBuilder let actions: () -> Actions
+extension FolderReview.Group {
+    fileprivate var filter: FolderReview.Filter {
+        switch self {
+        case .ready: .clarification
+        case .decisions: .decisions
+        case .links: .links
+        case .task: .task
+        case .topic: .topic
+        }
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-            statement()
-            ReviewCardActions { actions() }.padding(.leading, actionInset)
-        }.reviewCard(selected: false)
+    fileprivate var symbol: String {
+        switch self {
+        case .ready: "pencil.line"
+        case .decisions: "questionmark.bubble"
+        case .links: "link"
+        case .task: "checklist"
+        case .topic: "doc.on.doc"
+        }
     }
 }
 
 /// A proposed correction has a direction. Two sources in disagreement do not.
 extension ComparedInstructions {
-    fileprivate init(fix: KnowledgeFix) {
+    init(fix: KnowledgeFix) {
         self.init(
             firstLabel: suggestionString("before"), first: fix.source.quote,
             secondLabel: suggestionString("after"), second: fix.replacement
@@ -550,8 +424,8 @@ extension KnowledgeIndex.Issue {
         if kind == .clarification { return source.heading ?? title }
         guard kind == .changedCopy else { return title }
         if let heading = source.heading { return heading }
-        if let choices = KnowledgeRule.alternatives(in: ([source] + related).map(\.quote), requireSameFrame: true) {
-            return maintenanceString("whichValue", choices[0], choices[1])
+        if let values = conflictingValues {
+            return maintenanceString("whichValue", values.source, values.peer)
         }
         return knowledgeString("which")
     }
@@ -578,14 +452,14 @@ extension KnowledgeIndex.Issue {
 
 extension KnowledgeIndex.Kind {
     var isBroken: Bool { self == .missingHeading || self == .missingLink }
-    fileprivate var tint: Color {
+    var tint: Color {
         switch self {
         case .missingLink, .missingHeading, .changedCopy, .ambiguous, .gap: .orange
         case .task, .clarification: .accentColor
         default: .secondary
         }
     }
-    fileprivate var symbol: String {
+    var symbol: String {
         switch self {
         case .clarification: "pencil.line"
         case .missingLink, .missingHeading: "exclamationmark.triangle"

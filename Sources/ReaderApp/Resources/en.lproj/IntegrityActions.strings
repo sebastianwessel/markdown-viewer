@@ -5,3 +5,9 @@
 "retry" = "Check failed · Retry";
 "which" = "Which instruction should apply?";
 "restore" = "Restore earlier wording";
+"conflict" = "%@ gives “%@” and %@ gives “%@” for the same instruction.";
+"custom" = "Write my own wording";
+"customHint" = "Only the passages you edit will open as drafts.";
+"changedValue" = "%@ changed from “%@” to “%@”. %@ still uses the earlier value.";
+"update" = "Update %@";
+"draftHint" = "Review or undo the changes before saving.";

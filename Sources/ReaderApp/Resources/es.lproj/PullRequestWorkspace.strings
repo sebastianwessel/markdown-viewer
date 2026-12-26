@@ -3,10 +3,10 @@
 "comments" = "Comentarios de la pull request…";
 "createButton" = "Continuar en GitHub";
 "loading" = "Comprobando el repositorio…";
-"input" = "Número de pull request o URL de GitHub";
+"input" = "Título, autor, rama, número o enlace de la pull request";
 "retry" = "Reintentar";
 "matches" = "PR abiertas";
-"manual" = "Introduce #42, pull/42 o un enlace a una pull request de GitHub.";
+"noPullMatches" = "No hay pull requests que coincidan. Prueba otra búsqueda o escribe un número.";
 "invalid" = "Introduce un número de pull request como #42 o pega un enlace a una pull request de github.com.";
 "wrongRepository" = "Este enlace pertenece a otro repositorio. Abre ese repositorio o introduce una pull request del que se muestra arriba.";
 "detached" = "Cambia a la rama que quieres compartir en tu cliente de Git y vuelve a intentarlo.";
