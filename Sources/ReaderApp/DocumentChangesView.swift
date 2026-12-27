@@ -72,7 +72,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private let status = NSTextField(labelWithString: "")
     private lazy var actions = NSStackView(views: [previous, next, disclosure])
     private let disclosure = ReaderActionButton()
-    private let table = ChangeListTableView()
+    private let table = SidebarTableView()
     private let scroll = NSScrollView()
     private var changes: [String] = []
     let list = NSPopover()
@@ -366,17 +366,5 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         // A dismissed keyboard preview is not a navigation.
         select(currentChange)
         list.contentViewController?.view.window?.makeFirstResponder(table)
-    }
-}
-
-private final class ChangeListTableView: NSTableView {
-    var activateSelection: (() -> Void)?
-
-    override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" {
-            activateSelection?()
-        } else {
-            super.keyDown(with: event)
-        }
     }
 }

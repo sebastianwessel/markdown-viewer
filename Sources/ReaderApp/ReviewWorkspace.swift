@@ -954,7 +954,7 @@ extension ReviewWorkspace {
         alert.messageText = reviewSourceString("track")
         alert.informativeText = reviewSourceString("privacy", selection.root.lastPathComponent) + "\n\n" + path
         alert.addButton(withTitle: reviewSourceString("track"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .alertFirstButtonReturn else { return }
             track(.add([selection.root.appendingPathComponent(path)]))
@@ -989,7 +989,7 @@ extension ReviewWorkspace {
         alert.messageText = reviewSourceString("remind")
         alert.accessoryView = picker
         alert.addButton(withTitle: reviewSourceString("setDate"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { [weak self] result in
             if result == .alertFirstButtonReturn {
                 self?.track(.revisit(Calendar.current.startOfDay(for: picker.dateValue)))
