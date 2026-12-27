@@ -2115,7 +2115,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     func performShortcut(_ action: ReaderShortcutAction) -> Bool {
         guard let window, window.attachedSheet == nil, documentURL != nil || writer != nil,
-            activeAssistant?.panel.attachedSheet == nil, review?.isComposing != true
+            workspaceDestination == .work, activeAssistant?.panel.attachedSheet == nil, review?.isComposing != true
         else { return false }
         let draft: String
         switch action {
