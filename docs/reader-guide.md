@@ -362,6 +362,8 @@ If you scroll or resize the editor, the floating actions move out of the way. Wi
 
 **Keep a review open.** Look for the review name and filename in the tab bar. From a review or Explore, click a source filename, follow a local link or choose a Markdown file in **Files**. The reader opens it in a neighboring tab or returns to a matching tab. Choosing a changed file in a pull request opens its comparison beside the review. Open more sources from the original **Explore** tab. Switch tabs to compare them or use **Back** (⌘[) to return to the passage. Your checked passages and unsent reply stay in the original tab. If you follow another link, step back to the source first. From there, **Back** takes you to Explore even after you switch to Compare or Edit. An unsaved edit stays in the source tab. Return to that tab to finish it.
 
+If a source has changed or is now excluded from the folder, Explore keeps your answer open. Check the folder and start a fresh search to see current sources.
+
 **Pause before sharing.** During a local search or while Explore looks for an assistant, choose **Stop** beside the progress message. Your selection stays available and any pending explanation stops. Use **Check again** to refresh the sources. Check the passages before requesting an explanation again.
 
 **Keep a question open.** Switch between **Outline**, **Notes** and **Assistant** without leaving Explore. Return to **Assistant** to continue typing. Choosing a different passage while reading leaves your question alone. To start over, select the new text and choose **Explore** beside it. If that would replace a conversation or an unsent question, the app asks first. In a Git comparison, select text on either side. Related passages come from the current folder even when you start with an earlier revision. When comparing an unsaved draft, select text on the **Draft** side. Selections in a draft preview can include unsaved wording just as they can in Edit.
@@ -587,6 +589,8 @@ Choose a layout at the top of the comparison or from **View**. The center contro
 
 To use the same rendering on both sides, choose **View → Rendered Markdown** or **View → Raw Markdown**. Changing rendering in the inline view also sets both sides. The window remembers your layout and rendering choices as you move between documents or hide and reopen Changes.
 
+If someone saves a new version while you’re writing a comment or asking Assistant about a change, the comparison stays on the version you were discussing. Finish the discussion to let it refresh.
+
 Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join rewritten passages. Hover over a band for a description or click it to jump there. Use the change list and arrows to move between edits. Within a changed passage, stronger shading marks changed words. Code panels keep their syntax colors.
 
 The pages scroll together. Long edits and different line wrapping can put corresponding lines at different heights. Rendered pages load relative images from your working copy. Back and Forward remember the comparison and reading position.
@@ -637,6 +641,8 @@ Open the request in **Pull Requests**. You can read comments and changes while t
 5. Check the account, branch and automatic merge setting. **Update PR branch** sends the reviewed result to the request branch. Your local files stay as they were. GitHub may merge later if automatic merging is on. Open the latest version to continue. Use the existing branch checkout action separately if you want to bring the new version to this Mac.
 
 The author needs write access to update the PR branch. A repository maintainer or administrator can also update it. If you’re reviewing a teammate’s work, the branch is protected or it comes from another repository, choose **Prepare a message**. Changes such as competing moves or deletion of an edited file can require help. If delivery is uncertain, choose **Check status**. Retry only when offered. A change to either version can require a new review. **Forget pending update** removes the local recovery copy. Check GitHub first. Forgetting the copy can’t undo a change already sent.
+
+If you worked offline, reconnect and review the result again. With the same account, versions and decisions, your corrections carry over and the app checks the combined text again.
 
 ### Turn a team reply into changes
 
@@ -714,7 +720,9 @@ Start on the branch that should receive the PR, for example `main`. Its latest c
 3. Choose **Continue**. Check the account and base branch, name the new branch and edit the PR title. If the branch name is taken, change it in the same field. Your other choices stay in place. Add an optional description in **Live** or **Source**. Choose **Back** to change the selection.
 4. Choose **Create Pull Request**. The app creates and switches to the new local branch, commits the checked changes, pushes them and opens the PR for review. Choose **Open on GitHub** to see it. Unchecked changes and unrelated staged work stay on your Mac.
 
-When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again. If a file or branch changed in the meantime, **Try Again** loads the current files for another review. Your summary, branch name, title and description stay in place.
+When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again. If a file or branch changed in the meantime, **Try Again** loads the current files for another review. Check the selected files again. New files stay unchecked. If a change no longer matches an edit you grouped by topic, select the updated edit yourself. Your summary, branch name, title and description stay with the same review.
+
+If another app changed the file open in your editor, **Reload and Review** brings its saved text into the editor. Compare the changes before confirming. You can undo the reload in the editor.
 
 Only eligible saved Markdown files appear. Hidden files, staged changes and ignored new files stay out. Use a Git client for projects that require signing, hooks or special file conversions. After a failure, keep the sheet open. **Retry Push** reuses the local commits. **Retry PR Creation** checks for an existing PR before sending again.
 
@@ -847,7 +855,7 @@ Click inside a reply and press **⌘F** to search it. **Partial**, **Document ex
 1. Open the [East Quay pilot](../Examples/Atlas/product/clarity.md) and choose **Analyze Document**. If the unit is already settled, open the correction directly. To change both documents, select an open question about the timeout and choose **Answer in chat**. Check the [approved settings](../Examples/Atlas/product/settings.md) and answer “The approved East Quay request timeout is 30 seconds. State it explicitly in both files. Only change the two request timeout instructions.”
 2. Click **settings.md** beside your answer. When it’s the only suggestion, the button reads **Include settings.md**. The pilot stays included. You can also drop a saved Markdown file from the open folder into the message box or use the paperclip to choose files. Hover over the file count to verify the list. Duplicate names include their paths.
 3. Press **Return**. For **Document**, **Draft** or **Selected files**, Assistant asks for changes based on your answer. Other contexts support discussion. If no passage matches uniquely, check the text and clarify the answer.
-4. For a set of proposals choose **Review Changes…**. In **All changes**, compare each original passage and replacement. Uncheck changes you don’t want. Choose **Selected** to verify the remaining edits across files, then **Open drafts**. Each file opens with unsaved edits. Use **⌘Z** in that file to undo its batch.
+4. For a set of proposals choose **Review Changes…**. In **All changes**, check that each file you wanted to change appears. Compare each original passage and replacement. If a file is missing, check that it was included and ask for that edit by name. Uncheck changes you don’t want. Choose **Selected** to verify the remaining edits across files, then **Open drafts**. Each file opens with unsaved edits. Use **⌘Z** in that file to undo its batch.
 5. Save the drafts. Return to the original review and use **Refresh Context** for saved files if needed. Ask “Did I fix the missing request timeout unit in both files?” Check the two citations. The separate export timeouts still differ. [Review the saved changes together](#update-an-open-pull-request) before committing.
 
 For a narrower check in the edited document, choose **Review Since Checkpoint**. When there are several separate changes, choose which ones to include, then **Include changes**. Verify the scope before sending. Pull request feedback uses the loaded discussions, including replies, and skips threads known to be resolved. Check **PR Comments…** for the latest status before responding.
