@@ -144,6 +144,8 @@ final class MarkdownWritingTextView: NSTextView {
     var documentURL: URL?
     private var chooser: MarkdownWritingChooser?
     private var trigger: NSRange?
+    // Typing a command name cannot change what is allowed at its slash.
+    private var unavailable: Set<String> = []
     private var updatingQuery = false
 
     // TextKit moves temporary attributes along with edits without putting
@@ -474,20 +476,14 @@ final class MarkdownWritingTextView: NSTextView {
 
     private func updateChooser() {
         guard let window, window.firstResponder === self, !hasMarkedText(), selectedRanges.count == 1,
-            let range = MarkdownWritingInput(source: string, selection: selectedRange()).commandRange()
+            let range = trigger.map(extended) ?? commandAtCaret()
         else {
             dismissChooser()
             return
         }
-        let input = MarkdownWritingInput(source: string, selection: range)
-        let query = String(input.ns.substring(with: range).dropFirst())
-        let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil).filter {
-            if case .format(.alert) = $0.command { return input.alertContext != nil }
-            if case .format(let style) = $0.command, [.footnote, .details, .divider].contains(style) {
-                return input.canInsertExtra(style, replacingCommand: true)
-            }
-            return true
-        }
+        let query = String((string as NSString).substring(with: range).dropFirst())
+        let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil)
+            .filter { !unavailable.contains($0.shortcut) }
         trigger = range
         guard !choices.isEmpty else {
             // A typo can be corrected with Backspace. Keep tracking the
@@ -500,6 +496,31 @@ final class MarkdownWritingTextView: NSTextView {
             chooser = MarkdownWritingChooser { [weak self] command in self?.choose(command) }
         }
         chooser?.show(choices, at: anchor, in: window)
+    }
+
+    /// The command being typed, or nil once its text is no longer a name.
+    private func extended(_ trigger: NSRange) -> NSRange? {
+        let caret = selectedRange()
+        guard caret.length == 0, caret.location > trigger.location else { return nil }
+        let range = NSRange(trigger.location..<caret.location)
+        let name = (string as NSString).substring(with: range).dropFirst()
+        return name.allSatisfy(\.isLetter) ? range : nil
+    }
+
+    private func commandAtCaret() -> NSRange? {
+        guard let range = MarkdownWritingInput(source: string, selection: selectedRange()).commandRange() else {
+            return nil
+        }
+        let input = MarkdownWritingInput(source: string, selection: range)
+        unavailable = Set(
+            MarkdownWritingChooser.commands(matching: "", allowInsert: true).filter {
+                if case .format(.alert) = $0.command { return input.alertContext == nil }
+                if case .format(let style) = $0.command, [.footnote, .details, .divider].contains(style) {
+                    return !input.canInsertExtra(style, replacingCommand: true)
+                }
+                return false
+            }.map(\.shortcut))
+        return range
     }
 
     private func choose(_ command: MarkdownWritingChooser.Command) {
