@@ -334,9 +334,28 @@ final class CommentWorkspaceState: ObservableObject {
     }
 }
 
+/// The row last pointed at or focused. Only the row actions observe it, so
+/// moving the pointer does not evaluate the whole list again.
+@MainActor
+private final class ActiveCommentRow: ObservableObject {
+    @Published var id: CommentItem.ID?
+}
+
+private struct ActiveCommentActions<Content: View>: View {
+    @ObservedObject var row: ActiveCommentRow
+    let id: CommentItem.ID
+    /// Set for the first row, which stands in when the active one is filtered out.
+    let visible: Set<CommentItem.ID>?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if row.id == id || visible.map({ rows in row.id.map { !rows.contains($0) } ?? true }) == true { content }
+    }
+}
+
 private struct CommentCollectionView: InspectorAppearance {
     @ObservedObject var state: CommentWorkspaceState
-    @State private var activeRow: CommentItem.ID?
+    @State private var activeRow = ActiveCommentRow()
     @FocusState private var focusedRow: CommentItem.ID?
     private var workspace: CommentWorkspace? { state.workspace }
 
@@ -367,7 +386,7 @@ private struct CommentCollectionView: InspectorAppearance {
         }
         .environment(\.colorScheme, state.dark ? .dark : .light)
         // Keep actions mounted when Tab moves from the row to one of its buttons.
-        .onChange(of: focusedRow) { _, id in if let id { activeRow = id } }
+        .onChange(of: focusedRow) { _, id in if let id { activeRow.id = id } }
         .onExitCommand {
             guard !state.showingPull, state.topicEdit == nil else { return }
             if !state.query.isEmpty { state.query = "" } else { workspace?.onBack?() }
@@ -426,7 +445,8 @@ private struct CommentCollectionView: InspectorAppearance {
         let sections =
             state.byTopic ? CommentCollection.topicSections(state.visible) : CommentCollection.sections(state.visible)
         let visible = sections.flatMap(\.items)
-        let active = activeRow.flatMap { id in visible.contains { $0.id == id } ? id : nil } ?? visible.first?.id
+        let ids = Set(visible.map(\.id))
+        let first = visible.first?.id
         if let message = state.message {
             let available = visible.filter { state.checked.contains($0.id) && !state.blocked.contains($0.id) }
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
@@ -510,10 +530,10 @@ private struct CommentCollectionView: InspectorAppearance {
                         item.note.topic == nil && item.note.acceptedSuggestion == nil
                     {
                         // A single question already supplies its own subject.
-                        row(item, linked: true, active: active == item.id, singleTopic: topic)
+                        row(item, linked: true, visible: first == item.id ? ids : nil, singleTopic: topic)
                     } else {
                         let rows = ForEach(group.items) { item in
-                            row(item, linked: group.path == nil, active: active == item.id)
+                            row(item, linked: group.path == nil, visible: first == item.id ? ids : nil)
                         }
                         if let topic = group.topic {
                             // macOS pins section headers at a single line. Use a
@@ -689,7 +709,9 @@ private struct CommentCollectionView: InspectorAppearance {
         }
     }
 
-    private func row(_ item: CommentItem, linked: Bool, active: Bool, singleTopic: String? = nil) -> some View {
+    private func row(
+        _ item: CommentItem, linked: Bool, visible: Set<CommentItem.ID>?, singleTopic: String? = nil
+    ) -> some View {
         let note = item.note
         let title = item.isReference ? collectionString("reference") : note.comment
         return HStack(alignment: .top, spacing: ReaderChrome.gap) {
@@ -727,11 +749,13 @@ private struct CommentCollectionView: InspectorAppearance {
                     }.font(.callout)
                 }
                 HStack(spacing: ReaderChrome.gap) {
-                    if active && state.checked.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            actions(item).fixedSize()
-                            actions(item, compact: true).fixedSize()
-                            actions(item).labelStyle(.iconOnly).fixedSize()
+                    if state.checked.isEmpty {
+                        ActiveCommentActions(row: activeRow, id: item.id, visible: visible) {
+                            ViewThatFits(in: .horizontal) {
+                                actions(item).fixedSize()
+                                actions(item, compact: true).fixedSize()
+                                actions(item).labelStyle(.iconOnly).fixedSize()
+                            }
                         }
                     }
                     Spacer(minLength: 0)
@@ -742,7 +766,7 @@ private struct CommentCollectionView: InspectorAppearance {
         .padding(.vertical, ReaderChrome.gap)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contentShape(Rectangle())
-        .onHover { if $0 { activeRow = item.id } }
+        .onHover { if $0, activeRow.id != item.id { activeRow.id = item.id } }
         .focusable()
         .focused($focusedRow, equals: item.id)
         .onKeyPress(.space, phases: .down) { key in
