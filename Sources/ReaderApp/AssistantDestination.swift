@@ -13,6 +13,18 @@ extension AppleAssistant.Availability {
     }
 }
 
+extension AssistantModel {
+    static func available(_ local: AppleAssistant.Availability, _ tools: [AssistantInstallation]) -> [Self] {
+        (local == .available ? [.onDevice] : []) + tools.map { .external($0.provider) }
+    }
+
+    /// A missing model must never route its draft to a different provider on rescan.
+    static func choose(from models: [Self], preferred: inout String?) -> Self? {
+        if preferred == nil { preferred = models.first?.preference }
+        return models.first { $0.preference == preferred }
+    }
+}
+
 /// Resolves the preferred recipient once at discovery, and never substitutes
 /// another recipient for an existing chat or a restored question.
 @MainActor
@@ -37,6 +49,15 @@ final class AssistantDestination {
             return false
         #else
             return provider?.externalProvider != nil && !panel.modelPicker.hasValidChoice
+        #endif
+    }
+
+    /// A new Console connection has no model yet. Nothing was rejected.
+    var awaitsFirstModel: Bool {
+        #if APP_STORE
+            return false
+        #else
+            return needsModelChoice && panel.modelPicker.options.model == nil
         #endif
     }
 
@@ -106,14 +127,8 @@ final class AssistantDestination {
             discovery = nil
             availability = local
             installations = available
-            models = (local == .available ? [.onDevice] : []) + available.map { .external($0.provider) }
-            // A missing model must never route its draft to a different provider on rescan.
-            if let preferredModel {
-                provider = models.first { $0.preference == preferredModel }
-            } else {
-                provider = models.first
-                preferredModel = provider?.preference
-            }
+            models = AssistantModel.available(local, available)
+            provider = AssistantModel.choose(from: models, preferred: &preferredModel)
             #if APP_STORE
                 copyOnly = !exploring && models.isEmpty
             #endif

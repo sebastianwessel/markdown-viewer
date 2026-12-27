@@ -195,7 +195,7 @@ final class PassageQueryTests: XCTestCase {
         let context = AssistantRelatedContext(document: doc, source: source, root: root, included: [doc])
         let search = try AssistantProjectSearch.scan(context, focus: nil)
         XCTAssertFalse(try XCTUnwrap(search.matches.first).suggested)
-        XCTAssertTrue(search.candidates(local: false, selection: []).isEmpty)
-        XCTAssertEqual(search.candidates(local: false, selection: [other]).count, 1)
+        XCTAssertTrue(search.candidates(selection: []).isEmpty)
+        XCTAssertEqual(search.candidates(selection: [other]).count, 1)
     }
 }

@@ -233,6 +233,29 @@
             XCTAssertEqual(calls, 3)
         }
 
+        func testSetupFailuresOfferRecoveryUntilTheNextScan() async throws {
+            var services = try services()
+            AssistantPermission(provider: .codex, defaults: services.defaults).mode = .connected
+            let cases: [(AssistantRunner.Failure, String, Bool)] = [
+                (.signIn, "setup.signIn", true), (.installation, "setup.changed", true),
+                (.usageLimit, "Usage limit reached. Try later or choose another assistant.", false),
+            ]
+            for (failure, message, setup) in cases {
+                services.answer = { _, _ in throw failure }
+                let session = MergeReasoningSession(context: atlas, services: services)
+                let (window, button) = try await Self.mount(session)
+                defer { window.close() }
+                button.performClick(nil)
+                try await Self.wait { session.request == nil && session.message != nil }
+                XCTAssertEqual(session.message, assistantString(message))
+                XCTAssertEqual(session.needsSetup, setup)
+                XCTAssertFalse(session.retry)
+                await session.scan()
+                XCTAssertFalse(session.needsSetup)
+                XCTAssertEqual(session.message == nil, setup)
+            }
+        }
+
         func testMissingDefaultRequiresChoiceAndLocalAnswerCannotFollowASwitch() async throws {
             var services = try services()
             services.availability = { .available }

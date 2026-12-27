@@ -451,6 +451,52 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertEqual(added, [budget])
     }
 
+    func testFailedCheckExplainsProviderFailuresAndKeepsTheSelection() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let budget = context.root.appendingPathComponent("ops/budget.md")
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 490, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        var cases: [(Error, String)] = [
+            (AppleAssistant.Failure.busy, AppleAssistant.Failure.busy.message),
+            (AppleAssistant.Failure.context, AppleAssistant.Failure.context.message),
+        ]
+        #if !APP_STORE
+            cases += [
+                (AssistantRunner.Failure.signIn, assistantString("setup.signIn")),
+                (AssistantRunner.Failure.timeout, assistantString("response.timeout")),
+                (AssistantRunner.Failure.unsupportedModel, assistantString("model.rejected")),
+                (
+                    AssistantRunner.Failure.usageLimit,
+                    assistantString("Usage limit reached. Try later or choose another assistant.")
+                ),
+                (AssistantRunner.Failure.process, relatedString("assessmentFailed")),
+            ]
+        #endif
+        cases.append((CocoaError(.fileReadCorruptFile), relatedString("assessmentFailed")))
+        var failure: Error = CancellationError()
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .external(.codex), reply: false, assess: { _, _ in throw failure },
+            include: { _ in false })
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: nil) {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        sheet.selection = [budget]
+        for (error, message) in cases {
+            failure = error
+            sheet.check()
+            for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(sheet.error, message)
+            XCTAssertTrue(sheet.canCheck)
+            XCTAssertEqual(sheet.selection, [budget])
+        }
+    }
+
     func testStoppingCheckKeepsChoicesAndLateResultCannotRetireRetry() async throws {
         _ = NSApplication.shared
         let context = try sample()

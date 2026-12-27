@@ -23,7 +23,11 @@ final class AssistantProjectSearchSheet: ObservableObject {
         case failed, assessmentFailed, changed, filesChanged, sourceChanged
     }
     @Published private var problem: Problem?
-    var error: String? { problem.map { relatedString($0.rawValue) } }
+    private var providerFailure: String?
+    var error: String? {
+        if problem == .assessmentFailed, let providerFailure { return providerFailure }
+        return problem.map { relatedString($0.rawValue) }
+    }
     var needsRefresh: Bool { problem == .filesChanged || problem == .failed }
     private var usable: Bool { operation == nil && !needsRefresh && problem != .sourceChanged }
     @Published private var droppedSelection = false
@@ -156,7 +160,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
             && (!selection.isEmpty || (filter.isEmpty && !droppedSelection)) && count > 0
     }
     private var checkedCount: Int?
-    var count: Int { checkedCount ?? search?.candidates(local: provider == .onDevice, selection: selection).count ?? 0 }
+    var count: Int { checkedCount ?? search?.candidates(selection: selection).count ?? 0 }
 
     func check() {
         guard let search, let assess, canCheck else { return }
@@ -165,7 +169,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
         let requested = selection
         work = Task {
             defer { if !Task.isCancelled { operation = nil } }
-            let files = search.candidates(local: provider == .onDevice, selection: requested)
+            let files = search.candidates(selection: requested)
             do {
                 try Task.checkCancellation()
                 let checks = try search.checks(local: provider == .onDevice, selection: requested)
@@ -194,8 +198,10 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     problem = issue
                 } else {
                     // A failed assessment is retryable only against current files.
+                    let failure = explanation(of: error)
                     do {
                         try await validate(files, in: search)
+                        providerFailure = failure
                         problem = .assessmentFailed
                     } catch {
                         guard !Task.isCancelled else { return }
@@ -204,6 +210,21 @@ final class AssistantProjectSearchSheet: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Name a cause the reader can act on. An empty or malformed reply keeps
+    /// the advice to check again or choose files from the list.
+    private func explanation(of error: Error) -> String? {
+        #if !APP_STORE
+            if let failure = error as? AssistantRunner.Failure, failure != .process {
+                let turn = AssistantTurn(
+                    question: "", provider: provider, scope: .project, project: nil, replying: nil, analyzing: false,
+                    focused: nil, exploring: false, requireCheckedEvidence: false)
+                return AssistantFailure(failure, turn: turn, command: true).message
+            }
+        #endif
+        guard let failure = error as? AppleAssistant.Failure, failure != .failed else { return nil }
+        return failure.message
     }
 
     var includedCount: Int { selection.count + context.included.count }

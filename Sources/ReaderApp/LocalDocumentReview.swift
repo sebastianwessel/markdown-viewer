@@ -29,13 +29,8 @@ final class LocalDocumentReview {
 
     var enabled: Bool {
         guard Self.preferred(in: defaults) else { return false }
-        #if !APP_STORE
-            let chosen =
-                defaults.string(forKey: AssistantModel.defaultKey)
-                ?? defaults.string(forKey: AssistantModel.lastUsedKey)
-            if let chosen, chosen != AssistantModel.onDevice.preference { return false }
-        #endif
-        return true
+        let local = AssistantModel.onDevice.preference
+        return (AssistantModel.preferred(in: defaults) ?? local) == local
     }
 
     func cancel() {

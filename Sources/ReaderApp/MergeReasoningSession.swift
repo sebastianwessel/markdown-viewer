@@ -14,6 +14,8 @@
         @Published private(set) var answer: MergeReasoningContext.Answer?
         @Published private(set) var message: String?
         @Published private(set) var retry = false
+        /// Setup or a rescan is the only way forward after some failures.
+        @Published private(set) var needsSetup = false
         private var installations = [AssistantInstallation]()
         private var preferred: String?
 
@@ -26,21 +28,26 @@
         func scan() async {
             guard request == nil else { return }
             scanning = true
+            if needsSetup { clearResult() }
             let (local, tools) = await AssistantInstallation.scan(
                 availability: services.availability, installations: services.discover)
             guard !Task.isCancelled else { return }
             installations = tools
-            models = (local == .available ? [.onDevice] : []) + tools.map { .external($0.provider) }
-            if preferred == nil { preferred = models.first?.preference }
-            selected = models.first { $0.preference == preferred }
+            models = AssistantModel.available(local, tools)
+            selected = AssistantModel.choose(from: models, preferred: &preferred)
             scanning = false
+        }
+
+        private func clearResult() {
+            answer = nil
+            message = nil
+            retry = false
+            needsSetup = false
         }
 
         func select(_ model: AssistantModel) {
             guard request == nil, !scanning, models.contains(model), selected != model else { return }
-            answer = nil
-            message = nil
-            retry = false
+            clearResult()
             preferred = model.preference
             selected = model
         }
@@ -74,9 +81,7 @@
         func openCodeChanged() {
             guard selected == .external(.opencode) else { return }
             stop()
-            answer = nil
-            message = nil
-            retry = false
+            clearResult()
         }
 
         func permissionChanged(_ change: Notification) {
@@ -115,9 +120,7 @@
                     label: mergeReasoningString("scope"), files: "", permission: permission)
                 guard alert != nil || decision == .allowed else { return }
             }
-            message = nil
-            answer = nil
-            retry = false
+            clearResult()
             let turn = AssistantTurn(
                 question: mergeReasoningString("task"), provider: selected, scope: .diffExcerpts, project: nil,
                 replying: nil, analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: true)
@@ -150,7 +153,11 @@
                     guard self.request === operation, !Task.isCancelled else { return }
                     let failure = AssistantFailure(error, turn: turn, command: true)
                     self.message = failure.message
-                    if case .retry = failure.recovery { self.retry = true }
+                    switch failure.recovery {
+                    case .retry: self.retry = true
+                    case .setup, .rescan: self.needsSetup = true
+                    case nil: break
+                    }
                 }
             }
         }

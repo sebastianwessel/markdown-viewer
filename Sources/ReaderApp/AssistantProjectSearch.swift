@@ -120,7 +120,7 @@ struct AssistantProjectSearch: Sendable {
 
     private static let localBatchSize = 8
 
-    func candidates(local: Bool, selection: Set<URL>) -> [Match] {
+    func candidates(selection: Set<URL>) -> [Match] {
         if !selection.isEmpty { return matches.filter { selection.contains($0.id) } }
         return matches.filter { $0.score > 0 }
     }
@@ -128,7 +128,7 @@ struct AssistantProjectSearch: Sendable {
     /// Keep each on-device prompt within its existing excerpt budget. An explicit
     /// selection can exceed that budget. Remote checks remain one approved request.
     func checks(local: Bool, selection: Set<URL>) throws -> [Check] {
-        let files = candidates(local: local, selection: selection)
+        let files = candidates(selection: selection)
         let selected = !selection.isEmpty
         guard local, files.count > Self.localBatchSize else {
             return [try Check(self, local: local, files: files, selected: selected)]
@@ -167,7 +167,7 @@ struct AssistantProjectSearch: Sendable {
         let selected: Bool
         init(_ search: AssistantProjectSearch, local: Bool, selection: Set<URL> = []) throws {
             try self.init(
-                search, local: local, files: search.candidates(local: local, selection: selection),
+                search, local: local, files: search.candidates(selection: selection),
                 selected: !selection.isEmpty)
         }
 
