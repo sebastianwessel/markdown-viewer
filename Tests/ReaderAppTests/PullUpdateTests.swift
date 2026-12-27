@@ -293,6 +293,27 @@
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("filter-ran").path))
         }
 
+        func testReviewingManyFilesReadsOriginalsTogetherAndReportsAnUnreadableOne() async throws {
+            let paths = (0..<20).map { "docs/Section-\($0).md" }
+            for path in paths { try Data("old \(path)".utf8).write(to: root.appendingPathComponent(path)) }
+            try Data([0xff, 0xfe]).write(to: later)
+            try git("add", ".")
+            try git("commit", "-qm", "Add chapters")
+            head = try git("rev-parse", "HEAD")
+            for path in paths { try Data("new \(path)".utf8).write(to: root.appendingPathComponent(path)) }
+            try Data("readable now".utf8).write(to: later)
+            let counted = try CountingGit(in: root)
+            let local = PullUpdateGit(root: root, git: counted.git)
+            let files = try local.reviewFiles(at: head, pending: nil, active: paths[0], saved: nil)
+            XCTAssertEqual(Set(files.map(\.path)), Set(paths))
+            for file in files {
+                XCTAssertEqual(file.original, "old " + file.path)
+                XCTAssertEqual(file.current, "new " + file.path)
+            }
+            // Two batch calls, plus one attempt at the file that is not text.
+            XCTAssertEqual(try counted.launches("cat-file"), 3)
+        }
+
         func testMalformedReadsAndResetAfterAcceptedPushNeverReplayTheWrite() async throws {
             let remote = Remote(head)
             let client = remote.client(root)

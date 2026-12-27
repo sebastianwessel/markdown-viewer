@@ -34,7 +34,7 @@ struct GitUserSettings {
 struct PullUpdateGit {
     struct Incomplete: Error { let commit: String }
     let root: URL
-    private let git = GitInspection()
+    var git = GitInspection()
 
     private func output(_ args: [String], input: Data? = nil, index: URL? = nil) throws -> String {
         let data = try git.run(args, in: root, input: input, index: index)
@@ -241,6 +241,11 @@ struct PullUpdateGit {
         let index = try inspectIndex(candidates)
         var files: [PullUpdateFile] = []
         var remaining = ReaderFileData.markdownLimit * 2
+        // Anything missing from the batch is read, and rejected, on its own below.
+        let sources =
+            (try? git.readMarkdownBlobs(
+                candidates.compactMap { originals[Data($0.utf8)]?.blob }, root: root, byteLimit: remaining,
+                fileLimit: ReaderFileData.markdownLimit)) ?? [:]
         var issue = PullUpdateError.changeRequired
         for path in candidates {
             try Task.checkCancellation()
@@ -258,10 +263,7 @@ struct PullUpdateGit {
                     adding: pending == nil && additions.contains(key))
                 var original: String?
                 if let entry = originals[key] {
-                    let data = try git.run(["cat-file", "blob", entry.blob], in: root)
-                    guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
-                        throw PullUpdateError.checkoutRequired
-                    }
+                    let text = try sources[entry.blob] ?? source(entry.blob)
                     guard !current.utf8.elementsEqual(text.utf8) else { throw PullUpdateError.changeRequired }
                     original = text
                 } else if current.isEmpty {
@@ -280,6 +282,14 @@ struct PullUpdateGit {
         }
         guard !files.isEmpty else { throw issue }
         return files
+    }
+
+    private func source(_ blob: String) throws -> String {
+        let data = try git.run(["cat-file", "blob", blob], in: root)
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            throw PullUpdateError.checkoutRequired
+        }
+        return text
     }
 
     func validateCheckout(_ preview: PullUpdatePreview, commit: String?) throws {
