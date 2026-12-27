@@ -26,6 +26,8 @@
         private let rootID: ProjectFolderIdentity?
         private var pendingSelection: String?
         private var suspendedInput: (MergePin, [String: String], String)?
+        // Decisions made before GitHub confirmed the account.
+        private var unverifiedInput: (choices: [String: String], drafts: [String: String], summary: String)?
         private let delivery: MergeDelivery
         private let defaults: UserDefaults
         private var work: Task<Void, Never>?
@@ -74,6 +76,10 @@
         var canDecide: Bool {
             valid() && !needsScope && !stale && receipt == nil && activity == nil && plan?.conflicts.isEmpty == false
         }
+        /// The local comparison is ready, but GitHub has not confirmed who may update it.
+        var needsStatus: Bool {
+            plan != nil && readiness == nil && receipt == nil && activity == nil && !stale && !needsScope
+        }
         var publishing: Bool { activity == .sending || activity == .confirming }
         var outstanding: [MergeConflict] { plan?.conflicts.filter { choices[$0.id] == nil } ?? [] }
         var requiresExplanation: Bool { check?.findings.isEmpty == false }
@@ -92,7 +98,11 @@
             guard !needsScope else { return }
             // A refresh is an account boundary. Never show the previous
             // plan as clean while its integrity check has been cleared.
-            if let readiness { suspendedInput = (readiness.pin, drafts, summary) }
+            if let readiness {
+                suspendedInput = (readiness.pin, drafts, summary)
+            } else if plan != nil {
+                unverifiedInput = (choices, drafts, summary)
+            }
             clearReview()
             launch(.checking) { review in
                 if let pending = try review.delivery.pending(pull: review.pull) {
@@ -124,6 +134,7 @@
                 review.plan = plan
                 review.impact = impact
                 review.check = check
+                review.restoreUnverified()
                 let ready = try await remote
                 try Task.checkCancellation()
                 guard review.valid(), !review.needsScope, ready.pin.matches(review.pull),
@@ -131,6 +142,14 @@
                 else { throw GitHubReviewError.stale }
                 review.bind(ready)
             }
+        }
+
+        private func restoreUnverified() {
+            guard let input = unverifiedInput, let plan else { return }
+            let ids = Set(plan.conflicts.map(\.id))
+            choices = input.choices.filter { ids.contains($0.key) }
+            drafts = input.drafts.filter { ids.contains($0.key) }
+            summary = input.summary
         }
 
         private func clearReview() {
@@ -157,6 +176,7 @@
             cancel()
             clearReview()
             suspendedInput = nil
+            unverifiedInput = nil
             failure = GitHubReviewError.signIn.message
         }
 
@@ -174,12 +194,26 @@
             guard persistedKey != key else { return }
             persistedKey = key
             let ids = Set(plan?.conflicts.map(\.id) ?? [])
+            let latest = suspendedInput.map { $0.0.account == ready.pin.account } != false ? unverifiedInput : nil
+            let standard = mergeText("summary", pull.number)
             choices = (defaults.dictionary(forKey: key) as? [String: String] ?? [:]).filter { ids.contains($0.key) }
+            drafts = [:]
+            summary = standard
             if let (prior, input, title) = suspendedInput, prior == ready.pin {
                 drafts = input.filter { ids.contains($0.key) }
                 summary = title
             }
+            if let latest {
+                for (id, wording) in latest.choices where ids.contains(id) {
+                    choices[id] = wording
+                    drafts[id] = nil
+                }
+                drafts.merge(latest.drafts.filter { ids.contains($0.key) }) { _, latest in latest }
+                if latest.summary != standard { summary = latest.summary }
+                if !latest.choices.isEmpty { defaults.set(choices, forKey: key) }
+            }
             suspendedInput = nil
+            unverifiedInput = nil
             if let pendingSelection, ids.contains(pendingSelection) {
                 route = .decide(pendingSelection)
             }
@@ -304,6 +338,7 @@
                 if let persistedKey { defaults.removeObject(forKey: persistedKey) }
                 choices = [:]
                 drafts = [:]
+                unverifiedInput = nil
                 candidate = nil
             }
         }
@@ -335,6 +370,7 @@
                     if case GitHubReviewError.signIn = error {
                         clearReview()
                         suspendedInput = nil
+                        unverifiedInput = nil
                     }
                     if let git = error as? ParallelComparison.Failure {
                         if git == .stale { stale = true }

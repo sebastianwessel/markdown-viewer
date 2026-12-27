@@ -396,6 +396,67 @@
             XCTAssertFalse(resumed.canSend)
         }
 
+        @MainActor func testDecisionsMadeOfflineSurviveRefreshOnlyForTheSameAccount() async throws {
+            let f = try fixture()
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            f.offline = true
+            let model = MergeReview(
+                pull: f.pull, root: f.root, grant: f.root, defaults: defaults, delivery: f.delivery())
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.failure)
+            XCTAssertNil(model.readiness)
+            let decision = try XCTUnwrap(model.outstanding.first)
+            model.show(decision)
+            XCTAssertNil(model.failure)
+            XCTAssertTrue(model.needsStatus, "The decision still offers a refresh")
+            let wording = "Wait for five complete minutes at or above 2%.\n"
+            model.choose(wording, for: decision)
+            try await settle(model)
+            XCTAssertEqual(model.route, .result)
+            XCTAssertFalse(model.canSend)
+            model.summary = "Agree on the waiting time"
+
+            // A second failed or stopped read must not lose them either.
+            model.start()
+            try await settle(model)
+            XCTAssertNil(model.readiness)
+            XCTAssertEqual(model.choices[decision.id], wording)
+            model.start()
+            model.cancel()
+            XCTAssertNil(model.plan)
+
+            f.offline = false
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.readiness)
+            XCTAssertFalse(model.needsStatus)
+            XCTAssertEqual(model.choices[decision.id], wording)
+            XCTAssertEqual(model.summary, "Agree on the waiting time")
+            model.begin()
+            try await settle(model)
+            XCTAssertTrue(model.canSend)
+            XCTAssertTrue(f.submitted.isEmpty)
+            let resumed = try await review(f, defaults: defaults)
+            XCTAssertEqual(resumed.choices[decision.id], wording)
+
+            // Offline work that follows one account never moves to another.
+            f.offline = true
+            resumed.start()
+            try await settle(resumed)
+            resumed.show(try XCTUnwrap(resumed.outstanding.first))
+            resumed.draft("Private draft", for: decision.id)
+            f.offline = false
+            f.account += 1
+            resumed.start()
+            try await settle(resumed)
+            XCTAssertNotNil(resumed.readiness)
+            XCTAssertTrue(resumed.choices.isEmpty)
+            XCTAssertTrue(resumed.drafts.isEmpty)
+        }
+
         @MainActor func testReportRequiresFreshReviewAfterTargetChanges() async throws {
             let f = try fixture()
             let suite = UUID().uuidString
