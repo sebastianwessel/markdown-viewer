@@ -34,9 +34,11 @@ struct KnowledgeIntegrity: Sendable {
     /// Check completed writes against the actual saved library. Only overlay
     /// prior bytes on admitted files or on a confirmed deletion. An unrelated
     /// edit in another window must not be attributed to this save.
-    static func check(root: URL, changes: [Change], previous: Self? = nil) throws -> Self {
+    static func check(
+        root: URL, changes: [Change], previous: Self? = nil, latest current: KnowledgeIndex? = nil
+    ) throws -> Self {
         let prior = previous?.index.root == root ? previous : nil
-        let latest = try KnowledgeIndex.scan(root: root, previous: prior?.index)
+        let latest = try current ?? KnowledgeIndex.scan(root: root, previous: prior?.index)
         var files = Dictionary(uniqueKeysWithValues: latest.library.documents.map { ($0.file, $0.data) })
         var entries = latest.inventory.entries
         var omitted = Set<URL>()

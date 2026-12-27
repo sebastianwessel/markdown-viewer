@@ -349,6 +349,36 @@ final class IntegrityRepairTests: XCTestCase {
         XCTAssertEqual(session.state, .idle)
     }
 
+    func testSavedChangesAndFolderReviewShareOneScanUnlessTheReviewMovedOn() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("Receiving.md")
+        let prior = Data("Follow the local guide.".utf8)
+        let broken = Data("[Instructions](missing.md)".utf8)
+        try broken.write(to: file)
+        try Data("Another page.".utf8).write(to: root.appendingPathComponent("Other.md"))
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        let knowledge = KnowledgeSession()
+        let session = knowledge.integrity.session(for: root, sharing: knowledge)
+        session.record([.init(url: file, before: prior, after: broken)])
+        try await settle { session.state != .working }
+        XCTAssertEqual(session.report?.issues.map(\.kind), [.missingLink])
+        let review = try await knowledge.reconcile(root, authorizedBy: grant)
+        XCTAssertEqual(session.report?.index.generation, review.generation)
+
+        // Only another file set can hide the saved page from this check.
+        let moved = KnowledgeSession()
+        for number in 0..<KnowledgeWindow.batchSize {
+            try Data("Page \(number).".utf8).write(to: root.appendingPathComponent("a-\(number).md"))
+        }
+        _ = try await moved.reconcile(root, authorizedBy: grant)
+        let wider = try await moved.reconcile(root, authorizedBy: grant, action: .more)
+        XCTAssertNotEqual(wider.window, KnowledgeWindow())
+        let separate = moved.integrity.session(for: root, sharing: moved)
+        separate.record([.init(url: file, before: prior, after: broken)])
+        try await settle { separate.state != .working }
+        XCTAssertEqual(separate.report?.index.window, KnowledgeWindow())
+    }
+
     func testSaveAsUsesDisplacedTextAndAStandaloneDocumentNeverScansItsParent() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
         _ = NSApplication.shared
