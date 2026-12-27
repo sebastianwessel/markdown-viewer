@@ -406,7 +406,8 @@ struct GitInspection: Sendable {
             blobs.append((id, size))
         }
         guard !blobs.isEmpty else { return [:] }
-        let git = GitInspection(timeout: .seconds(8), outputLimit: byteLimit + sizes.count + blobs.count)
+        let git = GitInspection(
+            executable: executable, timeout: .seconds(8), outputLimit: byteLimit + sizes.count + blobs.count)
         let raw = try git.run(["cat-file", "--batch"], in: root, input: request(blobs.map(\.id)))
         var result = [String: String]()
         var index = 0
@@ -820,12 +821,46 @@ extension GitInspection {
     func branchValueChanges(_ change: GitChange, base: String, head: String) async throws -> [String] {
         try Task.checkCancellation()
         let (old, new) = try branchPair(change, base: base, head: head)
-        guard let old, let new, old != new else { return [] }
+        guard let old, let new else { return [] }
         try Task.checkCancellation()
-        let brief = ReviewBrief(
-            before: String(decoding: old, as: UTF8.self),
-            current: String(decoding: new, as: UTF8.self), path: change.path, oldPath: change.oldPath)
-        return brief.items.compactMap { $0.transition == nil ? nil : $0.changeTitle }
+        return Self.valueChanges(
+            change, before: String(decoding: old, as: UTF8.self), after: String(decoding: new, as: UTF8.self))
+    }
+
+    /// Read many pairs with a few processes. A pair the batch cannot supply
+    /// takes the stricter single-file path, and is absent if that fails too.
+    func branchValueChanges(_ changes: [GitChange], base: String, head: String) async throws -> [String: [String]] {
+        guard let root = changes.first?.root else { return [:] }
+        func ids(at commit: String, _ paths: [String]) -> [Data: String] {
+            guard Self.isCommitID(commit), let blobs = try? markdownBlobs(at: commit, in: root, paths: paths) else {
+                return [:]
+            }
+            return Dictionary(blobs.map { (Data($0.path.utf8), $0.id) }, uniquingKeysWith: { first, _ in first })
+        }
+        let before = ids(at: base, changes.map { $0.oldPath ?? $0.path })
+        let after = ids(at: head, changes.map(\.path))
+        let limit = ReaderFileData.markdownLimit
+        let text =
+            (try? readMarkdownBlobs(
+                Array(before.values) + Array(after.values), root: root, byteLimit: limit, fileLimit: limit)) ?? [:]
+        var result = [String: [String]]()
+        for change in changes {
+            try Task.checkCancellation()
+            if let old = before[Data((change.oldPath ?? change.path).utf8)].flatMap({ text[$0] }),
+                let new = after[Data(change.path.utf8)].flatMap({ text[$0] })
+            {
+                result[change.path] = Self.valueChanges(change, before: old, after: new)
+            } else {
+                result[change.path] = try? await branchValueChanges(change, base: base, head: head)
+            }
+        }
+        return result
+    }
+
+    private static func valueChanges(_ change: GitChange, before: String, after: String) -> [String] {
+        guard !before.utf8.elementsEqual(after.utf8) else { return [] }
+        return ReviewBrief(before: before, current: after, path: change.path, oldPath: change.oldPath)
+            .items.compactMap { $0.transition == nil ? nil : $0.changeTitle }
     }
 
     func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {

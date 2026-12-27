@@ -102,6 +102,57 @@ final class PullReviewReportTests: XCTestCase {
         return try XCTUnwrap(editor(host))
     }
 
+    func testValueChangesAreReadTogetherAndAnUnreadableFileAsksForInspection() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let git = GitInspection()
+        func run(_ arguments: String...) throws -> String {
+            let data = try git.run(
+                ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"] + arguments, in: root)
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+        let paths = (0..<12).map { "Step \($0).md" }
+        func write(_ value: Int) throws {
+            for path in paths {
+                try Data("# Export\n\nSet the export timeout to \(value) seconds.\n".utf8)
+                    .write(to: root.appendingPathComponent(path))
+            }
+            try Data([0xff, UInt8(value)]).write(to: root.appendingPathComponent("Broken.md"))
+        }
+        _ = try run("init", "-q")
+        try write(10)
+        _ = try run("add", ".")
+        _ = try run("commit", "-qm", "Start")
+        let base = try run("rev-parse", "HEAD")
+        try write(20)
+        _ = try run("mv", "Step 11.md", "Moved.md")
+        _ = try run("commit", "-qam", "Change")
+        let head = try run("rev-parse", "HEAD")
+        var changes = (paths.dropLast() + ["Broken.md"]).map {
+            GitChange(root: root, path: $0, oldPath: nil, status: .modified)
+        }
+        changes.append(GitChange(root: root, path: "Moved.md", oldPath: "Step 11.md", status: .renamed))
+        let snapshot = GitSnapshot(
+            change: changes[0], changes: changes, baseCommit: base, currentCommit: head, old: nil, new: nil, diff: "")
+        let report = PullReviewReport(
+            pull: report().pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
+        let counted = try CountingGit(in: root)
+        await report.loadValueChanges(using: counted.git)
+        XCTAssertNil(report.valueChanges[changes[0].path], "The open file is summarized separately")
+        XCTAssertEqual(report.valueChanges["Broken.md"], [summaryString("inspect")])
+        for path in paths[1..<11] + ["Moved.md"] {
+            XCTAssertEqual(
+                report.valueChanges[path], ["Set the export timeout to 10 → 20 seconds."], path)
+        }
+        // Two trees and two batch reads, then the strict attempt at the unreadable file.
+        XCTAssertLessThanOrEqual(try counted.launches(), 8)
+        let first = try counted.launches()
+        await report.loadValueChanges(using: counted.git)
+        XCTAssertEqual(try counted.launches(), first, "Reopening the overview reads nothing again")
+    }
+
     func testConversationUsesLiveAndSourceWithoutSending() async throws {
         _ = NSApplication.shared
         let report = report()
