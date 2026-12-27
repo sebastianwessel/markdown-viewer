@@ -41,6 +41,9 @@ struct AssistantFailure {
             case .busy, .failed: recovery = retry
             case .context, .language, .declined: recovery = nil
             }
+        case is LocalEvidenceReasoner.Failure:
+            message = passageString("unverifiedExplanation")
+            recovery = retry
         #if !APP_STORE
             case AssistantRunner.Failure.installation:
                 message =
@@ -50,6 +53,9 @@ struct AssistantFailure {
             case AssistantRunner.Failure.timeout:
                 message = assistantString("response.timeout")
                 recovery = retry
+            case AssistantRunner.Failure.context:
+                message = assistantString("response.context")
+                recovery = nil
             case AssistantRunner.Failure.permissionDenied:
                 message = assistantString("setup.denied")
                 recovery = .setup

@@ -845,6 +845,71 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
     }
 
+    func testLocalOverflowKeepsTheLatestExchangeInsteadOfBlockingTheChat() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        var prompts = [String]()
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            if prompt.contains("Oldest question") && prompt.contains("Newer question") {
+                throw AppleAssistant.Failure.context
+            }
+            return "Reply \(prompts.count)."
+        }
+        for question in ["Oldest question", "Middle question"] {
+            type(question, in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+        }
+        type("Newer question", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 4)
+        let retry = try XCTUnwrap(prompts.last)
+        XCTAssertTrue(retry.contains("Middle question"))
+        XCTAssertTrue(retry.contains("Newer question"))
+        XCTAssertTrue(retry.contains("Private document"))
+        XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Reply 4."))
+        XCTAssertTrue(panel.transcript.textView.string.contains("Oldest question"))
+
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            throw AppleAssistant.Failure.context
+        }
+        type("Too long", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 6, "Retry once only")
+        XCTAssertEqual(panel.status.stringValue, AppleAssistant.Failure.context.message)
+        XCTAssertEqual(panel.question.string, "Too long")
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            throw AppleAssistant.Failure.busy
+        }
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 7, "Only an exhausted window can drop history")
+    }
+
+    func testRejectedLocalEvidenceSaysTheAnswerCouldNotBeVerified() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        chat.services.inference.evidence = { _ in
+            .init(points: [.init(detail: "Day", sources: [1], answer: "Deploy on day 99.")])
+        }
+        type("When?", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.status.stringValue, passageString("unverifiedExplanation"))
+        XCTAssertFalse(panel.transcript.textView.string.contains("99"))
+        XCTAssertEqual(panel.question.string, "When?")
+        XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
+    }
+
     func testRescanNeverMovesALocalDraftToAnExternalProvider() async throws {
         let chat = try await localChat()
         defer { chat.close() }
@@ -2078,7 +2143,7 @@ final class ReviewAssistantTests: XCTestCase {
             do {
                 _ = try await AssistantRunner.execute(
                     URL(fileURLWithPath: "/bin/cat"), arguments: [],
-                    input: String(repeating: "a", count: 2 * 1024 * 1024 + 1))
+                    input: String(repeating: "a", count: AssistantRunner.transportLimit + 1))
                 XCTFail("Expected failure")
             } catch AssistantRunner.Failure.process {}
         }
@@ -2110,3 +2175,4 @@ final class ReviewAssistantTests: XCTestCase {
         }
     #endif
 }
+                (.context, "response.context"),

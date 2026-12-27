@@ -46,6 +46,7 @@
 "setup.changed" = "The installed assistant has changed.";
 "proposal.progress" = "Preparing suggested changes…";
 "response.timeout" = "The assistant didn’t respond in time.";
+"response.context" = "This request is too long for the selected model. Select a shorter passage or start a new chat.";
 "setup.denied" = "Access denied. Check your account permissions.";
 "setup.signIn" = "Sign in to this assistant, then send your question again.";
 "Check your connection, then try again." = "Check your connection, then try again.";

@@ -13,6 +13,8 @@
     final class OpenCodeSession: Sendable {
         typealias Failure = AssistantRunner.Failure
         static let shared = OpenCodeSession()
+        // The complete reply arrives at once, so a wait can last as long as generation.
+        private static let wait = TimeInterval(AssistantRunner.totalLimit.components.seconds)
         private static let endpoint = URL(string: "https://opencode.ai/inference/openai/v1/chat/completions")!
 
         private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -74,7 +76,7 @@
                 throw Failure.unsupportedModel
             }
             var request = URLRequest(
-                url: Self.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
+                url: Self.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.wait)
             request.httpMethod = "POST"
             request.setValue("Bearer " + connection.key, forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -119,7 +121,7 @@
             configuration.httpShouldSetCookies = false
             configuration.urlCredentialStorage = nil
             configuration.urlCache = nil
-            configuration.timeoutIntervalForResource = 120
+            configuration.timeoutIntervalForResource = wait
             let client = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
             defer { client.invalidateAndCancel() }
             do {
@@ -152,6 +154,8 @@
             case 402, 429: throw Failure.usageLimit
             case 404, 422: throw Failure.unsupportedModel
             case 408, 504: throw Failure.timeout
+            case 413: throw Failure.context
+            case 400, 500...599: throw Failure.process
             default: throw Failure.network
             }
         }
@@ -159,14 +163,13 @@
         static func decode(_ data: Data) throws -> String {
             guard data.count <= AssistantRunner.outputLimit,
                 let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                body["error"] == nil, let choices = body["choices"] as? [[String: Any]], choices.count == 1,
+                body["error"] == nil || body["error"] is NSNull, let choices = body["choices"] as? [[String: Any]], choices.count == 1,
                 let response = choices.first, response["finish_reason"] as? String == "stop",
                 let message = response["message"] as? [String: Any], message["role"] as? String == "assistant",
                 message["tool_calls"] == nil || message["tool_calls"] is NSNull
                     || (message["tool_calls"] as? [Any])?.isEmpty == true,
                 message["function_call"] == nil || message["function_call"] is NSNull,
-                let content = message["content"] as? String,
-                !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let content = message["content"] as? String, AssistantRunner.accepts(content)
             else { throw Failure.process }
             return content
         }

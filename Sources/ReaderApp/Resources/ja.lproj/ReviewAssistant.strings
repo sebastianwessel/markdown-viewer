@@ -46,6 +46,7 @@
 "setup.changed" = "インストール済みのアシスタントが変更されました。";
 "proposal.progress" = "変更案を準備中…";
 "response.timeout" = "制限時間内にアシスタントから応答がありませんでした。";
+"response.context" = "選択したモデルにはリクエストが長すぎます。選択範囲を短くするか新規チャットを開始してください。";
 "setup.denied" = "アクセスが拒否されました。アカウントの権限を確認してください。";
 "setup.signIn" = "このアシスタントにサインインし、質問を再送信してください。";
 "Check your connection, then try again." = "接続を確認してからやり直してください。";

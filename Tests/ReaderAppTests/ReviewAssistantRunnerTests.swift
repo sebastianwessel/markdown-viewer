@@ -50,6 +50,16 @@
                 ("Login required. Run codex login", .signIn),
                 ("error sending request for url: https://example.invalid", .network),
                 ("Usage limit reached", .usageLimit),
+                ("Failed to authenticate. API Error", .signIn),
+                ("Your OAuth token has expired", .signIn),
+                (#"{"type":"authentication_error"}"#, .signIn),
+                ("Credentials rejected. Please run /login", .signIn),
+                ("You’ve hit your limit · resets 3pm", .usageLimit),
+                ("Session limit reached", .usageLimit),
+                ("Weekly limit reached", .usageLimit),
+                ("Prompt is too long", .context),
+                (#"{"code":"context_length_exceeded"}"#, .context),
+                ("Your input exceeds the context window of this model", .context),
                 ("WARNING: Could not create PATH aliases: Operation not permitted", .process),
                 ("unknown provider error", .process),
             ]
@@ -66,6 +76,43 @@
             }
         }
 
+        func testActiveReplyOutlastsTheIdleLimitButSilenceAndTheTotalLimitStopIt() async throws {
+            func run(_ script: String, total: Duration = .seconds(10)) async throws -> String {
+                let data = try await AssistantRunner.execute(
+                    URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script], input: "",
+                    timeout: .milliseconds(700), total: total)
+                return String(decoding: data, as: UTF8.self)
+            }
+            let ticks = "for i in 1 2 3 4 5 6 7; do echo $i; sleep 0.2; done"
+            let answer = try await run(ticks)
+            XCTAssertEqual(answer, "1\n2\n3\n4\n5\n6\n7\n")
+            let diagnosed = try await run("(\(ticks)) >&2; echo done")
+            XCTAssertEqual(diagnosed, "done\n")
+            for (script, total) in [("echo 1; sleep 8", Duration.seconds(10)), (ticks, .milliseconds(600))] {
+                let start = ContinuousClock.now
+                do {
+                    _ = try await run(script, total: total)
+                    XCTFail("Expected timeout")
+                } catch AssistantRunner.Failure.timeout {}
+                XCTAssertLessThan(start.duration(to: .now), .seconds(5))
+            }
+        }
+
+        func testTransportOverheadDoesNotCountAgainstTheAnswerLimit() async throws {
+            let limit = AssistantRunner.outputLimit
+            let noise = #"{"type":"stream_event","padding":""# + String(repeating: "a", count: limit) + "\"}\n"
+            let final = #"{"type":"result","is_error":false,"result":"Short answer"}"#
+            let data = try await AssistantRunner.execute(
+                URL(fileURLWithPath: "/bin/cat"), arguments: [], input: noise + noise + final)
+            XCTAssertEqual(try ReviewAssistantClaude.decode(data), "Short answer")
+            let long = String(repeating: "a", count: limit + 1)
+            let claude = final.replacingOccurrences(of: "Short answer", with: long)
+            XCTAssertThrowsError(try ReviewAssistantClaude.decode(Data(claude.utf8)))
+            let codex = #"{"type":"item.completed","item":{"type":"agent_message","text":""# + long
+            XCTAssertThrowsError(
+                try ReviewAssistantCodex.decode(Data((codex + "\"}}\n{\"type\":\"turn.completed\"}").utf8)))
+        }
+
         func testClassifiesOnlyStructuredFailuresAndIgnoresModelText() {
             let diagnostics = Data("Error: Failed to connect".utf8)
             let response = #"""
@@ -76,9 +123,12 @@
                 AssistantRunner.Failure.classify(output: Data(response.utf8), diagnostics: diagnostics), .signIn)
             let claude = #"{"is_error":true,"result":"Credit balance is too low"}"#
             XCTAssertEqual(AssistantRunner.Failure.classify(output: Data(claude.utf8)), .usageLimit)
+            let long = #"{"type":"result","is_error":true,"result":"Prompt is too long"}"#
+            XCTAssertEqual(AssistantRunner.Failure.classify(output: Data(long.utf8)), .context)
             let nonErrors = #"""
                 {"type":"item.completed","item":{"type":"agent_message","text":"Usage limit reached"}}
                 {"is_error":false,"result":"Authentication failed"}
+                {"is_error":false,"result":"The context window is full. Run /login"}
                 {"type":"item.completed","item":{"type":"error","message":"Permission denied"}}
                 """#
             XCTAssertEqual(AssistantRunner.Failure.classify(output: Data(nonErrors.utf8)), .process)

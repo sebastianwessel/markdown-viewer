@@ -27,6 +27,7 @@
             let request = try session.request("An approved passage.", using: sender)
             XCTAssertEqual(request.url?.absoluteString, "https://opencode.ai/inference/openai/v1/chat/completions")
             XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.timeoutInterval, 900)
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
             let body = try XCTUnwrap(request.httpBody)
             XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("fixture-only"))
@@ -57,8 +58,11 @@
         func testConsoleReadsCompletedTextOnlyAndMapsErrorsWithoutRawDiagnostics() throws {
             let valid = #"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Final text"}}]}"#
             XCTAssertEqual(try OpenCodeSession.decode(Data(valid.utf8)), "Final text")
+            let nulls = valid.replacingOccurrences(of: #"{"choices""#, with: #"{"error":null,"choices""#)
+            XCTAssertEqual(try OpenCodeSession.decode(Data(nulls.utf8)), "Final text")
             for invalid in [
                 "{}",
+                nulls.replacingOccurrences(of: #""error":null"#, with: #""error":{"message":"private"}"#),
                 valid.replacingOccurrences(of: "stop", with: "length"),
                 valid.replacingOccurrences(of: "assistant", with: "tool"),
                 valid.replacingOccurrences(of: "Final text", with: " "),
@@ -71,6 +75,7 @@
             XCTAssertNoThrow(try OpenCodeSession.validate(status: 200))
             let failures: [Int: AssistantRunner.Failure] = [
                 302: .network, 401: .signIn, 403: .signIn, 402: .usageLimit, 429: .usageLimit, 504: .timeout,
+                413: .context, 400: .process, 500: .process, 502: .process, 503: .process,
             ]
             for (status, expected) in failures {
                 XCTAssertThrowsError(try OpenCodeSession.validate(status: status)) {
