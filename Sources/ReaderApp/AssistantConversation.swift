@@ -202,7 +202,7 @@ struct AssistantConversation: Sendable {
     // Disclosure boundary documented for external providers. Local models
     // can use the available window without increasing external sharing.
     private static let promptHistoryBytes = 32 * 1024
-    private static let promptHistoryTurns = 6
+    static let promptHistoryTurns = 6
 
     init(markdown: String?, diff: String?, selection: String?, current: String? = nil, previous: String? = nil) {
         let inputs: [Scope: String?] = [
@@ -396,7 +396,8 @@ struct AssistantConversation: Sendable {
     func prompt(
         _ question: String, scope: Scope, provider: AssistantModel?, includeCitations: Bool = true,
         instructions: String? = nil, state: String? = nil, contentOnly: Bool = false,
-        focused: AssistantDocumentContext? = nil, explainPassages: Bool = false, exploring: Bool = false
+        focused: AssistantDocumentContext? = nil, explainPassages: Bool = false, exploring: Bool = false,
+        historyTurns: Int = promptHistoryTurns
     ) -> String {
         guard let original = contexts[scope] else { return "" }
         if let focused {
@@ -419,7 +420,7 @@ struct AssistantConversation: Sendable {
         let thread = turns(scope: scope, provider: provider)
         let earlier =
             freshSummary || instructions != nil || focused != nil || explainPassages
-            ? [] : history(for: thread)
+            ? [] : history(for: thread, turns: historyTurns)
         // Use the identical history budget and scope when the reader inspects
         // their data. Never strip instructions from user text by searching it.
         if contentOnly {
@@ -546,14 +547,14 @@ struct AssistantConversation: Sendable {
 
     /// Include a contiguous suffix of whole exchanges. Account for localized
     /// labels and separators so the actual prompt stays inside the byte budget.
-    private func history(for thread: [Turn]) -> [String] {
+    private func history(for thread: [Turn], turns: Int = promptHistoryTurns) -> [String] {
         guard !thread.isEmpty else { return [] }
         let heading = assistantString("Earlier messages")
         let question = assistantString("Question") + "\n"
         let answer = assistantString("Answer") + "\n"
         var remaining = Self.promptHistoryBytes - heading.utf8.count - 2
         var messages: [String] = []
-        for turn in thread.suffix(Self.promptHistoryTurns).reversed() {
+        for turn in thread.suffix(turns).reversed() {
             guard turn.storedBytes <= remaining else { break }
             let reply = turn.historyAnswer
             let size = question.utf8.count + answer.utf8.count + turn.question.utf8.count + reply.utf8.count + 4

@@ -300,14 +300,7 @@ enum LocalEvidenceReasoner {
         return response
     }
 
-    // Let the framework use its remaining context. The caller owns cancellation.
-    static var options: GenerationOptions {
-        #if compiler(>=6.4)
-            return GenerationOptions(samplingMode: .greedy)
-        #else
-            return GenerationOptions(sampling: .greedy)
-        #endif
-    }
+    static var options: GenerationOptions { AppleAssistant.options }
 
     struct Request {
         let prompt: String

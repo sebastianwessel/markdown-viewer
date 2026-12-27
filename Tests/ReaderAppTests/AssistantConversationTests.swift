@@ -161,6 +161,21 @@ final class AssistantConversationTests: XCTestCase {
         XCTAssertEqual(messages, (57...62).flatMap { ["q[\($0)]", "a[\($0)]"] })
     }
 
+    func testShorterHistoryKeepsOnlyTheLatestCompleteExchange() {
+        var chat = AssistantConversation(markdown: "Document body", diff: nil, selection: nil)
+        for index in 1...4 {
+            chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .onDevice)
+        }
+        let full = chat.prompt("Next?", scope: .document, provider: .onDevice)
+        XCTAssertTrue(full.contains("q[1]"))
+        let shorter = chat.prompt("Next?", scope: .document, provider: .onDevice, historyTurns: 1)
+        XCTAssertTrue(shorter.contains("q[4]"))
+        XCTAssertTrue(shorter.contains("a[4]"))
+        XCTAssertFalse(shorter.contains("[3]"))
+        XCTAssertTrue(shorter.contains("Next?"))
+        XCTAssertTrue(shorter.contains("Document body"))
+    }
+
     func testPromptBudgetUsesUTF8BytesAndNeverSendsHalfAnExchange() {
         var chat = AssistantConversation(markdown: "Guide", diff: nil, selection: nil)
         let noHistory = chat.prompt("Next?", scope: .document, provider: nil)

@@ -66,8 +66,10 @@ struct AssistantInference {
         return try await answer(prompt)
     }
 
+    /// Only the model knows whether a whole document fits beside the chat. If it
+    /// does not, `shorter` asks the same local model with the latest exchange only.
     func respond(
-        _ prompt: String, turn: AssistantTurn, context: AssistantEvidenceContext?,
+        _ prompt: String, shorter: String? = nil, turn: AssistantTurn, context: AssistantEvidenceContext?,
         approved installation: AssistantInstallation? = nil
     ) async throws -> Reply {
         try Task.checkCancellation()
@@ -91,7 +93,12 @@ struct AssistantInference {
         let chat = turn.replying == nil && ![.diff, .diffExcerpts].contains(turn.scope)
         return try await AppleAssistant.$questionAnswering.withValue(chat) {
             try await AppleAssistant.$projectSource.withValue(chat ? turn.project?.source : nil) {
-                Reply(text: try await generate(prompt))
+                do {
+                    return Reply(text: try await generate(prompt))
+                } catch AppleAssistant.Failure.context {
+                    guard let shorter else { throw AppleAssistant.Failure.context }
+                    return Reply(text: try await generate(shorter))
+                }
             }
         }
     }

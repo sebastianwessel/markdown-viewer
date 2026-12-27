@@ -301,6 +301,28 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
     }
 
+    func testOnlyAnExhaustedWindowRetriesOnceWithTheShorterPrompt() async throws {
+        let turn = AssistantTurn(
+            question: "Next?", provider: .onDevice, scope: .document, project: nil,
+            replying: nil, analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: false)
+        for (failure, expected) in [
+            (AppleAssistant.Failure.context, ["full", "short"]), (.busy, ["full"]), (.declined, ["full"]),
+        ] {
+            var prompts = [String]()
+            var engine = AssistantInference()
+            engine.answer = { prompt in
+                prompts.append(prompt)
+                XCTAssertTrue(AppleAssistant.questionAnswering)
+                throw failure
+            }
+            do {
+                _ = try await engine.respond("full", shorter: "short", turn: turn, context: nil)
+                XCTFail("Expected failure")
+            } catch { XCTAssertEqual(error as? AppleAssistant.Failure, failure) }
+            XCTAssertEqual(prompts, expected)
+        }
+    }
+
     func testCannotRouteAnUnapprovedExternalTurnToLocalModel() async {
         let external = AssistantTurn(
             question: "Confidential", provider: .external(.codex), scope: .document, project: nil,

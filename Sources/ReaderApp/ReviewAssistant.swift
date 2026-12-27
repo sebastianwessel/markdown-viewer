@@ -1256,7 +1256,17 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var sharedContent: String { makeRequest(contentOnly: true, focused: focusedRequest) }
     private var prompt: String { makeRequest(contentOnly: false, focused: focusedRequest) }
 
-    private func makeRequest(contentOnly: Bool, focused: AssistantDocumentContext?) -> String {
+    /// Only an ordinary question carries history. One exchange has nothing to drop.
+    private var latestExchangePrompt: String? {
+        guard replying == nil, !analyzing, conversation.turns(scope: scope, provider: provider).count > 1
+        else { return nil }
+        return makeRequest(contentOnly: false, focused: focusedRequest, historyTurns: 1)
+    }
+
+    private func makeRequest(
+        contentOnly: Bool, focused: AssistantDocumentContext?,
+        historyTurns: Int = AssistantConversation.promptHistoryTurns
+    ) -> String {
         if let replying { return replying.prompt(answer: draft, source: selectedSource, contentOnly: contentOnly) }
         let target = scope
         let query =
@@ -1286,7 +1296,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             includeCitations: !copyOnly && !(analyzing && provider == .onDevice),
             instructions: analyzing ? AssistantConversation.analysisInstructions(for: provider) : nil,
             state: state, contentOnly: contentOnly, focused: focused, explainPassages: explainingPassages,
-            exploring: validateExploration != nil && !analyzing)
+            exploring: validateExploration != nil && !analyzing, historyTurns: historyTurns)
         guard target == .project, provider == .onDevice, !analyzing, !contentOnly, let project
         else { return request }
         return project.recheckPrompt(request, question: query)
@@ -1962,6 +1972,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                         text, turn: turn, context: nil, approved: approval.installation)
                 })
         #endif
+            let shorter = latestExchangePrompt
     }
 
     /// Check the exact input again after any asynchronous approval or source
