@@ -5,10 +5,9 @@ import AppKit
 @MainActor
 public enum MarkdownInsertPreview {
     public static func diagram(_ source: String, appearance: NSAppearance) -> (image: NSImage?, diagnostic: String?) {
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         do {
-            let renderer = try MermaidRenderer(source)
-            return (try renderer.image(dark: dark), renderer.warnings.first?.diagnostic)
+            let diagram = try DiagramArtwork(source: source, appearance: appearance)
+            return (try diagram.requiredImage(for: appearance), diagram.warnings.first?.diagnostic)
         } catch {
             return (nil, error.localizedDescription)
         }

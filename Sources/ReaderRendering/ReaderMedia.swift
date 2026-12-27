@@ -14,9 +14,7 @@ public struct ReaderMedia {
     @MainActor
     package static func mermaid(_ source: String, filename: String, appearance: NSAppearance) throws -> ReaderMedia {
         let diagram = try DiagramArtwork(source: source, appearance: appearance)
-        guard let image = diagram.image(for: appearance) else {
-            throw MermaidRenderingError(message: diagramString("draw"))
-        }
+        let image = try diagram.requiredImage(for: appearance)
         // The inspector titles the window with the first line and exposes the full description to VoiceOver.
         return ReaderMedia(title: filename + "\n" + diagram.accessibilityDescription, image: image, diagram: diagram)
     }
@@ -42,21 +40,60 @@ public struct ReaderMedia {
 /// when a window actually displays the diagram in the other appearance.
 @MainActor
 final class DiagramArtwork {
-    private let renderer: MermaidRenderer
-    var warnings: [MermaidRenderingError] { renderer.warnings }
-    var accessibilityDescription: String { renderer.accessibilityDescription }
-    private var variants: [Bool: NSImage]
+    /// Parsing, layout and PDFs of recently shown sources. Reloads, history and
+    /// comparisons often present the same diagram again.
+    @MainActor
+    final class Drawing {
+        fileprivate let renderer: MermaidRenderer
+        private var variants: [Bool: NSImage] = [:]
 
-    init(source: String, appearance: NSAppearance) throws {
-        renderer = try MermaidRenderer(source)
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        variants = [dark: try renderer.image(dark: dark)]
+        fileprivate init(_ source: String) throws { renderer = try MermaidRenderer(source) }
+
+        fileprivate func image(dark: Bool) throws -> NSImage {
+            if let image = variants[dark] { return image }
+            let image = try renderer.image(dark: dark)
+            variants[dark] = image
+            return image
+        }
     }
 
-    func image(for appearance: NSAppearance) -> NSImage? {
+    private static let drawings: NSCache<NSString, Drawing> = {
+        let cache = NSCache<NSString, Drawing>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 1024 * 1024
+        return cache
+    }()
+
+    let drawing: Drawing
+    var warnings: [MermaidRenderingError] { drawing.renderer.warnings }
+    var accessibilityDescription: String { drawing.renderer.accessibilityDescription }
+    /// An attachment labels its own image, so never share one between views.
+    private var variants: [Bool: NSImage] = [:]
+
+    init(source: String, appearance: NSAppearance) throws {
+        // The palette includes the system accent color.
+        var accent: NSColor?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+        }
+        let key = "\(accent?.description ?? "")\n\(source)" as NSString
+        if let known = Self.drawings.object(forKey: key) {
+            drawing = known
+        } else {
+            drawing = try Drawing(source)
+        }
+        _ = try requiredImage(for: appearance)
+        Self.drawings.setObject(drawing, forKey: key, cost: source.utf8.count)
+    }
+
+    func image(for appearance: NSAppearance) -> NSImage? { try? requiredImage(for: appearance) }
+
+    func requiredImage(for appearance: NSAppearance) throws -> NSImage {
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         if let image = variants[dark] { return image }
-        let image = try? renderer.image(dark: dark)
+        guard let image = try drawing.image(dark: dark).copy() as? NSImage else {
+            throw MermaidRenderingError(message: diagramString("draw"))
+        }
         variants[dark] = image
         return image
     }
