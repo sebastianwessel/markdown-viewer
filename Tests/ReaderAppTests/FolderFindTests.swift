@@ -63,6 +63,42 @@ final class FolderFindTests: XCTestCase {
         XCTAssertTrue(find.more)
     }
 
+    func testTypingReadsTheFolderOnceAndKeepsEarlierResultsUntilThen() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("Bring the register.\n\nLock the shed.".utf8).write(to: root.appendingPathComponent("Rota.md"))
+        let owner = try ReaderWindow(root: root)
+        defer { owner.close() }
+        let find = FolderFind(owner: owner, scope: try XCTUnwrap(owner.knowledgeScope), text: "register")
+        find.search()
+        await settle(find)
+        let earlier = find.results.map(\.id)
+        XCTAssertEqual(earlier.count, 1)
+        var updates = 0
+        let observation = find.$results.dropFirst().sink { _ in updates += 1 }
+        defer { observation.cancel() }
+        // Long enough that only Return can end the pause.
+        find.typingPause = .seconds(600)
+        for query in ["s", "sh", "she", "shed"] { find.text = query }
+        XCTAssertTrue(find.loading)
+        XCTAssertFalse(find.canNavigate)
+        XCTAssertEqual(find.results.map(\.id), earlier)
+        find.openSelection()
+        await settle(find)
+        XCTAssertEqual(updates, 1)
+        XCTAssertEqual(find.results.map(\.context), ["Lock the shed."])
+        find.typingPause = .milliseconds(1)
+        find.text = "register"
+        await settle(find)
+        XCTAssertEqual(find.results.map(\.id), earlier)
+        find.text = ""
+        XCTAssertTrue(find.results.isEmpty)
+        XCTAssertFalse(find.loading)
+    }
+
     func testOpeningFromWorkAndFindingAcrossSavedPages() async throws {
         _ = NSApplication.shared
         let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
