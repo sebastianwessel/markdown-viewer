@@ -160,7 +160,7 @@
                 calls.append(installation)
                 prompts.append(prompt)
                 let reply = installation.provider == .codex ? "Codex answer" : "Claude answer"
-                return "\(reply) uses the side entrance. [[cite:\(quote)]]"
+                return "\(reply) uses the side entrance. [[cite:@2]]"
             }
             XCTAssertFalse(panel.modelPicker.isHidden)
             XCTAssertFalse(panel.sharing.isHidden)

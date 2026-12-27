@@ -19,6 +19,8 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(
             excerpt("Private. Set the request timeout to 30. Next.", "timeout to 30"),
             "Set the request timeout to 30.")
+        let longSentence = "受付は" + String(repeating: "別の窓口を経由してから、", count: 40) + "予約がある場合のみ可能です。"
+        XCTAssertEqual(excerpt("前の文。" + longSentence + "次の文。", "受付"), longSentence)
         XCTAssertEqual(excerpt("See [private](hidden) first.", "private"), "private")
         XCTAssertEqual(excerpt("| Secret | Open |", "Open"), "Open")
         XCTAssertEqual(excerpt("First. Second. Third.", "First. Second."), "First. Second.")

@@ -6,6 +6,11 @@
         static let model = "gpt-6.1-terra"
         static let options = AssistantModelOptions(model: model, effort: "low")
 
+        static func exploreSuffix(_ source: String, explaining: Bool) -> String {
+            [source, PassageAnswer.instructions, PassageAnswer.languageInstruction(explainPassages: explaining)]
+                .joined(separator: "\n\n")
+        }
+
         static func permits(_ installation: AssistantInstallation) -> Bool {
             guard installation.provider == .codex, installation.options == options,
                 let arguments = try? AssistantRunner.arguments(for: installation)

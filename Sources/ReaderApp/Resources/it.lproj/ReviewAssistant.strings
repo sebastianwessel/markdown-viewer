@@ -184,5 +184,5 @@
 "focused.limit" = "Sono inclusi solo estratti. Usali come prove e segnala quando non bastano.";
 "View sources" = "Mostra fonti";
 "Hide sources" = "Nascondi fonti";
-"evidence.unknown" = "Non ho trovato la risposta in questi passaggi. Controlla le fonti o aggiungi altro contesto.";
+"evidence.unknown" = "Non ho potuto verificare la risposta in questi passaggi. Controlla i passaggi originali o aggiungi un’altra fonte.";
 "evidence.partial" = "Questi passaggi confermano solo una parte della risposta.";

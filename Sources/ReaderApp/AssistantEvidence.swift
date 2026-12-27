@@ -147,10 +147,8 @@ struct AssistantEvidence: Equatable, Sendable {
             {
                 return true
             }
-            guard let last = references.last, claim.contains(where: { $0.isLetter || $0.isNumber }),
-                !claim.contains(#/\[\s*\d+\s*\]/#),
-                PassageFacts.supportsQuantities(in: claim, excerpts: references.map(\.quote))
-                    || supportsDefinedDuration(claim, references: Array(references), passages: passages)
+            guard let last = references.last,
+                supports(claim, references: Array(references), passages: passages)
             else { return false }
             // A valid marker earlier on the same line cannot vouch for a
             // subsequent, uncited sentence. Allow punctuation after it.
@@ -160,6 +158,14 @@ struct AssistantEvidence: Equatable, Sendable {
             hasClaim = true
         }
         return hasClaim && remaining.isEmpty
+    }
+
+    static func supports(_ claim: String, references: [Self], passages: [NSRange]) -> Bool {
+        guard !references.isEmpty, claim.contains(where: { $0.isLetter || $0.isNumber }),
+            !claim.contains(#/\[\s*\d+\s*\]/#)
+        else { return false }
+        return PassageFacts.supportsQuantities(in: claim, excerpts: references.map(\.quote))
+            || supportsDefinedDuration(claim, references: references, passages: passages)
     }
 
     /// Keep a definition and a value together only when both passages were

@@ -133,6 +133,7 @@
                 : "Was gehört auf die zweite Tüte und warum gilt dort eine Ausnahme?"
             var permitted = AssistantConversation(markdown: nil, diff: nil, selection: nil)
             permitted.setContext(expected, for: .project)
+            var explaining = true
             var permittedPrompt = permitted.prompt(
                 explanation, scope: .project, provider: model, state: focus, explainPassages: true, exploring: true)
             var destination: AssistantInstallation?
@@ -166,7 +167,8 @@
             controller.chatServices.answer = { prompt, installation in
                 guard approved, !called, LiveCodex.permits(installation),
                     destination == nil || destination == installation,
-                    prompt.utf8.elementsEqual(permittedPrompt.utf8), prompt.hasSuffix(expected)
+                    prompt.utf8.elementsEqual(permittedPrompt.utf8),
+                    prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: explaining))
                 else {
                     XCTFail("Unexpected provider, model or prompt scope")
                     throw CancellationError()
@@ -177,7 +179,7 @@
                 defer { result.modelMS = self.elapsed(start) }
                 do {
                     if controlled {
-                        return "Use seconds. [[cite:\(pair.selection)]] [[cite:\(pair.related)]]"
+                        return "Use seconds. [[cite:@1]] [[cite:@2]]"
                     }
                     return try await run(prompt, installation)
                 } catch let failure as AssistantRunner.Failure {
@@ -238,6 +240,7 @@
                 } else {
                     let first = try XCTUnwrap(chat.assistant.lastExplorationTurn)
                     permitted.append(first, scope: .project, provider: model)
+                    explaining = false
                     permittedPrompt = permitted.prompt(
                         question, scope: .project, provider: model, state: focus, exploring: true)
                     let history = first.answer + first.evidence.map { "\n[\($0.number)] “\($0.quote)”" }.joined()

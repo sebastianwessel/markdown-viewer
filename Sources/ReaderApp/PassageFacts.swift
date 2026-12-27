@@ -105,12 +105,31 @@ extension PassageFacts {
     private static let translatedPattern = translatedUnits.keys.sorted()
         .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
 
+    // A hyphen can link a number to a spelled-out duration in an
+    // adjective. Keep it out of the unit and never treat it as a minus
+    // sign, a range, or a separator before a single-letter code.
+    private static let durationJoin = #"(?:(?<=\d)[‐‑-](?=(?i:days?|\#(translatedPattern))(?![\p{L}_])))?"#
+
     // Match value and unit together. A nearby duration, currency or time
     // zone does not establish a unit for every other number on the line.
     static let quantity = try? NSRegularExpression(
         pattern:
-            #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
+            #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|\#(durationJoin)(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
     )
+
+    // Compare measurements only for a subject independently corroborated
+    // by the question. A shared unit alone never admits a new source.
+    static func measurementLabels(_ body: String) -> Set<String> {
+        guard let regex = quantity, body.contains(where: \.isNumber) else { return [] }
+        let text = body as NSString
+        return Set(
+            regex.matches(in: body, range: NSRange(0..<text.length)).compactMap { match in
+                for index in [1, 3, 4, 5] where match.range(at: index).location != NSNotFound {
+                    return text.substring(with: match.range(at: index))
+                }
+                return nil
+            })
+    }
 
     static func durationSymbol(_ duration: String) -> String? {
         if duration == "天" { return "d" }
@@ -165,8 +184,27 @@ extension PassageFacts {
                 } else {
                     unit = value(5)
                 }
+                // Monetary amounts can change decimal punctuation and
+                // symbol position in translation. Never guess whether a
+                // three-digit group denotes thousands or a fraction.
+                let currency = value(1).isEmpty ? unit : value(1)
+                if currency.count == 1, currency.unicodeScalars.first?.properties.generalCategory == .currencySymbol,
+                    value(1).isEmpty || unit.isEmpty,
+                    number.wholeMatch(of: #/[+-]?[0-9]+[.,][0-9]{1,2}/#) != nil
+                {
+                    return currency + number.replacingOccurrences(of: ",", with: ".")
+                }
                 return value(1) + number + unit
             })
+    }
+
+    /// Never let a bare count in another passage corroborate an adjective.
+    static func durationQualifier(_ term: String) -> String? {
+        let span = NSRange(term.startIndex..., in: term)
+        guard let match = quantity?.firstMatch(in: term, range: span),
+            match.range == span, match.range(at: 4).location != NSNotFound
+        else { return nil }
+        return quantities(term).first
     }
 
     static func matchesBareDuration(_ claim: String, value: String) -> Bool {
@@ -191,6 +229,21 @@ extension PassageFacts {
         // An explanation can also repeat the original number without the unit.
         let combined = quantities("\(assignment.2) \(declaration.2)")
         return quantities(claim).subtracting(quantities(value)) == combined
+    }
+
+    /// Distinct quantities in separate passages need individual attribution.
+    /// A shared number alone does not establish semantic agreement.
+    static func competingValues(_ excerpts: [String]) -> [Set<String>] {
+        let values = excerpts.map(quantities)
+        let numeric = values.filter { !$0.isEmpty }
+        guard let first = numeric.first, numeric.count > 1 else { return [] }
+        let shared = numeric.dropFirst().reduce(first) { $0.intersection($1) }
+        let differences = values.map { $0.subtracting(shared) }
+        return differences.filter { !$0.isEmpty }.count > 1 ? differences : []
+    }
+
+    static func mentionsAny(_ values: Set<String>, in text: String) -> Bool {
+        !values.isDisjoint(with: quantities(text))
     }
 
     /// Reject ungrounded precision, without guessing a conversion or turning

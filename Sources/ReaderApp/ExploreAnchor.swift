@@ -42,10 +42,7 @@ struct ExploreAnchor: Sendable {
         let sentence = tokenizer.tokenRange(at: start)
         guard sentence.contains(start), sentence.contains(last) else { return selection }
         let excerpt = paragraph[sentence].trimmingCharacters(in: .whitespacesAndNewlines)
-        // The citation parser can verify up to 1024 bytes in a single quote.
-        guard excerpt.utf8.count <= 1024,
-            let match = paragraph.range(of: excerpt, options: .literal, range: sentence)
-        else { return selection }
+        guard let match = paragraph.range(of: excerpt, options: .literal, range: sentence) else { return selection }
         let range = NSRange(match, in: paragraph)
         return NSRange(location: line.location + range.location, length: range.length)
     }

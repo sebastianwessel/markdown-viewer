@@ -38,6 +38,52 @@ final class ExploreScopePrecisionTests: XCTestCase {
         }
     }
 
+    func testIndependentRuleSurvivesExtraInflectionsInAnotherAccount() throws {
+        try checkScope(
+            "Stimmen die beiden aktuellen Vorschriften beim Ladungsgewicht einer versiegelten Transportkiste überein?",
+            include: [
+                "Die aktuelle Vorschrift setzt das Ladungsgewicht für eine versiegelte Transportkiste auf 14 kg.",
+                "Für eine versiegelte Transportkiste beträgt das Ladungsgewicht 18 kg.",
+            ],
+            exclude: ["Für eine offene Transportkiste beträgt das Ladungsgewicht 24 kg."])
+    }
+
+    func testInflectedContainerDoesNotOverrideItsContents() throws {
+        try checkScope(
+            "Welches Ladungsgewicht gilt für den Versand einer Transportkiste Messgeräte?",
+            include: ["Der Versand einer Transportkiste Messgeräte ist auf ein Ladungsgewicht von 14 kg begrenzt."],
+            exclude: ["Für eine Transportkiste Ersatzteile beträgt das Ladungsgewicht 24 kg."])
+    }
+
+    func testSeparateRequirementsShareAConditionWhenAnotherRuleRepeatsBothActions() throws {
+        try checkScope(
+            "We supply four samples for a laboratory. Which container do we order and when should we sign the delivery form?",
+            include: [
+                "For a laboratory with four or more samples, order container B-1.",
+                "For a laboratory with four or more samples, sign the delivery form before dispatch.",
+                "To order container B-1 for four laboratory samples, email a copy of the delivery form.",
+            ],
+            exclude: ["A laboratory stores personal records upstairs."])
+    }
+
+    func testCommonProductNameDoesNotOverrideARepeatedQualifier() throws {
+        try checkScope(
+            "Do the current instructions agree on the service interval for the portable version of Sea Glass?",
+            include: [
+                "The current maintenance schedule sets a 14-day interval for the portable version of Sea Glass.",
+                "The current user manual recommends 21 days for the portable version of Sea Glass.",
+            ],
+            exclude: ["The installed version of Sea Glass requires servicing every 60 days."])
+    }
+
+    func testSharedIdentifierCannotOverrideAMoreSpecificSiblingTask() throws {
+        try checkScope(
+            "What is the temperature in vault LX-82 in August?",
+            beside: "Who controls access to vault LX-82 in August?",
+            include: ["In August the temperature in vault LX-82 stays at 14 degrees."],
+            exclude: ["In August an attendant controls access to vault LX-82."])
+    }
+
     func testSimilarWordEndingsDoNotSupplyASecondFact() throws {
         try checkScope(
             "Where should the contract be filed after approval?", include: [],
@@ -95,6 +141,36 @@ final class ExploreScopePrecisionTests: XCTestCase {
             "How many sealed cartons fit on trolley T14?",
             include: ["Trolley T14 holds 18 sealed cartons.", "Trolley T14 holds 24 sealed cartons."],
             exclude: ["Trolley T41 holds 30 sealed cartons."])
+    }
+
+    func testHyphenatedAssetCodeSurvivesDifferentWordingAndRejectsTransposedDigits() throws {
+        try checkScope(
+            "Welche Temperaturgrenze gilt im August für den Lagerraum K-35?",
+            include: [
+                "Im August gilt für den Lagerraum K-35 eine Temperaturgrenze von 16 °C.",
+                "Die Betriebsvorschrift erlaubt im August für K-35 bis zu 19 °C.",
+            ],
+            exclude: ["Im August gilt für den Lagerraum K-53 eine Temperaturgrenze von 28 °C."])
+    }
+
+    func testDifferentSourcesCanSetDifferentLimitsOnTheSameMeasuredSubject() throws {
+        try checkScope(
+            "What is the current maximum capacity for a single encrypted attachment?",
+            include: [
+                "The current delivery policy sets the maximum capacity for a single encrypted attachment at 9 MiB.",
+                "The current transfer manual restricts each encrypted attachment to 12 MiB.",
+            ],
+            exclude: ["The current transfer manual limits an unencrypted attachment to 22 MiB."])
+    }
+
+    func testSeparateActionsCanReferToTheSameCompoundObject() throws {
+        try checkScope(
+            "After the museum closes where do I collect the visitor pass and how do I open the box?",
+            include: [
+                "After the museum closes collect the visitor pass from a box near the desk.",
+                "After closing, unlock the visitor pass box with your entry code.",
+            ],
+            exclude: ["During museum hours collect the visitor pass from the desk."])
     }
 
     func testAnotherAudienceWithTheSameOpeningIsNotAnAnswer() throws {

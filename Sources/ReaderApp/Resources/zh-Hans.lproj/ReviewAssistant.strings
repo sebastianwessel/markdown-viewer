@@ -184,5 +184,5 @@
 "focused.limit" = "仅提供了部分摘录。请以此为依据作答，资料不足时请说明。";
 "View sources" = "查看来源";
 "Hide sources" = "隐藏来源";
-"evidence.unknown" = "在这些段落中未找到答案。请检查来源或补充更多上下文。";
+"evidence.unknown" = "我无法根据这些段落核实答案。请查看原文或添加其他来源。";
 "evidence.partial" = "这些段落只能证实部分答案。";

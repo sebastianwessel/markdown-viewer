@@ -1,14 +1,15 @@
 #if !APP_STORE
     import CryptoKit
     import Foundation
+    import Synchronization
     import XCTest
 
     @testable import ReaderApp
 
     /// Opt-in retrieval and provider experiments. Only frozen fictional libraries may leave this machine.
     final class ExploreFilteringBenchmark: XCTestCase {
-        private enum Arm: String, CaseIterable {
-            case current, filtered, wide
+        private enum Arm: String {
+            case current, filtered, wide, candidates
         }
 
         private struct Usage: Codable {
@@ -31,6 +32,43 @@
             let excerptBytes: Int
         }
 
+        /// startMS is measured from the beginning of the local turn.
+        /// Snapshot, completion and failure times are relative to guided generation.
+        private struct GuidedDiagnostics: Codable, Sendable {
+            var startMS: Double?
+            var firstSnapshotMS: Double?
+            var firstCompletePartMS: Double?
+            var lastSnapshotMS: Double?
+            var invalidMS: Double?
+            var durationMS: Double?
+            var failureStage: String?
+            var snapshotCount = 0
+            var completePartCount = 0
+            var outputTokens: Int?
+            var reasoningTokens: Int?
+
+            mutating func record(_ event: LocalEvidenceReasoner.GuidedEvent, elapsedMS: Double) {
+                let relative = elapsedMS - (startMS ?? 0)
+                switch event {
+                case .started:
+                    startMS = elapsedMS
+                case .snapshot(let completed, let output, let reasoning):
+                    if firstSnapshotMS == nil { firstSnapshotMS = relative }
+                    if completed > 0, firstCompletePartMS == nil { firstCompletePartMS = relative }
+                    lastSnapshotMS = relative
+                    snapshotCount += 1
+                    completePartCount = completed
+                    outputTokens = output
+                    reasoningTokens = reasoning
+                case .invalidSnapshot:
+                    invalidMS = relative
+                case .finished(let stage):
+                    durationMS = relative
+                    failureStage = stage?.rawValue
+                }
+            }
+        }
+
         private struct Result: Codable {
             let id: String
             let arm: String
@@ -41,6 +79,8 @@
             var localMS: Double?
             var recovery: String?
             var primaryMS: Double?
+            var recoveryMS: Double?
+            var guided: GuidedDiagnostics?
             var inputTokens: Int?
             var contextWindow: Int?
             var filter: Call?
@@ -52,13 +92,14 @@
         }
 
         private func request(
-            _ prompt: String, source: String, using installation: AssistantInstallation
+            _ prompt: String, source: String, explaining: Bool? = nil, using installation: AssistantInstallation
         ) async throws -> (String, Call) {
             struct Completion: Decodable {
                 let type: String
                 let usage: Usage
             }
-            guard LiveCodex.permits(installation), prompt.hasSuffix(source) else { throw CancellationError() }
+            let suffix = explaining.map { LiveCodex.exploreSuffix(source, explaining: $0) } ?? source
+            guard LiveCodex.permits(installation), prompt.hasSuffix(suffix) else { throw CancellationError() }
             let start = ProcessInfo.processInfo.systemUptime
             try installation.verify()
             let data = try await AssistantRunner.execute(
@@ -114,16 +155,37 @@
                 project: project, replying: nil, analyzing: false, focused: nil, exploring: true,
                 requireCheckedEvidence: false)
             let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+            // The one-review experiment loses individual answers when only
+            // some details are supported. Keep it explicitly opt-in.
+            let compare = ProcessInfo.processInfo.environment["EXPLORE_SINGLE_REVIEW"] == "1"
+            func configured(_ input: LocalEvidenceReasoner.Input) -> LocalEvidenceReasoner.Input {
+                var copy = input
+                if compare { copy.purpose = .comparison }
+                return copy
+            }
+            let instrument = ProcessInfo.processInfo.environment["EXPLORE_GUIDED_DIAGNOSTICS"] == "1"
+            let diagnostics = Mutex(GuidedDiagnostics())
             let start = ProcessInfo.processInfo.systemUptime
+            let observe: @Sendable (LocalEvidenceReasoner.GuidedEvent) -> Void = { event in
+                let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000
+                diagnostics.withLock { $0.record(event, elapsedMS: elapsed) }
+            }
             do {
                 var service = AssistantInference()
                 service.evidence = { input in
-                    try await AssistantInference.localEvidence(input) { reason in
+                    defer {
+                        if let primary = result.primaryMS {
+                            result.recoveryMS = (ProcessInfo.processInfo.systemUptime - start) * 1_000 - primary
+                        }
+                    }
+                    return try await AssistantInference.localEvidence(configured(input)) { reason in
                         result.recovery = reason.rawValue
                         result.primaryMS = (ProcessInfo.processInfo.systemUptime - start) * 1_000
                     }
                 }
-                let reply = try await service.respond(turn.question, turn: turn, context: context)
+                let reply = try await LocalEvidenceReasoner.$guidedObserver.withValue(instrument ? observe : nil) {
+                    try await service.respond(turn.question, turn: turn, context: context)
+                }
                 if try turn.record(reply.text, in: &conversation, coverage: reply.coverage) != nil,
                     let saved = conversation.turns(scope: .project, provider: .onDevice).last
                 {
@@ -148,17 +210,37 @@
                 }
             }
             result.localMS = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            if instrument {
+                let sample = diagnostics.withLock { $0 }
+                if sample.startMS != nil { result.guided = sample }
+            }
             // Count the exact input, including schema and instructions, outside the timed turn.
-            if let request = try? await LocalEvidenceReasoner.prepare(context.input) {
+            if let request = try? await LocalEvidenceReasoner.prepare(configured(context.input)) {
                 result.inputTokens = request.inputTokens
                 result.contextWindow = request.window
             }
             return result
         }
 
+        // A test-only adapter lets an offline model answer exactly the
+        // same question as Terra. Replay through the real citation parser
+        // and reject any mismatch in prompt, language or selected sources.
+        private enum Destination {
+            case live(AssistantInstallation)
+            case export(URL)
+            case replay(URL)
+        }
+
+        private struct OfflineTurn: Codable {
+            let id: String
+            let prompt: String
+            var answer: String?
+        }
+
         private func evaluate(
             _ arm: Arm, rows: [RelatedPassage], automatic: [Int], pool: [Int],
-            addresses: [String], id: String, searchMS: Double, using installation: AssistantInstallation
+            addresses: [String], id: String, searchMS: Double, destination: Destination,
+            typed: Bool = false
         ) async throws -> Result {
             func project(_ indices: [Int]) throws -> AssistantProject {
                 try XCTUnwrap(
@@ -172,6 +254,7 @@
                 pool: pool.map { addresses[$0] })
             var indices = arm == .current ? automatic : pool
             if arm == .filtered {
+                guard case .live(let installation) = destination else { throw CocoaError(.fileReadCorruptFile) }
                 let source = try project(pool).source
                 let prompt = """
                     Passage 1 is the reader's selection. Choose the smallest set of OTHER passages needed to answer it.
@@ -196,15 +279,31 @@
             let model = AssistantModel.external(.codex)
             var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
             conversation.setContext(scope.source, for: .project)
-            let question = passageString(indices.isEmpty ? "explainPin" : "explainPassages")
+            let question = typed ? rows[0].quote : passageString(indices.isEmpty ? "explainPin" : "explainPassages")
             let prompt = conversation.prompt(
-                question, scope: .project, provider: model, explainPassages: true, exploring: true)
-            let (reply, usage) = try await request(prompt, source: scope.source, using: installation)
-            result.final = usage
+                question, scope: .project, provider: model, explainPassages: !typed, exploring: true)
+            let reply: String
+            switch destination {
+            case .live(let installation):
+                let call = try await request(prompt, source: scope.source, explaining: !typed, using: installation)
+                reply = call.0
+                result.final = call.1
+            case .export(let folder):
+                let turn = OfflineTurn(id: id, prompt: prompt)
+                try JSONEncoder().encode(turn).write(
+                    to: folder.appendingPathComponent(id + "-prompt.json"), options: .withoutOverwriting)
+                return result
+            case .replay(let folder):
+                let data = try Data(contentsOf: folder.appendingPathComponent(id + "-reply.json"))
+                let turn = try JSONDecoder().decode(OfflineTurn.self, from: data)
+                guard turn.id == id, turn.prompt.utf8.elementsEqual(prompt.utf8), let answer = turn.answer
+                else { throw CocoaError(.fileReadCorruptFile) }
+                reply = answer
+            }
             guard
                 let turn = conversation.append(
                     question: question, answer: reply, scope: .project, provider: model, project: scope,
-                    exploring: true, requireCheckedEvidence: true)
+                    exploring: true, requireCheckedEvidence: !typed)
             else {
                 // Keep failed output out of the answer set. Distinguish an unmatched numeric
                 // rendering from a missing citation without weakening the product checks.
@@ -283,32 +382,77 @@
             try await runLibrary(
                 key: "EXPLORE_HORIZONS", file: "horizons.tsv", checklist: true,
                 digest: "811c6902470cefb8549c40c71228088e7bed4167bb7b00cea61dd9be7c998415",
-                localOnly: true)
+                study: .localOnly)
         }
 
         func testPairedLanguages() async throws {
             try await runLibrary(
                 key: "EXPLORE_PAIRED", file: "paired.tsv", checklist: true,
                 digest: "f081ff76cbd409f97ebb4aa61d37c117bb505ac9eab74002cfcd89cd4ca3bac2",
-                localOnly: true)
+                study: .localOnly)
         }
 
         func testHarbourLanguages() async throws {
             try await runLibrary(
                 key: "EXPLORE_HARBOUR", file: "harbour.tsv", checklist: true,
                 digest: "a8a78ce49339c621b64b5c4288116f5b7ec63f1022154c458b0b698221121be1",
-                localOnly: true)
+                study: .localOnly)
+        }
+
+        func testOrchardLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_ORCHARD", file: "orchard.tsv", checklist: true,
+                digest: "1ab238a99406202cd422cc82517fb89b7938ce27ce7dd41062568fa78dde6ce9",
+                study: .typedQuestion)
+        }
+
+        func testTransferLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_TRANSFER", file: "transfer.tsv", checklist: true,
+                digest: "a62a5ae868f338a61f168c9c30d8128906b4fe720877a15d2972fb2c53aa64e5",
+                study: .typedQuestion)
+        }
+
+        func testLanternLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_LANTERN", file: "lantern.tsv", checklist: true,
+                digest: "1ebf1924d5bba020dcb3616aa6b4802a77612e0e2178be471d5b36d5cc8cb2fa",
+                study: .typedQuestion)
+        }
+
+        func testHarvestLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_HARVEST", file: "harvest.tsv", checklist: true,
+                digest: "372c4636d8cfae937d4e3afa231ee7287d3c9a3a4ab1fb2a44a764435377aa5e",
+                study: .typedQuestion)
+        }
+
+        func testCompassLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_COMPASS", file: "compass.tsv", checklist: true,
+                digest: "a2abc7712687647e1e667ae63a129390ffdda227a9c9f950b0cd3584c2e3bca1",
+                study: .typedQuestion)
+        }
+
+        private enum Study {
+            case explainSelection, localOnly, typedQuestion
         }
 
         private func runLibrary(
-            key: String, file: String, checklist: Bool, digest: String, localOnly: Bool = false
+            key: String, file: String, checklist: Bool, digest: String, study: Study = .explainSelection
         ) async throws {
             let env = ProcessInfo.processInfo.environment
-            let live = !localOnly && env[key + "_LIVE"] == LiveCodex.model
+            let live = study != .localOnly && env[key + "_LIVE"] == LiveCodex.model
+            // A diagnostic control for hash-verified fictional libraries only.
+            // Send all ranked candidates, never the expected source labels.
+            let candidates = env["EXPLORE_ALL_CANDIDATES"] == "1"
             let local = env[key + "_LOCAL"] == "1"
             let apple = env[key + "_APPLE"] == "1"
             try XCTSkipUnless(live || local || apple)
-            guard !apple || !live else { throw CocoaError(.fileReadCorruptFile) }
+            guard !live || (!apple && !local && env["EXPLORE_FIXTURES"] == nil) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            guard !candidates || (live && study == .typedQuestion) else { throw CocoaError(.fileReadCorruptFile) }
             if apple { try XCTSkipUnless(AppleAssistant.availability() == .available) }
             let manager = FileManager.default
             let output = URL(fileURLWithPath: try XCTUnwrap(env["EXPLORE_FILTER_OUTPUT"]), isDirectory: true)
@@ -319,7 +463,9 @@
             // The same XCTest bundle can run on a second Mac without a checkout.
             // Only frozen local studies may override the fixture directory.
             let folder =
-                (localOnly ? env["EXPLORE_FIXTURES"] : nil).map { URL(fileURLWithPath: $0, isDirectory: true) }
+                (!live && study != .explainSelection ? env["EXPLORE_FIXTURES"] : nil).map {
+                    URL(fileURLWithPath: $0, isDirectory: true)
+                }
                 ?? directory.appendingPathComponent("KnowledgeEvaluation")
             let data = try Data(contentsOf: folder.appendingPathComponent(file))
             guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest
@@ -331,10 +477,19 @@
             if let requested, !records.contains(where: { $0[1] == requested }) {
                 throw CocoaError(.fileReadInvalidFileName)
             }
-            var installation: AssistantInstallation?
-            if live {
-                installation = try XCTUnwrap(AssistantInstallation.discover().first { $0.provider == .codex })
-                installation?.options = LiveCodex.options
+            let destination: Destination?
+            let replay = env["EXPLORE_REPLAY"]
+            let export = env["EXPLORE_PROMPTS"] == "1"
+            if export || replay != nil {
+                guard local, !live, !apple, study == .typedQuestion, !(export && replay != nil)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                destination = replay.map { .replay(URL(fileURLWithPath: $0, isDirectory: true)) } ?? .export(output)
+            } else if live {
+                var installation = try XCTUnwrap(AssistantInstallation.discover().first { $0.provider == .codex })
+                installation.options = LiveCodex.options
+                destination = .live(installation)
+            } else {
+                destination = nil
             }
             let sites = ["Alder", "Pine", "Cedar", "Willow", "Birch", "Maple", "Elm", "Aspen", "Ash", "Oak"]
             let departments = [
@@ -406,7 +561,9 @@
                 for (n, record) in library.enumerated() {
                     let id = record[1]
                     if let requested, requested != id { continue }
-                    if localOnly, let prefix = env["EXPLORE_CASE_PREFIX"], !id.hasPrefix(prefix) { continue }
+                    if study != .explainSelection, let prefix = env["EXPLORE_CASE_PREFIX"], !id.hasPrefix(prefix) {
+                        continue
+                    }
                     let document = root.appendingPathComponent(checklist ? "desk/agenda.md" : "desk/\(id).md")
                     let bytes = try XCTUnwrap(files[document])
                     let source = String(decoding: bytes, as: UTF8.self)
@@ -443,14 +600,21 @@
                         try JSONEncoder().encode(result).write(
                             to: output.appendingPathComponent(id + "-apple.json"), options: .withoutOverwriting)
                     }
-                    guard let installation else { continue }
-                    let arms: [Arm] =
-                        checklist || env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1"
-                        ? [.wide] : (n.isMultiple(of: 2) ? [.current, .wide] : [.wide, .current])
+                    guard let destination else { continue }
+                    let arms: [Arm]
+                    if candidates {
+                        arms = [.candidates]
+                    } else if checklist || env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1" {
+                        arms = [.wide]
+                    } else {
+                        arms = n.isMultiple(of: 2) ? [.current, .wide] : [.wide, .current]
+                    }
                     for arm in arms {
                         let result = try await evaluate(
-                            arm, rows: rows, automatic: automatic, pool: wider,
-                            addresses: addresses, id: id, searchMS: ms, using: installation)
+                            arm, rows: rows, automatic: automatic,
+                            pool: candidates ? Array(rows.indices.dropFirst()) : wider,
+                            addresses: addresses, id: id, searchMS: ms, destination: destination,
+                            typed: study == .typedQuestion)
                         let path = output.appendingPathComponent(id + "-" + arm.rawValue + ".json")
                         try JSONEncoder().encode(result).write(to: path, options: .withoutOverwriting)
                     }
@@ -520,17 +684,18 @@
                     defaultOnly
                     ? RelatedPassageIndex.exploreRows(in: rows).sorted()
                     : Array(rows.indices.dropFirst().prefix(11))  // Frozen baseline for the original study.
+                let original: [Arm] = [.current, .filtered, .wide]
                 let arms: [Arm] =
                     defaultOnly
                     ? [.wide]
-                    : Arm.allCases.indices.map {
-                        Arm.allCases[(offset + $0) % Arm.allCases.count]
+                    : original.indices.map {
+                        original[(offset + $0) % original.count]
                     }
                 for arm in arms {
                     let path = output.appendingPathComponent(id + "-" + arm.rawValue + ".json")
                     let result = try await evaluate(
                         arm, rows: rows, automatic: automatic, pool: pool, addresses: addresses, id: id,
-                        searchMS: searchMS, using: installation)
+                        searchMS: searchMS, destination: .live(installation))
                     try JSONEncoder().encode(result).write(to: path, options: .withoutOverwriting)
                 }
             }

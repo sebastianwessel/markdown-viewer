@@ -6,13 +6,19 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Compare per-detail reasoning and passage references](verification.md#reasoning-and-citation-study) with the previous flow on matched multilingual questions. Track misplaced trust in real but inapplicable citations separately from unusable references.
+
+- [x] [Trace long local generations](verification.md#local-comparison-study) and compare competing evidence, language, misleading answers and latency on two Macs.
+- [x] [Compare retrieval and four-bit local models](verification.md#retrieval-and-offline-reasoning) on fresh multilingual libraries and record citation failures separately from missing evidence.
+- [ ] [Evaluate optional offline models and reviewed file creation](assistant-refactor.md#optional-local-models-and-file-actions) before offering downloads. Check runtime compatibility, redistribution, offline operation and editing safety.
+
 - [x] [Recover malformed local passage answers and preserve inline citations](verification.md#local-passage-recovery). Check new matching questions with the original and requested languages separately.
 
 - [x] [Compare Apple Intelligence with and without a separate evidence selector](verification.md#apple-evidence-roles), including language adherence and installed translation.
 - [x] [Compare the M5 Pro with the M1 Max](verification.md#m5-pro-replay) on the same passages and inspect invented gaps, language adherence and incorrect references.
 - [x] [Compare structured local answers on both Apple models](verification.md#structured-local-answers) with explicit evidence per detail, partial questions and wrong-audience alternatives.
 - [x] [Compare matched language pairs and move file commands below the tabs](verification.md#language-pairs-and-file-commands). Separate retrieval from answer quality and record actual model capacity.
-- [ ] Recheck malformed generation on the M5 Pro with the early rejection change. Verify pointer transitions, VoiceOver and Reduce Motion on the file bar.
+- [ ] Verify pointer transitions, VoiceOver and Reduce Motion on the file bar.
 - [ ] Reduce wrong-audience transfers and missed conditions on new documents. Check meaning against the source separately from citation validity. Test automatic selection and generation together on both variants.
 - [ ] Verify a paid OpenCode Console request with a compatible account and explicit permission, including cancellation and disconnect during generation.
 

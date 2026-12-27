@@ -1,5 +1,127 @@
 # Verification
 
+## Reasoning and citation study
+
+27 December 2026 · MD-CONNECTED-REVIEW. The external Explore route requests a numbered source per point. The reader resolves these numbers inside the approved excerpts, rejects stale content and unsupported quantities, and keeps independent checked points with a partial notice. A typed question cannot substantiate its own answer. Existing literal quotes remain available for other routes.
+
+Use the Compass protocol in `Tests/KnowledgeEvaluation/compass-grading.md`. The first comparison used a frozen working copy immediately before the reasoning change, including the retrieval improvements below. The same 68 new fictional Markdown documents were used on both machines. Twelve situations each ran with English material, with translated material and matching output language, and with the translated material requesting English. Four language groups each cover three distinct situations, so the results cannot isolate language effects.
+
+The same ordered selections were sent across all routes. Each group included 17 of 18 required passages and 7 other passages. One question in each group lacked a necessary source. Score the answer the reader actually sees. A pass requires the requested language, all required details, a conclusion or explicit gap and correct citations to supporting evidence. Record misleading assertions even when citations resolve. Grade identical outputs once within the same question, language and evidence, blind to configuration. These are agent judgments, not an independent human study.
+
+| Model and format | Complete | English | Same language | Into English | Two sources | Misleading | No reply | Median s | Slowest s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Apple M1 Max · baseline | 11/36 | 4/12 | 3/12 | 4/12 | 9/21 | 12 | 2 | 3.92 | 6.96 |
+| Apple M1 Max · selected format | 11/36 | 4/12 | 3/12 | 4/12 | 9/21 | 12 | 3 | 3.89 | 9.15 |
+| Apple M5 Pro · baseline | 9/36 | 3/12 | 4/12 | 2/12 | 5/21 | 14 | 3 | 1.88 | 165.55 |
+| Apple M5 Pro · selected format | 10/36 | 5/12 | 4/12 | 1/12 | 5/21 | 10 | 4 | 2.10 | 3.05 |
+| Terra · baseline | 28/36 | 11/12 | 11/12 | 6/12 | 16/21 | 0 | 0 | 5.52 | 7.58 |
+| Terra · passage IDs | 32/36 | 11/12 | 11/12 | 10/12 | 18/21 | 0 | 1 | 4.75 | 5.88 |
+| Qwen4 M5 Pro · baseline | 12/36 | 5/12 | 4/12 | 3/12 | 5/21 | 1 | 21 | 12.41 | 27.32 |
+| Qwen4 M5 Pro · passage IDs | 23/36 | 8/12 | 7/12 | 8/12 | 12/21 | 2 | 3 | 9.56 | 15.00 |
+
+The baseline displays the earlier prompt format. Selected format refers to the final on-device route, rerun on both Macs. Models used the same saved evidence. Apple measurements cover generation through validation and recovery, Terra includes CLI and provider latency, and Qwen4 measures local requests including thinking before replay. These figures exclude retrieval and model startup. Some local builds and tests ran concurrently. One pass on each machine cannot establish a timing guarantee.
+
+- **Apple Intelligence.** Both machines ran macOS 27.2.1, with 64 GiB and SDK 27.3. Extra per-detail classification on Core produced 11 complete answers but increased misleading claims from 12 to 16. A shorter replay fell to 7 complete. Keep compact output on Core. On Core Advanced, classification reduced misleading claims from 14 to 10, but fewer individual source requirements were grounded (34/54 versus 40/54). The two extra formats were development experiments. The selected route is a replay on the same material.
+- **Timing.** Three Chinese-language baseline questions on Core Advanced took 165.07–165.55 s each. A first complete part was visible to the framework in 1.29–1.56 s. Two failed in inspection and one exceeded context. The prior timer includes cleanup. The largest measured final prompt including schema and instructions took 558/4,096 tokens on Core and 716/8,192 tokens on Core Advanced. This does not establish performance on longer contexts. Separate snapshot and rejection timestamps now make that distinction observable. The final three turns took 1.50–2.18 s. There is no language override or fixed generation cutoff. One incomplete answer on Core became unavailable when repeated output was rejected and recovery failed. The new missing-attribution repair did not trigger in the final live turns. Controlled tests cover successful and rejected repairs and cancellation.
+- **Codex.** Real `gpt-6.1-terra`, low effort, remote via the M1. Correct content went from 33 to 32. The overall gain came from following the requested language, especially when translating into English. Three questions lacked a necessary rule and one answer was withheld. CLI usage moved from 72,380 to 61,068 uncached input tokens and from 3,867 to 2,262 generated tokens. Both runs reported 235,008 cached input tokens. An initial suffix check stopped before invoking the provider and was corrected to require the exact passage block and trailing instructions. No candidate cited the question as evidence.
+- **Qwen4.** [Unsloth four-bit checkpoint and runtime](local-model-options.md#testing-a-larger-four-bit-model). The M5 used llama.cpp build 13368 with Metal and no network access for inference. Each format used the corresponding external prompt, with the same questions, order and paired seeds. Each was validated against its own source snapshots and the corresponding app parser. The interrupted baseline stopped after two questions and restarted as a separate run. All 36 candidate generations finished. Three could not be displayed. One substituted digits for number words, one used unrecognized brackets and another did not support the stated price under the citation checks. Median first visible text was 6.27 s. Candidate peak sampled process RSS of 51.49 GB includes mapped weights and a full context allocation. Usable replies rose from 15 to 33. The prompt and validator changed together, so the improvement cannot be attributed to one alone. RSS does not establish a minimum memory requirement.
+- **Integrated workflow.** Separate live Terra exercises on temporary Atlas copies retained selection, unsaved edits, checked references and follow-up history across Read, Edit and Compare. The app opened the canvas from chat and checked the proposed replacements locally. Verified undo, redo, grouped save and exact bytes in both files. Terra reread both saved passages in 4.02 s. These familiar examples are outside the Compass scores. A separate regression checks a long Japanese sentence retains its final condition without exposing adjacent sentences, links or table cells.
+- **Decision.** Keep source inspection and partial notices. A genuine quote can still be applied to the wrong audience. The most reliable route here was optional Terra. The offline models remain unsuitable for unattended decisions. Missing a second boundary condition in the same example across languages remains a retrieval issue. Test again on unrelated material before generalizing these results.
+
+### Local verification
+
+The coverage-enabled Swift suite passed 1,703 tests with 29 skips across four bundles. The first run exposed a mounted test that still expected a bare source suffix. The corrected test checks the whole authorized prompt and its new suffix. The final long-sentence change was covered separately in a focused run of 29 passes and three skips. The direct application and release ZIP built, package preparation passed and Launch Services opened Field Notes in a visible window. The packaged binary links SDK 27.3 with a macOS 26.0 deployment floor. Changed-line formatting, diff whitespace and the repository workflow checks passed. Remaining manual checks include VoiceOver navigation through a partial reply and cancellation on a busy machine. No CI status was requested.
+
+## Retrieval and offline reasoning
+
+27 December 2026 · MD-CONNECTED-REVIEW. The retrieval change uses whole codes, ordered qualifiers, explicit measurements and independent conditions to keep a second applicable rule while excluding a competing product. No document, language-specific answer, expected value or model name determines which passages are checked.
+
+### Retrieval audit
+
+Compare checked passages to the frozen answer keys. Extras count every passage outside the key, even when it clarifies an exception. Rank, source selection, reply validation and meaning are separate checks.
+
+| Libraries | Distinct questions | Required selected before | Required selected after | Extras before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Paired, Harbour, Orchard, Transfer (development) | 96 | 134/144 | 143/144 | 61 → 61 |
+| Portfolios, Briefings, Dispatches, Horizons (archive) | 74 | 112/116 | 112/116 | 59 → 59 |
+| Lantern, Harvest (new) | 48 | 67/72 | 67/72 | 34 → 34 |
+
+All 74 archived result files matched byte for byte. All 24 large portfolio questions still included extra material. On the new questions 71 of 72 required passages ranked and 44 of 48 questions had all the needed evidence checked. English reached 33/36 with 17 extras. Other languages reached 34/36 with 17 extras. The five missing passages concerned coin variants, repair fees for different materials and ownership, and an item described with a synonym. The extra product qualifier fix removed one development false positive. Final code reproduced all 72 new rankings, selections and exported prompt strings. There is no measured lift on the new documents.
+
+### Protocol
+
+- Use the frozen Lantern and Harvest rubrics in `Tests/KnowledgeEvaluation`. Each has eight libraries, 68 fictional Markdown files and twelve situations in English paired with German, French, Japanese or simplified Chinese. Run the English questions, the other questions in their own language, then those same questions requesting English. Each group has 24 turns across both libraries. The 72 turns per route are correlated. Language and topic differ together.
+- Run the opt-in `ExploreFilteringBenchmark.testLanternLanguages` and `testHarvestLanguages` through the real local index and automatic source picker. Select the corresponding `EXPLORE_LANTERN` or `EXPLORE_HARVEST` flag with suffix `_LOCAL=1`, `_APPLE=1` or explicitly authorized `_LIVE=gpt-6.1-terra`. Use a fresh `EXPLORE_FILTER_OUTPUT` directory per language. The CLI comparison is one remote reference. Apple uses native guided generation and its own recovery. The source sets agree across both Macs. In two turns for the same French question, Apple on the M5 presented the same three passages in a different order.
+- In local mode, `EXPLORE_PROMPTS=1` exports the production external prompt. `EXPLORE_REPLAY` takes offline answers back through the normal Swift citation and quantity checks. A deliberately modified German prompt failed replay before a result was recorded. No offline dependency ships in the app.
+- Compare the [4B](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit/tree/0e7ffd5c629ef7719d4cbc04069232580bfa9d9c) and [9B](https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/tree/8b2b98c00a6b4d291155e4890773ca8f769aee53) checkpoints, verified on both Macs, in a network-denied process with MLX 0.33.0 and MLX LM 0.32.2. Four-bit weights, group size 64, greedy non-thinking generation, model context remaining after the prompt, fresh context per turn. Both Macs have 64 GiB and macOS 27.2.1. This is separate from the proposed Core AI integration.
+- Blind agent grading uses the visible answer, requested language, original question, ordered passages and exact citations. Answers must apply each required fact with evidence, state required conclusions or gaps, and use the requested language. Failures stay in the denominator. Identical graded inputs share a judgment. Grades are estimates, subject to interpretation.
+
+### Observations
+
+| Route | Complete /72 | Two sources /42 | English /24 | Other languages /24 | Other → English /24 | No reply | Misleading | Median s | Maximum s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Apple M1 Max | 28 | 18 | 10 | 10 | 8 | 3 | 22 | 3.87 | 11.68 |
+| Apple M5 Pro | 21 | 11 | 10 | 6 | 5 | 7 | 27 | 1.90 | 166.58 |
+| Qwen 4B M1 Max | 11 | 7 | 5 | 3 | 3 | 45 | 13 | 4.84 | 72.06 |
+| Qwen 4B M5 Pro | 12 | 7 | 5 | 3 | 4 | 41 | 13 | 1.69 | 32.74 |
+| Qwen 9B M1 Max | 16 | 6 | 11 | 5 | 0 | 29 | 19 | 5.85 | 13.16 |
+| Qwen 9B M5 Pro | 16 | 6 | 11 | 5 | 0 | 28 | 19 | 2.74 | 97.14 |
+| Codex Terra | 54 | 29 | 21 | 22 | 11 | 4 | 0 | 6.39 | 8.45 |
+
+No reply includes errors and rejected answers. Misleading counts visible unsupported or incorrect claims. Timings cover Apple's local turn, the live CLI call or MLX tokenization and generation, excluding retrieval, model load and later MLX replay. These are single runs during other development activity. They do not measure an isolated hardware speedup.
+
+- A diagnostic sampled the generated text at prompt-length character intervals. An exact repeated suffix as long as the input with a period at most half that length counted as a failure. Other repetition can escape this check. The first 4B runs stalled on the same sixth question. The first five replies were retained. Both interrupted generations were rerun with cycle detection and failed. Their timings include only the failed reruns. Two 4B turns on each Mac and two 9B turns on the M5 repeated. M1 9B completed all generations.
+- The largest logged Apple input was 632 tokens against windows of 4,096 and 8,192. The worst M5 turn produced a first complete part after 1.32 s and failed during inspection at about 165 s. Automatic recovery returned a correct answer in another 1.79 s. Qwen inputs reached 975 tokens. Larger context alone does not address these failures.
+- On the M5, a secondary review ignoring citation validity found 18 of 41 rejected 4B answers and 15 of 28 rejected 9B answers had the correct meaning and language. Spacing, apostrophes, missing support for conclusions and numbers outside quotes caused problems. Other rejected outputs gave wrong advice. Preserve the validation boundary.
+- Terra had correct content in 63 of 72 turns. Only 11 of 20 content passes for translated replies also used English. The sample is small, language and domain are confounded, and zero flagged misleading Terra replies here cannot establish reliability.
+
+**Decision.** Keep both Qwen configurations experimental. Test references to exact source ranges, separate checks of reply language and applicability, and protection against repetitive generation before adding a model download. Keep a new held-out sample for that test.
+
+**Regression checks.** The final coverage run registered 1,721 XCTest cases across four bundles, with 1,693 passes, 28 skips and zero failures. The live experiments ran separately. The direct application build, release preparation, Field Notes window launch, changed Swift formatting, whitespace and workflow checks passed. The experiment used the app’s retrieval and response code in XCTest. Manual multilingual interaction, prolonged memory pressure, cancellation on a shipping custom runtime and the native Core AI path remain unverified. No model is bundled.
+
+## Local comparison study
+
+27 December 2026 · MD-CONNECTED-REVIEW. **Keep separate details for typed questions.** One structured answer is appropriate for explaining one selection. Expanding it to every question reduced the longest observed waits and helped some conflicts, but it lost answers to partially supported questions. The single-review route for typed questions remains a benchmark control. There is no new time or answer-length ceiling.
+
+### Protocol
+
+- Freeze the Orchard and Transfer sources and rubrics under `Tests/KnowledgeEvaluation/` before scoring. Each contains 68 new fictional Markdown documents across eight folders. Each of 24 situations across both studies has an English version and a version in German, French, Japanese or simplified Chinese. Ask the English questions in English, the others in the source language and again in English. Each arm has 72 turns, not 72 independent topics. Orchard informed the design, Transfer was the follow-up set. Replays are no longer fresh tests.
+- Run the opt-in XCTest methods `ExploreFilteringBenchmark.testOrchardLanguages` and `testTransferLanguages`. Use `EXPLORE_ORCHARD_APPLE=1` or `EXPLORE_TRANSFER_APPLE=1`, `EXPLORE_GUIDED_DIAGNOSTICS=1`, and an empty directory for `EXPLORE_FILTER_OUTPUT` per run. Set `-AppleLanguages` in xctest to `(en)` for the whole library, then `(de)`, `(fr)`, `(ja)` or `(zh-Hans)` with `EXPLORE_CASE_PREFIX` d, f, j or z respectively. Use `EXPLORE_SINGLE_REVIEW=1` to exercise the experimental format. These tests run automatic retrieval, a real model call when there is evidence, citation checks and conversation storage. They do not simulate mouse interaction.
+- Both Macs reported 64 GiB, macOS 27.2.1, SDK 27.3 and Swift 6.4.4. The M1 Max ran AFM 3 Core (4,096 tokens), the M5 Pro ran AFM 3 Core Advanced (8,192). Compare 42f5bce with diagnostics against a single-review candidate with revised selection and validation. This is a whole-pipeline comparison, not a causal isolation of schema, model or language. The first experiment with the review format scored 11/36 on M1 and 7/36 on M5 in Orchard. No hosted model was used for local inference.
+- Independent agents scored anonymized answers against the frozen rubrics, reusing grades for identical outputs. A complete answer requires the requested language, all relevant conditions, supported facts, explicit gaps and an explicit conclusion when comparing. A flag includes false gaps relative to the whole library. It can reflect missing retrieval even when an answer is faithful to the supplied excerpts. No second human adjudication. Timings are search plus local turn or CLI time, with recovery, in seconds. Some M1 work overlapped builds. Single observations with varying cache and load are diagnostic only.
+
+| Mac and route | Complete | Flagged | No answer saved | Median | Longest |
+|---|---|---|---|---|---|
+| M1 original | 37/72 | 12 | 3 | 3.41 | 7.24 |
+| M1 single review | 34/72 | 14 | 10 | 2.66 | 5.96 |
+| M5 original | 31/72 | 22 | 4 | 1.71 | 165.18 |
+| M5 single review | 25/72 | 25 | 8 | 1.49 | 2.35 |
+
+**Waiting.** In four original M5 turns (j78, z80, z100, z102) the first guided snapshot arrived in 0.70–0.81 s. The primary attempt then took about 163 s. Three ended in structural rejection and one reported context overflow. The input estimate was 481–525 tokens and the last reported output was 60–80 tokens. Visible counts do not account for the delay or prove the framework's internal cause. A separate Harbour z61 reproduction took 179.06 s including recovery. Stricter validation later withheld its answer in 1.93 s. A fast refusal is not a correct answer. The delayed cases were Japanese and Chinese, but languages and tasks are confounded. A long wait can still occur on the default question path.
+
+**Meaning.** Across both Macs the new candidate completed 13/24 conflicts versus 10/24, with five flagged versus ten. Partially supported questions fell from 3/24 to 0/24, with 17 flagged versus nine. For example, an out-of-warranty repair time was applied to an in-warranty repair. The correct receipt and the wrong deadline could both have real citations. Complete sets of required evidence and correctly attributed quantities alone cannot certify applicability.
+
+**Default checks.** Replaying the ten turns on each Mac where candidate retrieval changed the selected passages gave 7/10 complete on M1 (8/10 originally) and 8/10 on M5 (6/10 originally). The longest of those ten on M5 was 4.58 s. Later checks tightened sibling-task isolation, requested inline attribution when combining different values and refined the unverifiable-answer notice. A further M1 replay completed 30/72, with 12 flagged and two rejected. Six previously passing unsupported cases lost credit for a generic verification message. The reply now explicitly scopes uncertainty to the included passages. No retrospective rescoring. In a separate live M1 AppKit selection test both English and German explanations supplied the unit with two clickable sources.
+
+### Terra reference
+
+Use the same frozen libraries with only `EXPLORE_ORCHARD_LIVE=gpt-6.1-terra` or `EXPLORE_TRANSFER_LIVE=gpt-6.1-terra` on an authorized, signed-in machine. The tests verify the explicit low reasoning setting and model arguments. The real chat prompt includes the selected question as a citable passage. Apple removes it from the evidence. A question alone cannot support a factual answer. These are end-to-end references, not identical prompts. First attempts used the same selected supporting passages as the single-review run in 71/72 turns. Subsequent sibling-task isolation changed the inputs to two more turns in the M1 replay.
+
+| Run | English | Other language to English | Same non-English language | Complete | Required passages | Extra passages |
+|---|---|---|---|---|---|---|
+| M1 original | 15/24 | 10/24 | 12/24 | 37/72 | 94/108 | 46 |
+| M1 single review | 14/24 | 9/24 | 11/24 | 34/72 | 95/108 | 47 |
+| M5 original | 13/24 | 9/24 | 9/24 | 31/72 | 94/108 | 46 |
+| M5 single review | 12/24 | 6/24 | 7/24 | 25/72 | 95/108 | 47 |
+| M1 per-detail replay | 14/24 | 7/24 | 9/24 | 30/72 | 95/108 | 41 |
+| Terra first attempts | 17/24 | 13/24 | 17/24 | 47/72 | 95/108 | 45 |
+
+The 72 Terra calls took a median 5.46 s and a maximum 10.05 s including search and CLI startup. Mean tokens were 8,533 input including 6,528 cached, and 106 output. Four replies failed quantity validation. A paired duration adjective check now preserves the unit in forms like “17-hour”. Three rejected English cases returned usable replies on a new call. A German case involving numerals and spelled-out durations still failed. Regeneration changes text, so this does not isolate the effect of the validator. Two separate replays of reduced sources kept the absence of support explicit.
+
+**Where the evidence disappeared.** On 12 turns the ranked results contained a necessary passage that automatic selection left out. This included every Terra first-attempt flag. Replaying only those 12 with `EXPLORE_ALL_CANDIDATES=1` on the fictional libraries restored all 24 required passages (originally 11). Complete answers rose from 0/12 to 10/12. Two Chinese replies had the right facts but failed the English request. Extra passages rose from four to 38, and median time from 5.39 to 5.85 s. This selected failure subset cannot estimate overall gains or collateral regressions. Keep expanded disclosure out of the default path. Next compare a local scope check on the whole candidate set with current selection on independently written material.
+
+**Checks and remaining evidence.** The full coverage run during development discovered 1,707 tests with 25 skipped and no failures. After routing and validation changes, 147 focused tests completed with 11 opt-in skips and no failures. The live calls above were separate. Direct packaging and a Field Notes launch passed. Store isolation passed on the earlier candidate. Repeat the entire suite, Store checks and both hardware runs on the same final revision before drawing release conclusions. The last spelling, attribution and validator changes have no full paired hardware score. The [optional Core AI models](local-model-options.md) have not been downloaded or timed.
+
 ## Local passage recovery
 
 27 December 2026 · MD-CONNECTED-REVIEW. The default local Explore route still uses Apple's guided generation. A structural failure or generation overflow gets one fresh local attempt using a constrained YAML template. Earlier chat can be dropped on overflow. Source order, marked words and question stay fixed. No timeout or app-imposed output token allowance. Inspect both fields in incomplete parts and compare completed parts by content instead of JSON serialization order.

@@ -184,5 +184,5 @@
 "focused.limit" = "Only excerpts are included. Use them as evidence and say when they are insufficient.";
 "View sources" = "View sources";
 "Hide sources" = "Hide sources";
-"evidence.unknown" = "I couldn’t find an answer in these passages. Check the sources or include more context.";
+"evidence.unknown" = "I couldn’t verify the answer from these passages. Check the original passages or add another source.";
 "evidence.partial" = "I could verify only part of the answer in these passages.";

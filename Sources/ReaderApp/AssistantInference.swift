@@ -165,7 +165,7 @@ struct AssistantEvidenceContext {
         self.input = .init(
             question: question, passages: passages, language: AssistantLanguage.name,
             exchanges: AssistantConversation.localHistory(exchanges), markedWords: markedWords,
-            explainsSelection: turn.requireCheckedEvidence,
+            purpose: turn.requireCheckedEvidence ? .explanation : .question,
             languagePreference: turn.requireCheckedEvidence
                 ? "" : " Exception: honor an explicit request from the reader to change languages."
         )

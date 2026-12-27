@@ -3,6 +3,34 @@ import XCTest
 @testable import ReaderApp
 
 final class PassageFactsTests: XCTestCase {
+    func testLocalizedCurrencyRetainsAmountAndCannotChangeTheUnitOrGuessGrouping() {
+        let amount = ["Prix 37,45 €"]
+        XCTAssertTrue(PassageFacts.supportsQuantities(in: "Cost €37.45", excerpts: amount))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "$37.45", excerpts: amount))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "€37.54", excerpts: amount))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "€37.450", excerpts: ["37,450 €"]))
+    }
+
+    func testDurationAdjectivesKeepTheOriginalUnitAndSign() {
+        for separator in ["-", "‐", "‑"] {
+            let rule = "A 17" + separator + "hour hold"
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: rule, excerpts: ["Hold for 17 hours"]))
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "17 Stunden", excerpts: [rule]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "17 minutes", excerpts: [rule]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: rule, excerpts: ["-17 hours"]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: rule, excerpts: ["17-H"]))
+        }
+    }
+
+    func testDurationEvidenceRequiresBothAmountAndUnit() throws {
+        let duration = try XCTUnwrap(PassageFacts.durationQualifier("38-minute"))
+        XCTAssertTrue(PassageFacts.mentionsAny([duration], in: "Rest for 38 minutes."))
+        XCTAssertFalse(PassageFacts.mentionsAny([duration], in: "Count 38 items."))
+        XCTAssertFalse(PassageFacts.mentionsAny([duration], in: "Rest for 38 seconds."))
+        XCTAssertNil(PassageFacts.durationQualifier("38-B"))
+        XCTAssertEqual(PassageFacts.measurementLabels("€14"), PassageFacts.measurementLabels("14 €"))
+    }
+
     func testTechnicalAnchorsAreVerbatimUniqueAndOrdered() {
         let snippet =
             "🌿 **ADR-002** routes from us-east to eu-west. `ATLAS_TIMEOUT`, X-Request-ID and `timeoutMs`. ADR-002, ATLAS_TIMEOUT."

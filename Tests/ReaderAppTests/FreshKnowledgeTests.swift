@@ -256,7 +256,8 @@ final class FreshKnowledgeTests: XCTestCase {
             let run = controller.chatServices.answer
             controller.chatServices.answer = { prompt, installation in
                 guard approved, !called, LiveCodex.permits(installation),
-                    prompt.utf8.elementsEqual(permittedPrompt.utf8), prompt.hasSuffix(expected)
+                    prompt.utf8.elementsEqual(permittedPrompt.utf8),
+                    prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: true))
                 else {
                     XCTFail("Unexpected provider, model or prompt scope")
                     throw CancellationError()

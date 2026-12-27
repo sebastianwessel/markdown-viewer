@@ -150,3 +150,27 @@ MD_NOTICES_CODEX=1 xcrun swift test --force-resolved-versions --filter AtlasCode
 The first test combines the instruction and its definition in Atlas. The second uses English and French shuttle notices with identical starting times on weekdays and Sundays. The changed time must apply to weekdays only. Both exercises check undo and redo before saving. The bilingual case uses the grouped save action. Only a separate, explicit recheck asks the provider about the new wording. Timings are observations, with no speed cutoff for quality.
 
 The provider-free tests in `KnowledgeMaintenanceTests`, `KnowledgeFlowTests`, `AssistantReplyTests`, `WorkspaceToolbarTests` and `PullReviewReportTests` cover the corresponding local actions and failure cases. Git publication tests use temporary repositories and simulated GitHub responses.
+
+## Compare typed questions with an offline model
+
+[Lantern](lantern-grading.md) and [Harvest](harvest-grading.md) each pair English libraries with German, French, Japanese and simplified Chinese versions. Use their frozen rubrics to score required evidence, unsupported statements and language separately. The following example exports only fictional prompts. The app does not load a model or call a provider during export or replay.
+
+```sh
+export EXPLORE_LANTERN_LOCAL=1
+export EXPLORE_FILTER_OUTPUT="$(mktemp -d)"
+EXPLORE_PROMPTS=1 xcrun swift test --force-resolved-versions --filter ExploreFilteringBenchmark.testLanternLanguages
+```
+
+For each `<id>-prompt.json`, pass the decoded `prompt` string to the offline model. Save `<id>-reply.json` in a separate directory with the original `id`, unchanged `prompt` and the model's unedited `answer`. Use an empty answer for a failed generation. Preserve the raw failure and elapsed time separately. Replay rejects a changed prompt or ID and runs the normal external reply checks. Use the same language settings for both steps.
+
+```sh
+export EXPLORE_FILTER_OUTPUT="$(mktemp -d)"
+EXPLORE_REPLAY="$replies" xcrun swift test --force-resolved-versions --filter ExploreFilteringBenchmark.testLanternLanguages
+unset EXPLORE_LANTERN_LOCAL EXPLORE_FILTER_OUTPUT
+```
+
+Set `replies` to the absolute directory containing those files before replay. For Harvest substitute `EXPLORE_HARVEST_LOCAL` and `testHarvestLanguages`. Use a fresh output directory for each run. Keep results from repeated questions separate from independent examples. See the [comparison and limitations](../../specs/verification.md#retrieval-and-offline-reasoning).
+
+### Compass
+
+[Compass](compass-grading.md) compares reasoning and citation handling on 68 additional fictional documents. Use the same procedure with `testCompassLanguages` and `EXPLORE_COMPASS_LOCAL=1`, `EXPLORE_COMPASS_APPLE=1` or `EXPLORE_COMPASS_LIVE=gpt-6.1-terra`. Only the last option sends the frozen fictional material to Codex. For offline models, export the prompts in local mode, run the chosen model separately, then replay its responses. Never substitute a prompt from a different version. Keep failures in the denominator and grade the displayed answers blind to the route. Record whether each citation supports the claim separately from whether it opens the right text.

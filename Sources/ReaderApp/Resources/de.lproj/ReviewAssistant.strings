@@ -184,5 +184,5 @@
 "focused.limit" = "Du erhältst nur Auszüge. Nutze sie als Belege und sage, wenn sie nicht ausreichen.";
 "View sources" = "Quellen anzeigen";
 "Hide sources" = "Quellen ausblenden";
-"evidence.unknown" = "In diesen Textstellen habe ich keine Antwort gefunden. Prüfe die Quellen oder ergänze weitere Textstellen.";
+"evidence.unknown" = "Ich konnte die Antwort anhand dieser Textstellen nicht bestätigen. Prüfe die Originalstellen oder füge eine weitere Quelle hinzu.";
 "evidence.partial" = "Die Textstellen belegen nur einen Teil der Antwort.";
