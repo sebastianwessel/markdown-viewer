@@ -1048,7 +1048,8 @@
                     return PullUpdatePreview(
                         root: first.root,
                         files: [
-                            PullUpdateFile(path: file.path, original: file.original, current: "# Rollback\n\nWait **one**.")
+                            PullUpdateFile(
+                                path: file.path, original: file.original, current: "# Rollback\n\nWait **one**.")
                         ], selection: [0], repository: first.repository, number: nil, branch: first.branch,
                         head: first.head, login: first.login, email: first.email, pendingCommit: nil,
                         pendingMessage: nil, base: first.base)
@@ -1091,7 +1092,8 @@
             XCTAssertEqual(result.0.files.map(\.current), ["# Rollback\n\nWait **one**."])
             XCTAssertEqual(result.1, "Shorten the wait")
             XCTAssertEqual(
-                result.2, PullCreationDetails(branch: "docs/wait", title: "Shorter rollback", body: "Agreed on Friday."))
+                result.2,
+                PullCreationDetails(branch: "docs/wait", title: "Shorter rollback", body: "Agreed on Friday."))
         }
 
         func testCancelDuringPreparationAndRefuseStalePreview() async throws {

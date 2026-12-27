@@ -338,7 +338,8 @@
                             back.labelStyle(.iconOnly).help(localized("Back", table: "ReviewWorkspace"))
                         }
                         if inspection.question == nil, inspection.source == nil,
-                            inspection.result != nil || inspection.canRetry {
+                            inspection.result != nil || inspection.canRetry
+                        {
                             let title = pullRequestString(inspection.canRetry ? "retry" : "refresh")
                             Button(title, systemImage: "arrow.clockwise") {
                                 inspection.compare(selected)

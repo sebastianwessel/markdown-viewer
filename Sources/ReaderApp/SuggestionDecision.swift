@@ -185,7 +185,8 @@ private struct SuggestionForm: View {
                 title: suggestionString(later ? "add" : "accept"),
                 enabled: !composing && CommentItem.topicName(topic) != nil && fix.change.canUseWording(wording),
                 cancel: { finish(nil) },
-                confirm: { if let topic = CommentItem.topicName(topic) { finish((topic, wording)) } }) {}
+                confirm: { if let topic = CommentItem.topicName(topic) { finish((topic, wording)) } }
+            ) {}
         }.frame(width: 396).padding(20).background(Color(nsColor: .windowBackgroundColor))
     }
 }

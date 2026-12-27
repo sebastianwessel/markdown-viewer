@@ -593,7 +593,7 @@ The pages scroll together. Long edits and different line wrapping can put corres
 
 In a rendered comparison, select **Document properties changed** in the change list. When the reader can match fields, **Changes** shows the earlier and current values together. Look for the full field name, such as **international › deadline**. Choose **Previous** or **Current** to inspect the full list and expand nested groups. For differences in comments, spacing or headers the reader can’t match, compare the Markdown source.
 
-When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. Refreshing keeps your place in the open file. When you choose another file, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ### Submit a GitHub review
 
@@ -605,7 +605,7 @@ For a GitHub.com project with an SSH or HTTPS `origin`, install [GitHub CLI](htt
 4. To offer a replacement, choose **Suggest Changes…** and a matching **Current** comment. Edit the complete lines, keeping the surrounding text you want to preserve. Choose **Add Suggestion** to attach the change. Clearing the replacement changes the action to **Suggest Deletion**. This asks the author to remove those lines. To withdraw it before sending, choose **Remove Suggestion**. Closing the sheet discards unsent replacements.
 5. Choose **Submit Review** to publish the comments together. This leaves approval and change requests to you. To finish later on GitHub, select **Save as a pending review instead** and choose **Create Pending Review**.
 
-If the comparison changed, reopen the PR and check the new version. If GitHub already has a pending review, choose **Open on GitHub** to finish it. If GitHub didn’t confirm delivery, check the pull request there before trying again. Delivered requests are unchecked. Your local notes stay open. Without a signed-in GitHub CLI, use **Copy Markdown** in Prepare Review to share selected feedback manually.
+If the comparison changed, reopen the PR and check the new version. If GitHub already has a pending review, choose **Open on GitHub** to finish it. If GitHub didn’t confirm delivery, check the pull request there before trying again. If GitHub rejects the review, your summary and suggestions stay in the sheet. Correct them and submit again. Delivered requests are unchecked. Your local notes stay open. Without a signed-in GitHub CLI, use **Copy Markdown** in Prepare Review to share selected feedback manually.
 
 ### Review the important changes first
 
@@ -714,7 +714,7 @@ Start on the branch that should receive the PR, for example `main`. Its latest c
 3. Choose **Continue**. Check the account and base branch, name the new branch and edit the PR title. If the branch name is taken, change it in the same field. Your other choices stay in place. Add an optional description in **Live** or **Source**. Choose **Back** to change the selection.
 4. Choose **Create Pull Request**. The app creates and switches to the new local branch, commits the checked changes, pushes them and opens the PR for review. Choose **Open on GitHub** to see it. Unchecked changes and unrelated staged work stay on your Mac.
 
-When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again.
+When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again. If a file or branch changed in the meantime, **Try Again** loads the current files for another review. Your summary, branch name, title and description stay in place.
 
 Only eligible saved Markdown files appear. Hidden files, staged changes and ignored new files stay out. Use a Git client for projects that require signing, hooks or special file conversions. After a failure, keep the sheet open. **Retry Push** reuses the local commits. **Retry PR Creation** checks for an existing PR before sending again.
 
@@ -735,7 +735,7 @@ Use the GitHub build with GitHub CLI signed in. Check out the source branch of a
 
 After a confirmed update, look for **Reply with update…** on the relevant open thread. Review the proposed message and send it if appropriate. Resolving the discussion is a separate choice.
 
-Save other drafts before opening the sheet. New Markdown files start unchecked. Include only the ones that belong to this update. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Unchecked new files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, reopen the review to inspect the new version.
+Save other drafts before opening the sheet. New Markdown files start unchecked. Include only the ones that belong to this update. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Unchecked new files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, choose **Try Again** to inspect the new version.
 
 A clean file can still be waiting for a push. A warning triangle means delivery needs attention. Once a local commit exists, **Done** closes the sheet and keeps that commit. If delivery fails or GitHub hasn’t confirmed it, keep the sheet open. **Retry Push** checks the branch first and reuses the same local commits with the selection locked. Once the app sees that GitHub received them, retries during this session only check for confirmation. If someone updated the branch, fetch the changes and review again.
 

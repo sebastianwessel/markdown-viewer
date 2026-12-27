@@ -853,7 +853,9 @@ final class DocumentReviewSession: NSViewController {
                 guard let source = try? git.timelineSource(documentURL) else { return false }
                 return source.head != working.baseCommit || source.branch != branch || source.data != working.new
             }.value
-            guard changed, let self, isReady, !isLoading, snapshotID == id, self.documentURL == documentURL else { return }
+            guard changed, let self, isReady, !isLoading, snapshotID == id, self.documentURL == documentURL else {
+                return
+            }
             refresh(for: documentURL, root: repositoryRoot)
         }
     }
@@ -966,7 +968,9 @@ final class DocumentReviewSession: NSViewController {
                 } else if let fragment = destination?.fragment {
                     focusedReader.scrollToHeading(id: fragment)
                 }
-                if mounted == nil, displayMode == .sideBySide, destination?.viewport != nil || destination?.fragment != nil {
+                if mounted == nil, displayMode == .sideBySide,
+                    destination?.viewport != nil || destination?.fragment != nil
+                {
                     scrollLink.synchronize(from: focusedReader)
                 }
                 onChangedFiles?(files)

@@ -330,7 +330,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         list.display(selection)
         XCTAssertEqual(checkbox.state, .on)
         // Removing a request changes the layout and reuses the remaining rows' cells.
-        selection.setResolved(true, for: ReviewItem(path: "First.md", note: drafts[0].note, range: nil), allowNew: false)
+        let first = ReviewItem(path: "First.md", note: drafts[0].note, range: nil)
+        selection.setResolved(true, for: first, allowNew: false)
         list.display(selection)
         XCTAssertEqual(list.numberOfRows, 2)
         XCTAssertEqual(list.selectedRow, 1)

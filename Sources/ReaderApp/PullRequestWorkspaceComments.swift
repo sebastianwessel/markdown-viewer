@@ -707,7 +707,8 @@ struct PullReplyEditor: View {
                     else { return }
                     showing = false
                     send(comment, text)
-                }) {}
+                }
+            ) {}
         }.padding(16).buttonStyle(.automatic)
     }
 }
