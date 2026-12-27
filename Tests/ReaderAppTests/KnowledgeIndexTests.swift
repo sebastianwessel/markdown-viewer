@@ -18,6 +18,15 @@ final class KnowledgeIndexTests: XCTestCase {
         return root
     }
 
+    func testGitHubSpellingOfAHeadingLinkIsNotReportedAsMissing() throws {
+        let root = try folder([
+            "guide.md": "# Guide\n\n[fees](rules.md#fees--refunds)\n[title](rules.md#Fees & Refunds)\n[gone](rules.md#fees--returns)",
+            "rules.md": "# Rules\n\n## Fees & Refunds\n\nRefunds take five days.",
+        ])
+        let index = try KnowledgeIndex.scan(root: root)
+        XCTAssertEqual(index.issues.filter { $0.kind == .missingHeading }.map(\.source.quote), ["[gone](rules.md#fees--returns)"])
+    }
+
     func testReconcileLinksAndFragmentsWithoutOpeningUntrustedPaths() throws {
         let root = try folder([
             "entrée.md": """

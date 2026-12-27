@@ -133,11 +133,7 @@ enum IntegrityLinkOptions {
             !candidate.partial, !TeamQuestions.isRecord(candidate, root: root)
         else { return nil }
         if let anchor = replacement.fragment, !anchor.isEmpty {
-            let headings = candidate.outline.headings
-            guard
-                let section = headings.first(where: { $0.id == anchor })
-                    ?? headings.first(where: { $0.title == anchor })
-            else { return nil }
+            guard let section = candidate.outline.heading(named: anchor) else { return nil }
             return Destination(url: target, section: section)
         }
         return Destination(url: target, section: nil)

@@ -281,11 +281,9 @@ extension KnowledgeIndex {
                     if file != page.url { dependents[file.path, default: []].insert(page.url.path) }
                     var position: Int?
                     if let anchor = link.fragment, !anchor.isEmpty {
-                        let found =
-                            target.outline.range(for: anchor)
-                            ?? target.outline.headings.first { $0.title == anchor }.flatMap {
-                                target.outline.range(for: $0.id)
-                            }
+                        let found = target.outline.heading(named: anchor).flatMap {
+                            target.outline.range(for: $0.id)
+                        }
                         if let found {
                             position = found.location
                         } else {

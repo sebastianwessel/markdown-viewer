@@ -409,8 +409,7 @@ extension PassageLibrary.Page {
             return (nil, !lines.isEmpty, lines.last.map { NSMaxRange($0.range) } ?? 0)
         }
         guard
-            let heading = outline.headings.first(where: { $0.id == fragment })
-                ?? outline.headings.first(where: { $0.title == fragment }),
+            let heading = outline.heading(named: fragment),
             let span = outline.range(for: heading.id),
             let row = excerpt(at: span.location)
         else { return nil }

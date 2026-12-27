@@ -104,6 +104,12 @@ public struct ReaderDraftOutline: Sendable {
     /// The complete heading lines including markup, without a final newline.
     public func range(for id: String) -> NSRange? { ranges[id] }
 
+    /// The heading a link fragment names: by its ID, by GitHub's spelling of
+    /// that ID, or by its exact title.
+    package func heading(named fragment: String) -> ReaderHeading? {
+        ReaderHeading.named(fragment, in: headings) ?? headings.first { $0.title == fragment }
+    }
+
     public func headingID(at offset: Int) -> String? {
         ReaderHeading.entry(at: offset, in: headings, ranges: ranges)?.id
     }
