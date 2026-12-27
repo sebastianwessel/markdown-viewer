@@ -30,6 +30,25 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertEqual(result.points, [supported])
     }
 
+    func testDefinedDurationKeepsItsSeparateCitations() {
+        let passages = ["Set the request timeout to 30.", "The request timeout is measured in seconds."]
+        func accepts(_ answer: String) -> Bool {
+            let result = LocalEvidenceReasoner.validate(
+                [Point(detail: "supported", sources: [1, 2], answer: answer)], passages: passages, finding: .supported)
+            return !result.rejected && result.points.map(\.answer) == [answer]
+        }
+        // Observed from the on-device model with a German interface.
+        XCTAssertTrue(
+            accepts(
+                "Die Phrase 'Timeout auf 30' bedeutet, dass die Wartezeit für eine Anfrage 30 Sekunden beträgt, wie in [S1] angegeben und da die Wartezeit in Sekunden gemessen wird, wie in [S2] beschrieben."
+            ))
+        XCTAssertTrue(accepts("The timeout is 30 [S1], that is 30 seconds [S2]."))
+        XCTAssertTrue(accepts("[S1] sets 30 and [S2] gives the unit, so the timeout is 30 seconds."))
+        XCTAssertFalse(accepts("The timeout is 30 minutes [S1], measured in seconds [S2]."))
+        XCTAssertFalse(accepts("The timeout is 45 seconds [S1], measured in seconds [S2]."))
+        XCTAssertFalse(accepts("The timeout is 30 seconds [S1] and retries wait 5 seconds [S2]."))
+    }
+
     func testRetainsValidatedInlineLabelsForRenderingAndRejectsNestedOutput() throws {
         let sources = ["Garden access lasts 5 days.", "Platform (S2) opens at noon."]
         let result = LocalEvidenceReasoner.validate(

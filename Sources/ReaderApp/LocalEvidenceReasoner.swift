@@ -160,7 +160,7 @@ enum LocalEvidenceReasoner {
     /// jointly cite the same claim.
     private static func checkAttributions(
         _ references: [InlineReference], text: String, passages: [String],
-        competing: [Int: Set<String>] = [:]
+        competing: [Int: Set<String>] = [:], defined: (value: String, definition: String)? = nil
     ) -> Bool {
         guard references.count > 1 else { return competing.isEmpty }
         var groups = [InlineReference]()
@@ -196,21 +196,27 @@ enum LocalEvidenceReasoner {
             }
             guard leading.count == competing.count || trailing.count == competing.count else { return false }
         }
+        // A value and the definition of its unit are cited separately. The
+        // joined duration belongs to that pair, whichever label follows it.
+        func supported(_ claim: String, by ids: [Int]) -> Bool {
+            PassageFacts.supportsQuantities(in: claim, excerpts: ids.map { passages[$0 - 1] })
+                || defined.map {
+                    PassageFacts.supportsDefinedDuration(claim, value: $0.value, definition: $0.definition)
+                } == true
+        }
         var start = text.startIndex
         var previous = [Int]()
         var leading = true
         var trailing = true
         for group in groups {
             let claim = String(text[start..<group.range.lowerBound])
-            leading = leading && PassageFacts.supportsQuantities(in: claim, excerpts: previous.map { passages[$0 - 1] })
-            trailing =
-                trailing && PassageFacts.supportsQuantities(in: claim, excerpts: group.ids.map { passages[$0 - 1] })
+            leading = leading && supported(claim, by: previous)
+            trailing = trailing && supported(claim, by: group.ids)
             previous = group.ids
             start = group.range.upperBound
         }
         let tail = String(text[start...])
-        return (leading && PassageFacts.supportsQuantities(in: tail, excerpts: previous.map { passages[$0 - 1] }))
-            || (trailing && !tail.contains(where: \.isNumber))
+        return (leading && supported(tail, by: previous)) || (trailing && !tail.contains(where: \.isNumber))
     }
 
     static func isPlainField(_ text: String) -> Bool {
@@ -256,12 +262,14 @@ enum LocalEvidenceReasoner {
                 start = reference.range.upperBound
             }
             content += raw[start...]
+            let defined =
+                quotes.count == 2
+                ? [(value: quotes[0], definition: quotes[1]), (value: quotes[1], definition: quotes[0])].first {
+                    PassageFacts.supportsDefinedDuration(content, value: $0.value, definition: $0.definition)
+                } : nil
             guard content.contains(where: { $0.isLetter || $0.isNumber }),
                 !content.contains("["), !content.contains("]"),
-                PassageFacts.supportsQuantities(in: content, excerpts: quotes)
-                    || (quotes.count == 2
-                        && (PassageFacts.supportsDefinedDuration(content, value: quotes[0], definition: quotes[1])
-                            || PassageFacts.supportsDefinedDuration(content, value: quotes[1], definition: quotes[0])))
+                PassageFacts.supportsQuantities(in: content, excerpts: quotes) || defined != nil
             else {
                 response.rejected = true
                 continue
@@ -280,7 +288,7 @@ enum LocalEvidenceReasoner {
             guard
                 checkAttributions(
                     references, text: raw, passages: passages,
-                    competing: competing.count > 1 ? competing : [:])
+                    competing: competing.count > 1 ? competing : [:], defined: defined)
             else {
                 response.rejected = true
                 continue
