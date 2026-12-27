@@ -10,12 +10,9 @@ public final class MarkdownWritingStyle: NSObject {
     private static let underline = #"^ {0,3}(?:=+|-+)[ \t]*(?:[\r\n]|$)"#
     /// Every line of one paragraph or heading shares an object.
     private static let block = NSAttributedString.Key("WritingBlock")
-    // A definition inside a quote or list applies to the whole document too.
-    private static let containers = #"^(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))*[ \t]*"#
-    private static let linkDefinition = try! NSRegularExpression(
-        pattern: "(?m)" + containers + #"(\[[^\]^\r\n][^\]\r\n]*\]:[ \t]*(?:\r\n?|\n)?[ \t]*\S+[^\r\n]*)"#)
-    private static let completeDefinition =
-        #"^\[[^\]]+\]:\s*(?:<[^<>\r\n]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$"#
+    // Only standalone, one-line definitions can be reused outside their
+    // original container. Let the Markdown parser resolve every other form.
+    private static let standaloneDefinition = #"^\[[^\[\]\\\r\n]+\]:[ \t]*\S"#
     package static let taskState = NSAttributedString.Key("WritingTaskState")
     private static let collapsed = NSFont.systemFont(ofSize: 0.1)
     private static let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
@@ -30,7 +27,7 @@ public final class MarkdownWritingStyle: NSObject {
     // References resolve against the latest parse of the whole document.
     private var definitions: [NSRange] = []
     private var footnotes: [String: String] = [:]
-    private var links = ""
+    private var standaloneLinks: String?
     /// The characters parsed again by the latest call to apply.
     package private(set) var restyled: NSRange?
 
@@ -241,8 +238,7 @@ public final class MarkdownWritingStyle: NSObject {
     // Constructs that can reach any distance: fences, display math, comments
     // and raw HTML, and definitions of footnotes and links.
     private static let distant =
-        #"\x60{3}|~{3}|\$\$|<!--|(?mi:^ {0,3}<(?:script|pre|style|textarea|[!?])|"#
-        + containers + #"\[[^\]\r\n]+\]:)"#
+        #"\x60{3}|~{3}|\$\$|<!--|\]:|(?mi:^ {0,3}<(?:script|pre|style|textarea|[!?]))"#
 
     /// Keep ordinary typing local. The result covers every block that the
     /// edited lines belonged to before the edit or belong to now.
@@ -381,6 +377,7 @@ public final class MarkdownWritingStyle: NSObject {
         }
 
         if contains(Self.distant, in: region) { return full }
+        if standaloneLinks == nil, source.substring(with: region).contains("[") { return full }
         var verbatim = false
         text.enumerateAttribute(Self.verbatim, in: region) { value, _, stop in
             if value != nil {
@@ -437,7 +434,7 @@ public final class MarkdownWritingStyle: NSObject {
         let whole = range.location == 0 && range.length == text.length
         if whole { footnotes = notes.definitions.mapValues(\.source) }
         var body = live ? MarkdownWritingTable.markingEmptyHeaders(in: notes.body) : notes.body
-        if !whole, !links.isEmpty, body.contains("[") { body += "\n\n" + links }
+        if !whole, let links = standaloneLinks, !links.isEmpty, body.contains("[") { body += "\n\n" + links }
         var math = MarkdownMath()
         guard let parsed = try? math.parse(body, original: lines) else { return }
         var quotes: [Int: MarkdownWritingBlocks.Quote] = [:]
@@ -646,29 +643,29 @@ public final class MarkdownWritingStyle: NSObject {
             }
         }
         if whole {
-            // The parser drops link definitions, so most have no block. It can
-            // report text below a definition on the definition's own line. A
-            // definition cannot interrupt a paragraph, but it can start one.
-            func member(at index: Int) -> NSObject? {
-                text.attribute(Self.block, at: index, effectiveRange: nil) as? NSObject
-            }
-            var found: [NSRange] = []
-            var addresses: [String] = []
-            for match in Self.linkDefinition.matches(in: source, range: range) {
-                let start = match.range.location
-                guard text.attribute(Self.verbatim, at: start, effectiveRange: nil) == nil else { continue }
-                let definition = raw.substring(with: match.range(at: 1))
-                if let block = member(at: start) {
-                    let follows = found.last.map { raw.paragraphRange(for: $0).upperBound == start } ?? false
-                    guard follows || start == 0 || member(at: start - 1) !== block,
-                        definition.range(of: Self.completeDefinition, options: .regularExpression) != nil
-                    else { continue }
+            definitions = notes.removed.map { NSRange($0, in: source) }
+            var links: [String] = []
+            var needsContext = false
+            var start = 0
+            let snapshot = source as NSString
+            while start < snapshot.length {
+                let marker = snapshot.range(of: "]:", options: .literal, range: NSRange(start..<snapshot.length))
+                guard marker.location != NSNotFound else { break }
+                let line = snapshot.paragraphRange(for: marker)
+                start = line.upperBound
+                // The indentation before a code example may not itself be verbatim.
+                guard text.attribute(Self.verbatim, at: marker.location, effectiveRange: nil) == nil else { continue }
+                definitions.append(line)
+                let definition = snapshot.substring(with: line)
+                if text.attribute(Self.block, at: line.location, effectiveRange: nil) == nil,
+                    definition.range(of: Self.standaloneDefinition, options: .regularExpression) != nil
+                {
+                    links.append(definition)
+                } else {
+                    needsContext = true
                 }
-                found.append(match.range)
-                addresses.append(definition)
             }
-            links = addresses.joined(separator: "\n")
-            definitions = notes.removed.map { NSRange($0, in: source) } + found
+            standaloneLinks = needsContext ? nil : links.joined(separator: "\n")
         }
         for quote in quotes.values {
             let extent = NSIntersectionRange(raw.lineRange(for: quote.extent), range)

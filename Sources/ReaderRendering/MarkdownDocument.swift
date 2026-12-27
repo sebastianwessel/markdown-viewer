@@ -2,6 +2,7 @@ import AppKit
 
 public struct ReaderHeading: Identifiable, Hashable, Sendable {
     public let id: String
+    let githubID: String
     public let title: String
     public let level: Int
 }

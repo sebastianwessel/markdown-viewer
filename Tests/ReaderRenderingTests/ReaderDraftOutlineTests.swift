@@ -5,6 +5,27 @@ import XCTest
 
 final class ReaderDraftOutlineTests: XCTestCase {
     @MainActor
+    func testReviewRegressionHeadingAliasWithEarlierCollision() throws {
+        let doc = try MarkdownDocument(source: "# Foo Bar\n\n# Foo & Bar", directory: nil)
+        XCTAssertEqual(doc.destination(forFragment: "foo--bar"), doc.headings.last?.id)
+    }
+
+    @MainActor
+    func testGitHubAliasesCountTheirOwnDuplicatesAndAvoidAmbiguousGuesses() throws {
+        let source = "# Foo Bar\n\n# Foo & Bar\n\n# Foo & Bar"
+        let doc = try MarkdownDocument(source: source, directory: nil)
+        let outline = ReaderDraftOutline(source: source)
+        XCTAssertEqual(doc.headings.map(\.id), ["foo-bar", "foo-bar-1", "foo-bar-2"])
+        for (fragment, id) in [
+            ("foo-bar", "foo-bar"), ("foo--bar", "foo-bar-1"), ("Foo--Bar-1", "foo-bar-2"),
+            ("foo-bar-1", "foo-bar-1"), ("foo---bar", nil),
+        ] {
+            XCTAssertEqual(doc.destination(forFragment: fragment), id, fragment)
+            XCTAssertEqual(outline.heading(named: fragment)?.id, id, fragment)
+        }
+    }
+
+    @MainActor
     func testBackgroundDraftMatchesRenderedHeadingsAndDisambiguatesIDs() async throws {
         _ = NSApplication.shared
         let source = """
@@ -97,7 +118,8 @@ final class ReaderDraftOutlineTests: XCTestCase {
         let doc = try MarkdownDocument(source: source, directory: nil)
         XCTAssertEqual(doc.headings.map(\.id), ["foo-bar", "getting-started", "foo-bar-1"])
         for (fragment, id) in [
-            ("foo-bar", "foo-bar"), ("foo--bar", "foo-bar"), ("Foo--Bar", "foo-bar"), ("foo-bar-1", "foo-bar-1"),
+            ("foo-bar", "foo-bar"), ("foo--bar", "foo-bar"), ("Foo--Bar", "foo-bar"),
+            ("Foo-Bar", "foo-bar"), ("foo-bar-1", "foo-bar-1"),
             ("-getting-started", "getting-started"), ("Custom--id", "Custom--id"), ("missing", nil), ("-", nil),
         ] {
             XCTAssertEqual(doc.destination(forFragment: fragment), id, fragment)

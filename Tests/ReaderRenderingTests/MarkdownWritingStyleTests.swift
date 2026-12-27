@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class MarkdownWritingStyleTests: XCTestCase {
+    func testReviewRegressionReferenceStyleMatchesFreshParse() throws {
+        for source in ["[a]\n\npara\n\n    [a]: /url", "[a b]\n\npara\n\n[a\nb]: /url"] {
+            try check(source, [(NSRange(location: 0, length: 0), "z ")])
+        }
+    }
+
+    func testComplexReferenceDefinitionsKeepParserSemanticsThroughEdits() throws {
+        for (label, definition) in [
+            ("a", "> [a]:\n> /url"), ("a", "\t[a]: /url"), ("a", "<div>\n[a]: /url\n</div>"),
+            ("a", "[a]: /url\n[a]: /other"), ("a\\]b", "[a\\]b]: /url"),
+            ("déjà lu", "[déjà\nlu]: /url"),
+        ] {
+            let source = "Read [\(label)] here.\n\nAnother paragraph.\n\n\(definition)"
+            try check(source, [insertion("now ", before: "here", in: source)])
+            try check(source, [((source as NSString).range(of: "/url"), "")])
+        }
+    }
+
     private func editor(_ source: String) -> NSTextView {
         _ = NSApplication.shared
         let view = NSTextView()

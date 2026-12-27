@@ -25,19 +25,18 @@ struct ReaderHTMLTags {
         var ends: [Position?]
     }
 
-    private static let names = ReaderHTML.hidden.union(ReaderHTML.blocks).sorted().joined(separator: "|")
-    private static let tag = "<(/?)(\(names))(?![\\w:-])[^<>]*>?"
-    private static let tags = try! NSRegularExpression(pattern: tag, options: .caseInsensitive)
-    private static let tagsAndComments = try! NSRegularExpression(
-        pattern: #"<!--[\s\S]*?(?:-->|\z)|"# + tag, options: .caseInsensitive)
+    // Consume every tag before filtering by name. An attribute on an unrelated
+    // element can contain what looks like the end of a hidden element.
+    private static let tag = #"<(/?)([A-Za-z][\w:-]*+)(?:[^<>"']|"[^"]*"|'[^']*')*>"#
+    private static let tags = try! NSRegularExpression(pattern: tag)
+    static let tagsAndComments = try! NSRegularExpression(pattern: #"<!--[\s\S]*?(?:-->|\z)|"# + tag)
 
     private var runs: [Run] = []
     /// Counts every tag examined while pairing, so a test can require linear work.
     private(set) var steps = 0
 
     init(_ parsed: AttributedString, source: String, lines: MarkdownSourceLines) {
-        let all = NSRange(location: 0, length: source.utf16.count)
-        guard Self.tags.firstMatch(in: source, range: all) != nil else { return }
+        guard source.contains("<") else { return }
         var number = 0
         for (intent, range) in parsed.runs[\.presentationIntent] {
             number += 1
@@ -57,9 +56,18 @@ struct ReaderHTMLTags {
                     tokens = [first]
                 }
                 guard !tokens.isEmpty else { continue }
+                // Markdown treats a standalone opener followed by fallback text
+                // on the same line as inline HTML. Allow it to span paragraphs,
+                // but never pair an example in prose (List<Object>) this way.
+                var inline = kind.contains(.inlineHTML)
+                if inline, run.range.lowerBound == range.lowerBound, tokens.first?.hides == true,
+                    case .paragraph = intent?.components.first?.kind
+                {
+                    inline = false
+                }
                 runs.append(
                     Run(
-                        start: run.range.lowerBound, block: number, inline: kind.contains(.inlineHTML), tokens: tokens,
+                        start: run.range.lowerBound, block: number, inline: inline, tokens: tokens,
                         ends: Array(repeating: nil, count: tokens.count)))
             }
         }
@@ -90,18 +98,18 @@ struct ReaderHTMLTags {
 
     static func tokens(in html: String) -> [Token] {
         let text = html as NSString
-        func token(_ match: NSTextCheckingResult) -> Token {
-            Token(
-                name: text.substring(with: match.range(at: 2)).lowercased(), closing: match.range(at: 1).length > 0,
-                range: match.range)
-        }
         var found: [Token] = []
+        func append(_ match: NSTextCheckingResult) {
+            let name = text.substring(with: match.range(at: 2)).lowercased()
+            guard ReaderHTML.hidden.contains(name) || ReaderHTML.blocks.contains(name) else { return }
+            found.append(Token(name: name, closing: match.range(at: 1).length > 0, range: match.range))
+        }
         for match in tagsAndComments.matches(in: html, range: NSRange(location: 0, length: text.length)) {
             if match.range(at: 2).location != NSNotFound {
-                found.append(token(match))
+                append(match)
             } else if !text.substring(with: match.range).hasSuffix("-->") {
                 // A script can contain the start of a comment that never ends.
-                found += tags.matches(in: html, range: match.range).map(token)
+                tags.matches(in: html, range: match.range).forEach(append)
             }
         }
         return found

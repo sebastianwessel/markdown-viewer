@@ -43,9 +43,6 @@ final class ReaderHTML {
     private static let flowing = headings.union(["ul", "ol", "table"])
     private static let maximumDepth = 256
 
-    private static let tags = try! NSRegularExpression(
-        pattern: #"<!--[\s\S]*?(?:-->|\z)|</?[A-Za-z][A-Za-z0-9:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>"#)
-    private static let tagParts = try! NSRegularExpression(pattern: #"^<(/?)([\w:-]+)"#)
     private static let attributes = try! NSRegularExpression(
         pattern: #"\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?"#)
     private var formats: [String] = []
@@ -73,6 +70,7 @@ final class ReaderHTML {
     /// A tag in prose, such as `Map<Table>`, must never affect later blocks.
     func endBlock() {
         markerStyle = nil
+        for element in elements where element.inline { retire(element) }
         elements.removeAll(where: \.inline)
     }
 
@@ -147,11 +145,13 @@ final class ReaderHTML {
         remove(from: index)
     }
 
+    private func retire(_ element: Element) {
+        if element.tag == "li" { marker = nil }
+        if element.tag == "pre", let i = formats.lastIndex(of: "code") { formats.remove(at: i) }
+    }
+
     private func remove(from index: Int) {
-        for element in elements[index...] {
-            if element.tag == "li" { marker = nil }
-            if element.tag == "pre", let i = formats.lastIndex(of: "code") { formats.remove(at: i) }
-        }
+        for element in elements[index...] { retire(element) }
         elements.removeSubrange(index...)
     }
 
@@ -311,13 +311,13 @@ final class ReaderHTML {
             cursor = tokens[end.token].range.upperBound
         }
         // Search again after each hidden element. Its text can look like a tag or comment.
-        while let match = Self.tags.firstMatch(in: html, range: NSRange(cursor..<raw.length)) {
+        while let match = ReaderHTMLTags.tagsAndComments.firstMatch(in: html, range: NSRange(cursor..<raw.length)) {
             literal(NSRange(location: cursor, length: match.range.location - cursor))
             cursor = NSMaxRange(match.range)
-            let token = raw.substring(with: match.range) as NSString
-            guard let parts = Self.tagParts.firstMatch(in: token as String, range: NSRange(location: 0, length: token.length)) else { continue }
-            let name = token.substring(with: parts.range(at: 2)).lowercased()
-            let closing = parts.range(at: 1).length > 0
+            let tagName = match.range(at: 2)
+            guard tagName.location != NSNotFound else { continue }  // Comment
+            let name = raw.substring(with: tagName).lowercased()
+            let closing = match.range(at: 1).length > 0
             let hides = Self.hidden.contains(name)
             var closesWithBlock = inline
             if hides || Self.blocks.contains(name) {
@@ -346,15 +346,13 @@ final class ReaderHTML {
             }
             var fields: [String: String] = [:]
             var altRange: NSRange?
-            let rest = NSRange(location: NSMaxRange(parts.range), length: token.length - NSMaxRange(parts.range))
-            for attr in Self.attributes.matches(in: token as String, range: rest) {
-                let key = token.substring(with: attr.range(at: 1)).lowercased()
+            let rest = NSRange(tagName.upperBound..<cursor)
+            for attr in Self.attributes.matches(in: html, range: rest) {
+                let key = raw.substring(with: attr.range(at: 1)).lowercased()
                 let value = (2...4).map { attr.range(at: $0) }.first { $0.location != NSNotFound }
                 guard fields[key] == nil else { continue }
-                fields[key] = value.map { Self.decodeEntities(token.substring(with: $0)) } ?? ""
-                if key == "alt", let value {
-                    altRange = NSRange(location: match.range.location + value.location, length: value.length)
-                }
+                fields[key] = value.map { Self.decodeEntities(raw.substring(with: $0)) } ?? ""
+                if key == "alt" { altRange = value }
             }
             let breaks = name == "p" || name == "div" || Self.blocks.contains(name)
             if breaks, name != "td", name != "th" { endLine() }

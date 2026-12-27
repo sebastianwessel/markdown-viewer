@@ -4,6 +4,53 @@ import XCTest
 
 final class ReaderHTMLTests: XCTestCase {
     @MainActor
+    func testReviewRegressionQuotedEndTagDoesNotExposeContentOrImages() throws {
+        let doc = try rendered("<iframe srcdoc=\"fallback </iframe>\">should be hidden</iframe>\n\n# After")
+        XCTAssertEqual(doc.text.string.trimmingCharacters(in: .newlines), "After")
+        XCTAssertEqual(doc.headings.map(\.title), ["After"])
+        let media = try rendered(
+            "<iframe srcdoc=\"fallback </iframe>\"><img src=\"https://example.com/image.png\"></iframe>\n\n# After")
+        XCTAssertTrue(media.downloads.isEmpty)
+    }
+
+    @MainActor
+    func testReviewRegressionListDoesNotLeakAcrossBlocks() throws {
+        XCTAssertEqual(try rendered("<li>\n\nGoodbye").text.string.trimmingCharacters(in: .newlines), "Goodbye")
+    }
+
+    @MainActor
+    func testQuotedTagInsideHiddenFallbackDoesNotEndItOrHideNextHeading() throws {
+        for name in ["iframe", "object"] {
+            let source = """
+                <\(name)><span title='</\(name)>'>secret</span>
+
+                # Private
+
+                ![Hidden](https://example.com/image.png)
+
+                </\(name)>
+
+                # Public
+                """
+            let doc = try rendered(source)
+            XCTAssertTrue(doc.downloads.isEmpty)
+            XCTAssertEqual(doc.text.string.trimmingCharacters(in: .newlines), "Public")
+            XCTAssertEqual(doc.headings.map(\.title), ["Public"])
+            XCTAssertEqual(ReaderDraftOutline(source: source).headings, doc.headings)
+        }
+    }
+
+    @MainActor
+    func testUnclosedPreformattedBlockDoesNotStyleFollowingProse() throws {
+        let doc = try rendered("<div><pre>Example\n\nPlain")
+        let plain = try XCTUnwrap(doc.text.string.range(of: "Plain"))
+        let offset = NSRange(plain, in: doc.text.string).location
+        let font = try XCTUnwrap(doc.text.attribute(.font, at: offset, effectiveRange: nil) as? NSFont)
+        XCTAssertFalse(font.isFixedPitch)
+        XCTAssertNil(doc.text.attribute(.backgroundColor, at: offset, effectiveRange: nil))
+    }
+
+    @MainActor
     func testReleaseDetailsKeepSummaryEntitiesAndPictureFallbackMapped() throws {
         let url = GitHubMarkdownTests.example
         let source = try String(contentsOf: url, encoding: .utf8)

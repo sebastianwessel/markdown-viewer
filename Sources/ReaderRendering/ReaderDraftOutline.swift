@@ -21,9 +21,11 @@ public struct ReaderDraftOutline: Sendable {
                 if range.upperBound <= end.run { continue }
                 if block.code { hidden = nil }
             }
-            // Raw HTML has no intent. It can hide the headings after it.
+            // Both raw HTML and a paragraph beginning with an HTML element
+            // can hide the headings after them.
             guard !block.code,
                 block.heading != nil || !notes.definitions.isEmpty || hidden != nil || intent == nil
+                    || parsed[range].runs.first?.inlinePresentationIntent?.contains(.inlineHTML) == true
             else { continue }
             let title = Self.title(
                 parsed[range], block: block, source: source, lines: &lines, math: math, notes: &notes, tags: tags,
@@ -144,14 +146,10 @@ extension MarkdownSourceLines {
 }
 
 extension ReaderHeading {
-    struct Identifiers {
+    private struct UniqueIDs {
         private var nextSuffix: [String: Int] = [:]
 
-        mutating func make(title: String, level: Int) -> ReaderHeading {
-            let base = title.lowercased()
-                .replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}\s_-]"#, with: "", options: .regularExpression)
-                .split(whereSeparator: \.isWhitespace).joined(separator: "-")
-            let stem = base.isEmpty ? "heading" : base
+        mutating func take(_ stem: String) -> String {
             var id = stem
             var suffix = nextSuffix[stem] ?? 1
             while nextSuffix[id] != nil {
@@ -160,17 +158,39 @@ extension ReaderHeading {
             }
             nextSuffix[id] = 1
             nextSuffix[stem] = suffix
-            return ReaderHeading(id: id, title: title, level: level)
+            return id
+        }
+    }
+
+    struct Identifiers {
+        private var canonical = UniqueIDs()
+        private var github = UniqueIDs()
+
+        mutating func make(title: String, level: Int) -> ReaderHeading {
+            let words = title.lowercased()
+                .replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}\s_-]"#, with: "", options: .regularExpression)
+            let base = words.split(whereSeparator: \.isWhitespace).joined(separator: "-")
+            // Count duplicates independently. GitHub keeps both spaces around a
+            // removed symbol, while persisted reader IDs collapse those spaces.
+            let alias = String(words.map { $0.isWhitespace ? "-" : $0 })
+            return ReaderHeading(
+                id: canonical.take(base.isEmpty ? "heading" : base), githubID: github.take(alias),
+                title: title, level: level)
         }
     }
 
     /// GitHub keeps a hyphen for each space around a removed symbol, as in
     /// `#foo--bar` for "Foo & Bar". Accept those links without changing our IDs.
     package static func named(_ fragment: String, in headings: [ReaderHeading]) -> ReaderHeading? {
-        if let exact = headings.first(where: { $0.id == fragment }) { return exact }
+        let lower = fragment.lowercased()
+        if let exact = headings.first(where: { $0.id == lower }) { return exact }
+        if !lower.isEmpty, let alias = headings.first(where: { $0.githubID == lower }) { return alias }
         func words(_ id: String) -> [Substring] { id.split(separator: "-") }
-        let wanted = words(fragment.lowercased())
-        return wanted.isEmpty ? nil : headings.first { words($0.id) == wanted }
+        let wanted = words(lower)
+        guard !wanted.isEmpty else { return nil }
+        var matches = headings.lazy.filter { words($0.id) == wanted || words($0.githubID) == wanted }.makeIterator()
+        guard let only = matches.next(), matches.next() == nil else { return nil }
+        return only
     }
 
     static func imageTitle(for url: URL, alt: String) -> String {
