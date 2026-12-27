@@ -300,6 +300,41 @@ final class CommentCollectionTests: XCTestCase {
     }
 
     @MainActor
+    func testReturningToTheAppKeepsAnExceptionUntilItsCommentChanges() async throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("Refunds.md")
+        let first = ReviewNote(anchor: .document, comment: "Which office?", isDocument: true)
+        let second = ReviewNote(anchor: .document, comment: "Which day?", isDocument: true)
+        try save([first, second], to: url)
+        let state = CommentWorkspaceState()
+        state.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        for await loading in state.$loading.values where !loading { break }
+        let item = try XCTUnwrap(state.items.first { $0.note == first })
+        state.checked = [item.id]
+        state.blocked = [item.id]
+        state.message = "Changed on GitHub"
+        state.refresh(automatically: true)
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertEqual(state.blocked, [item.id])
+        XCTAssertEqual(state.message, "Changed on GitHub")
+        try ReviewStore(document: url).update { $0[1].comment = "Which morning?" }
+        state.refresh(automatically: true)
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertEqual(state.blocked, [item.id])
+        try ReviewStore(document: url).update { $0[0].comment = "Which counter?" }
+        state.refresh(automatically: true)
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertTrue(state.blocked.isEmpty)
+        XCTAssertNil(state.message)
+        state.blocked = [item.id]
+        state.message = "Changed on GitHub"
+        state.refresh()
+        XCTAssertTrue(state.blocked.isEmpty)
+        XCTAssertNil(state.message)
+        for await loading in state.$loading.values where !loading { break }
+    }
+
+    @MainActor
     func testTopicSelectionIsAtomicAndRejectsLateActionsAfterChangingFiltersOrScope() async throws {
         let root = try folder()
         let url = root.appendingPathComponent("Refunds.md")

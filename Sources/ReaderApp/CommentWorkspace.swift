@@ -107,7 +107,7 @@ final class CommentWorkspace: NSView {
     }
 
     @objc private func refreshIfVisible() {
-        if !isHiddenOrHasHiddenAncestor { state.refresh() }
+        if !isHiddenOrHasHiddenAncestor { state.refresh(automatically: true) }
     }
 }
 
@@ -216,7 +216,8 @@ final class CommentWorkspaceState: ObservableObject {
         refresh()
     }
 
-    func refresh(notice: String? = nil) {
+    /// An automatic refresh keeps an explained exception while its comments are unchanged.
+    func refresh(notice: String? = nil, automatically: Bool = false) {
         task?.cancel()
         questionTask?.cancel()
         checkingFolder = false
@@ -233,8 +234,10 @@ final class CommentWorkspaceState: ObservableObject {
         } else {
             questions = []
         }
-        blocked.removeAll()
-        message = notice
+        if !automatically || blocked.isEmpty {
+            blocked.removeAll()
+            message = notice
+        }
         loading = true
         let next = Task.detached(priority: .userInitiated) { [scope] in try scope.load() }
         task = next
@@ -256,9 +259,12 @@ final class CommentWorkspaceState: ObservableObject {
                 if loaded != items {
                     let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.note) })
                     checked.formIntersection(loaded.compactMap { before[$0.id] == $0.note ? $0.id : nil })
+                    let unchanged = Set(loaded.filter { before[$0.id] == $0.note }.map(\.id))
+                    if !blocked.isSubset(of: unchanged) { clearException() }
                     items = loaded
                 }
             default:
+                blocked.removeAll()
                 items = []
                 checked.removeAll()
                 topicEdit = nil
