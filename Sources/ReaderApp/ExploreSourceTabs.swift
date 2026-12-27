@@ -40,9 +40,7 @@ extension ReaderWindow {
         guard let host = window else { return nil }
         for tab in host.tabGroup?.windows ?? [] where tab !== host {
             guard let candidate = tab.windowController as? ReaderWindow,
-                candidate.documentURL == url, candidate.treeRoot == treeRoot,
-                candidate.openedProjectRoot == openedProjectRoot, candidate.projectIdentity == projectIdentity,
-                openedProjectRoot == nil || projectAccessCurrent,
+                candidate.documentURL == url, sharesProject(with: candidate),
                 candidate.reviewContent == nil, candidate.writer == nil,
                 candidate.activeAssistant == nil, candidate.activeCommentIntent == nil,
                 !candidate.relatedPassages.isExploring, !candidate.relatedPassages.hasWorkspace,

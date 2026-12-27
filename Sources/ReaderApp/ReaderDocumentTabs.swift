@@ -27,12 +27,17 @@ extension ReaderWindow {
             && (!comparison.isActive || comparison.baseline == .workingTree)
     }
 
+    /// Two tabs can hold the same path under different folder permissions.
+    func sharesProject(with other: ReaderWindow) -> Bool {
+        other.treeRoot == treeRoot && other.openedProjectRoot == openedProjectRoot
+            && other.projectIdentity == projectIdentity && (openedProjectRoot == nil || projectAccessCurrent)
+    }
+
     func fileTab(for url: URL, requiresReading: Bool = false) -> ReaderWindow? {
         for tab in window?.tabGroup?.windows ?? [] {
             guard let owner = tab.windowController as? ReaderWindow, owner !== self, owner.documentURL == url,
                 owner.showsLocalFile, owner.window?.attachedSheet == nil,
-                owner.treeRoot == treeRoot, owner.openedProjectRoot == openedProjectRoot,
-                owner.projectIdentity == projectIdentity, openedProjectRoot == nil || projectAccessCurrent,
+                sharesProject(with: owner),
                 !requiresReading || (owner.writer == nil && owner.isReadingPassage)
             else { continue }
             return owner
