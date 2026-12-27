@@ -49,6 +49,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shareItem = NSMenuItem()
     private var editorItem = NSMenuItem()
     private var reviewItem = NSMenuItem()
+    private weak var reviewOwner: ReaderWindow?
     private var baselineItem = NSMenuItem()
     private var activeSharingPicker: NSSharingServicePicker?
 
@@ -535,7 +536,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func updateDocumentMenus(for reader: ReaderWindow?) {
+    /// AppKit does not refresh Review before matching its shortcuts, so every
+    /// change of state rebuilds it. Merely opening another menu does not.
+    func updateDocumentMenus(for reader: ReaderWindow?, rebuildingReview: Bool = true) {
         guard let fileMenu else { return }
         let close = fileMenu.items.first { $0.action == #selector(NSWindow.performClose(_:)) }
         close?.title = localized(reader?.hasDocumentTab == true ? "Close Tab" : "Close Window")
@@ -576,10 +579,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editorItem.toolTip = editorItem.isEnabled ? nil : localized("toolbar.originalUnavailable")
         // Build the potentially long list of branches only when its submenu opens.
         baselineItem.isEnabled = comparing
-        if let current {
-            current.populateReviewMenu(reviewMenu)
-        } else {
-            reviewMenu.removeAllItems()
+        if rebuildingReview || reviewOwner !== current {
+            reviewOwner = current
+            if let current {
+                current.populateReviewMenu(reviewMenu)
+            } else {
+                reviewMenu.removeAllItems()
+            }
         }
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
@@ -631,7 +637,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 editorMenu.removeAllItems()
             }
         } else {
-            updateDocumentMenus(for: reader)
+            updateDocumentMenus(for: reader, rebuildingReview: menu === reviewMenu)
         }
     }
 
