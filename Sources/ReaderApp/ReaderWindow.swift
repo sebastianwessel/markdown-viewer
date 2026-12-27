@@ -3304,7 +3304,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         updateReviewActions()
         // Dismissing a PR sheet makes this window key while its first file is still loading.
         // An automatic working-copy refresh would cancel the user's comparison request.
-        if !comparison.isActive, !repositoryStatus.scanning || repositoryStatus.root != repositoryRoot {
+        if comparison.isActive {
+            comparison.refreshIfSourceChanged()
+        } else if !repositoryStatus.scanning || repositoryStatus.root != repositoryRoot {
             refreshFileStatuses()
         }
     }
