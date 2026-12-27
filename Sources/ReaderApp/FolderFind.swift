@@ -282,13 +282,7 @@ final class FolderFind: ObservableObject {
         let passage = item.passage
         loading = true
         worker = Task { [weak self, root] in
-            let check = Task.detached(priority: .userInitiated) {
-                let context = AssistantRelatedContext(document: passage.url, source: "", root: root, included: [])
-                return (try? context.admits([passage.url], checkout: GitInspection.root(containing: root))) == true
-                    && !Task.isCancelled && passage.current
-            }
-            let valid = await withTaskCancellationHandler(
-                operation: { await check.value }, onCancel: { check.cancel() })
+            let valid = await passage.admitted(in: root)
             guard let self, !Task.isCancelled else { return }
             self.loading = false
             guard valid, self.current, owner.window?.attachedSheet == nil,
