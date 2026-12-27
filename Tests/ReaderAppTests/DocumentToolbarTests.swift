@@ -204,6 +204,71 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNil(field.accessibilityHelp())
     }
 
+    func testEditFollowsAnUnfinishedComment() async throws {
+        let url = try scheduleFile("# Library garden\n\nOpen the gate at noon.")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        owner.window?.setFrameAutosaveName("")
+        owner.showWindow(nil)
+        let modes = owner.fileBar.modes
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "gate"))
+        owner.review?.draftComment(in: owner.reader, body: "Which gate?")
+        XCTAssertTrue(owner.review?.isComposing == true)
+        XCTAssertFalse(owner.canEditMarkdown)
+        XCTAssertFalse(modes.isEnabled(forSegment: 1))
+        owner.review?.dismissComposer()
+        for _ in 0..<100 where !modes.isEnabled(forSegment: 1) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(owner.canEditMarkdown)
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
+    }
+
+    func testHistoryWaitsForAnUnfinishedComment() throws {
+        let url = try scheduleFile("# Library garden\n\nOpen the gate at noon.\n\n## Closing\n\nAt dusk.")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        owner.window?.setFrameAutosaveName("")
+        owner.showWindow(nil)
+        for heading in owner.reader.headings { owner.navigate(to: url, fragment: heading.id) }
+        owner.goBack(nil)
+        let back = NSMenuItem(title: "", action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "")
+        let forward = NSMenuItem(title: "", action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "")
+        XCTAssertTrue(owner.validateMenuItem(back) && owner.validateMenuItem(forward))
+        let history = try XCTUnwrap(
+            owner.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "history" } as? NSToolbarItemGroup)
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [true, true])
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "gate"))
+        owner.review?.draftComment(in: owner.reader, body: "Which gate?")
+        let position = owner.historyPosition
+        XCTAssertFalse(owner.validateMenuItem(back) || owner.validateMenuItem(forward))
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [false, false])
+        owner.goBack(nil)
+        owner.goForward(nil)
+        XCTAssertEqual(owner.historyPosition, position)
+        owner.review?.dismissComposer()
+        XCTAssertTrue(owner.validateMenuItem(back) && owner.validateMenuItem(forward))
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [true, true])
+
+        // Papers cover the page. Forward must not move the page underneath.
+        let papers = EvidencePages(
+            source: RelatedPassage(
+                url: url, bytes: Data(), range: NSRange(), quote: "", heading: nil, metadata: "",
+                reason: .selection, score: 0),
+            related: [], onOpen: { _ in })
+        XCTAssertNotNil(owner.presentEvidence(papers, returningTo: "Findings"))
+        XCTAssertTrue(owner.validateMenuItem(back))
+        XCTAssertFalse(owner.validateMenuItem(forward))
+        XCTAssertFalse(history.subitems[1].isEnabled)
+        owner.goForward(nil)
+        XCTAssertEqual(owner.historyPosition, position)
+        owner.goBack(nil)
+        XCTAssertNil(owner.evidenceContent)
+        XCTAssertTrue(owner.validateMenuItem(forward))
+        XCTAssertTrue(history.subitems[1].isEnabled)
+    }
+
     func testDocumentPropertiesFitsShortValuesAndCapsLongMetadataWithoutToolbar() async throws {
         _ = NSApplication.shared
         let host = NSWindow(

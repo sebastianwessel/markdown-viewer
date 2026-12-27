@@ -69,6 +69,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private let contents: NSSplitViewItem
     private(set) var review: ReviewController?
     private let reviewFlow = ReaderReviewFlow()
+    private var documentCommandsSuspended = false
     private let gitHub = GitHubAvailability()
     var gitHubOrigin: String? { gitHub.repository(in: repositoryRoot) }
     var canReviewGitHub: Bool { gitHubOrigin != nil }
@@ -123,7 +124,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             ?? (activeFolderFinding == nil ? nil : workspaceString("Overview"))
             ?? passageReturn?.title ?? sourceReturn?.title
             ?? (discovery ? localized("Back") + " · " + passageString("related") : nil)
-        toolbarController.setPassageReturn(title, canGoBack: history.canGoBack || backTab != nil)
+        toolbarController.setPassageReturn(title, canGoBack: hasEarlierDestination)
+        refreshTabHistory()
     }
 
     private(set) var treeRoot: URL?
@@ -1668,10 +1670,24 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     private func refreshTabHistory() {
         guard let treeRoot else { return }
-        let current = documentURL ?? treeRoot
+        let current = documentURL ?? writer?.directory ?? treeRoot
+        let composing = review?.isComposing == true
         toolbarController.updatePath(
-            current, root: treeRoot, canGoBack: history.canGoBack || backTab != nil,
-            canGoForward: history.canGoForward || forwardTab != nil)
+            current, root: treeRoot, canGoBack: !composing && hasEarlierDestination,
+            canGoForward: !composing && hasLaterDestination)
+    }
+
+    private var hasEarlierDestination: Bool { history.canGoBack || backTab != nil }
+
+    /// Papers and folder findings cover the document. Only Back leaves them.
+    private var showsReviewDetail: Bool { evidenceContent != nil || activeFolderFinding != nil }
+    private var hasLaterDestination: Bool {
+        !showsReviewDetail && workspaceDestination == .work && (history.canGoForward || forwardTab != nil)
+    }
+
+    /// A move through history must not strand a comment, a sheet or a save.
+    private var canTraverseHistory: Bool {
+        window?.attachedSheet == nil && review?.isComposing != true && writer?.canPerformCommands != false
     }
 
     @objc func goBack(_ sender: Any?) {
@@ -1693,10 +1709,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             showWorkspace(.work)
             return
         }
+        guard canTraverseHistory else { return }
         if let point = passageReturn {
-            guard window?.attachedSheet == nil, review?.isComposing != true,
-                writer?.canPerformCommands != false
-            else { return }
             passageReturn = nil
             if point.valid() {
                 point.restore()
@@ -1706,22 +1720,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         // A source visit only switches tabs. Keep any unsaved editor, undo
         // stack and comparison alive in this tab, including during Back.
         if let point = sourceReturn {
-            guard window?.attachedSheet == nil, review?.isComposing != true,
-                writer?.canPerformCommands != false
-            else { return }
             sourceVisit = nil
             updateReturnTitle()
             point.restore()
             return
         }
-        guard window?.attachedSheet == nil, review?.isComposing != true else { return }
         if let destination = tabVisits.neighbor(of: self, forward: false, move: true) {
             destination.showWindow(nil)
             return
         }
         guard history.canGoBack else { return }
         if writer != nil { return leaveEditing { [weak self] in self?.goBack(nil) } }
-        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
+        guard canLeaveDocument() else { return }
         var result = historyLeavingReader()
         if result.goBack(leaving: currentViewport, load: load) {
             finishNavigation(result, returning: history.current?.discoveryReturn)
@@ -1729,14 +1739,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     @objc func goForward(_ sender: Any?) {
-        guard window?.attachedSheet == nil, review?.isComposing != true else { return }
+        guard canTraverseHistory, hasLaterDestination else { return }
         if let destination = tabVisits.neighbor(of: self, forward: true, move: true) {
             destination.showWindow(nil)
             return
         }
         guard history.canGoForward else { return }
         if writer != nil { return leaveEditing { [weak self] in self?.goForward(nil) } }
-        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
+        guard canLeaveDocument() else { return }
         var result = historyLeavingReader()
         if result.goForward(leaving: currentViewport, load: load) { finishNavigation(result) }
     }
@@ -3066,12 +3076,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case #selector(renameDocument(_:)), #selector(trashDocument(_:)): return movableDocument != nil
         case #selector(proposeDocument(_:)): return proposalDocument != nil
         case #selector(goBack(_:)):
-            return
-                (evidenceContent != nil || activeFolderFinding != nil || passageReturn?.valid() == true
-                || sourceReturn != nil || history.canGoBack || backTab != nil)
-                && writer?.canPerformCommands != false
+            return showsReviewDetail
+                || (canTraverseHistory
+                    && (passageReturn?.valid() == true || sourceReturn != nil || hasEarlierDestination))
         case #selector(goForward(_:)):
-            return (history.canGoForward || forwardTab != nil) && writer?.canPerformCommands != false
+            return canTraverseHistory && hasLaterDestination
         case #selector(printMarkdown(_:)): return canPrint
         case #selector(showInFinder(_:)): return availableOriginalURL != nil
         case #selector(toggleChanges(_:)):
@@ -3262,7 +3271,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if pendingBranchRefresh != nil || pendingSaveRefresh != nil { refreshSavedDocument() }
-            refreshModePicker()
+            updateReviewActions()
         }
     }
 
@@ -3446,7 +3455,13 @@ extension ReaderWindow {
 
     private func updateGuidance() {
         guard let review else { return }
-        reviewSidebar.repositoryNavigation.isEnabled = writer == nil && !review.isComposing && !reviewFlow.isWaiting
+        let suspended = review.isComposing || reviewFlow.isWaiting
+        if documentCommandsSuspended != suspended {
+            documentCommandsSuspended = suspended
+            refreshModePicker()
+            refreshTabHistory()
+        }
+        reviewSidebar.repositoryNavigation.isEnabled = writer == nil && !suspended
         let intent = review.guidedIntent
         let enabled = !review.isComposing && window?.attachedSheet == nil
         if sidebar.summary.available != enabled { sidebar.summary.available = enabled }
