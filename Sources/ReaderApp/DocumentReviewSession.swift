@@ -842,8 +842,11 @@ final class DocumentReviewSession: NSViewController {
 
     /// Follow a commit or save from another app without disturbing an unchanged
     /// comparison, a request in progress or an older version chosen on purpose.
-    func refreshIfSourceChanged() {
-        guard isReady, !isLoading, !isCheckpoint, baseline == .workingTree, let documentURL, let snapshot, let working,
+    /// `allowed` is asked again after Git answers. A question or a comment can
+    /// start in between, and a refresh would end it.
+    func refreshIfSourceChanged(allowed: @escaping @MainActor () -> Bool) {
+        guard allowed(), isReady, !isLoading, !isCheckpoint, baseline == .workingTree, let documentURL, let snapshot,
+            let working,
             !isHistorical || timeline.showsLatestLocalVersion(snapshot)
         else { return }
         let id = snapshotID
@@ -853,9 +856,9 @@ final class DocumentReviewSession: NSViewController {
                 guard let source = try? git.timelineSource(documentURL) else { return false }
                 return source.head != working.baseCommit || source.branch != branch || source.data != working.new
             }.value
-            guard changed, let self, isReady, !isLoading, snapshotID == id, self.documentURL == documentURL else {
-                return
-            }
+            guard changed, let self, allowed(), isReady, !isLoading, snapshotID == id,
+                self.documentURL == documentURL
+            else { return }
             refresh(for: documentURL, root: repositoryRoot)
         }
     }

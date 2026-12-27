@@ -1939,8 +1939,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         if destination.scanning {
             guard panel.submit.isEnabled else { return }
-            let recipient = provider?.preference ?? destination.preferredModel
-            afterDiscovery.prepare(.question(scope, draft, recipient: recipient), defaults: services.defaults)
+            // Send names its recipient only once one is selected. Before that,
+            // only this Mac may answer without the reader pressing Send again.
+            afterDiscovery.prepare(
+                .question(scope, draft, recipient: provider?.preference), defaults: services.defaults)
             updateControls()
             return
         }

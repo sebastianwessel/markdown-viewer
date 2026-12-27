@@ -614,11 +614,23 @@ final class DocumentReviewSessionTests: XCTestCase {
         session.toggle(for: url, root: root)
         try await waitForLoad(session)
         XCTAssertEqual(delivered, 1)
-        session.refreshIfSourceChanged()
+        session.refreshIfSourceChanged { true }
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(delivered, 1)
         try Data("# Current First\n\nSaved elsewhere".utf8).write(to: url)
-        session.refreshIfSourceChanged()
+        // An open Assistant or comment keeps the revision it was started on.
+        var busy = true
+        session.refreshIfSourceChanged { !busy }
+        var asked = 0
+        session.refreshIfSourceChanged {
+            asked += 1
+            return asked == 1
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(delivered, 1)
+        XCTAssertEqual(asked, 2)
+        busy = false
+        session.refreshIfSourceChanged { !busy }
         for _ in 0..<200 where delivered < 2 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(delivered, 2)
         XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
@@ -626,7 +638,7 @@ final class DocumentReviewSessionTests: XCTestCase {
         let git = GitInspection()
         let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
         _ = try git.run(identity + ["commit", "-qam", "external"], in: root)
-        session.refreshIfSourceChanged()
+        session.refreshIfSourceChanged { true }
         for _ in 0..<200 where delivered < 3 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(delivered, 3)
         // A clean file shows the change that was just committed.
@@ -634,7 +646,7 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(shown.currentCommit, try GitInspection().timelineSource(url).head)
         XCTAssertEqual(shown.baseCommit, base)
         XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
-        session.refreshIfSourceChanged()
+        session.refreshIfSourceChanged { true }
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(delivered, 3)
     }

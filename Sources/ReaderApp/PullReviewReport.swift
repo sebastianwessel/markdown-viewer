@@ -561,7 +561,14 @@ struct PullReviewReportView: InspectorAppearance {
                 if let feedback = report.feedback, root.inReplyTo == nil {
                     PullThreadActions(
                         item: root, comments: feedback, canReply: report.acceptsChanges,
-                        open: { NSApp.keyWindow?.openGitHubPage($0) }, changeResolution: changeResolution)
+                        open: { url in
+                            // Without a window to explain a failure, still open the page.
+                            if let window = NSApp.keyWindow {
+                                _ = window.openGitHubPage(url)
+                            } else {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }, changeResolution: changeResolution)
                 }
             }.buttonStyle(.bordered).disabled(report.busy)
         }.reviewCard(selected: false)
