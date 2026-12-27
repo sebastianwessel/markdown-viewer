@@ -35,6 +35,12 @@ struct GitSnapshot: Sendable {
     // from the common ancestor whose bytes appear on the left.
     var targetCommit: String?
     var otherChanges: [String: GitChange.Status] = [:]
+
+    /// Both pages and their revisions match, even if other files changed.
+    func showsSameContents(as other: Self) -> Bool {
+        change == other.change && old == other.old && new == other.new && baseCommit == other.baseCommit
+            && currentCommit == other.currentCommit && targetCommit == other.targetCommit
+    }
 }
 
 enum GitComparisonBaseline: Equatable, Sendable {

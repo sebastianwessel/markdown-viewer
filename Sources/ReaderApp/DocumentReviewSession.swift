@@ -82,6 +82,8 @@ final class DocumentReviewSession: NSViewController {
     private var options: GitComparisonOptions?
     private(set) var baseline = GitComparisonBaseline.workingTree
     private var snapshot: GitSnapshot?
+    // A clean file shows its last commit. This remains the checkout it came from.
+    private var working: GitSnapshot?
     private var snapshotID = UUID()
 
     var branchReviewScope: ReviewBranchScope? {
@@ -838,6 +840,24 @@ final class DocumentReviewSession: NSViewController {
         pendingDestination = entry
     }
 
+    /// Follow a commit or save from another app without disturbing an unchanged
+    /// comparison, a request in progress or an older version chosen on purpose.
+    func refreshIfSourceChanged() {
+        guard isReady, !isLoading, !isCheckpoint, baseline == .workingTree, let documentURL, let snapshot, let working,
+            !isHistorical || timeline.showsLatestLocalVersion(snapshot)
+        else { return }
+        let id = snapshotID
+        let branch = options?.source.map { "refs/heads/" + $0 }
+        Task { [weak self, git] in
+            let changed = await Task.detached(priority: .utility) {
+                guard let source = try? git.timelineSource(documentURL) else { return false }
+                return source.head != working.baseCommit || source.branch != branch || source.data != working.new
+            }.value
+            guard changed, let self, isReady, !isLoading, snapshotID == id, self.documentURL == documentURL else { return }
+            refresh(for: documentURL, root: repositoryRoot)
+        }
+    }
+
     func refresh(
         for url: URL, restore entry: ReaderHistory.Entry? = nil,
         baseline override: GitComparisonBaseline? = nil, root: URL? = nil
@@ -858,23 +878,35 @@ final class DocumentReviewSession: NSViewController {
             baseline = .workingTree
         }
         if let override { baseline = override }
+        // Leave the same comparison mounted until its new contents are known.
+        let mounted =
+            isReady && !revisions.isEmpty && !isHistorical && !isCheckpoint && documentURL == url && !changedRoot
+                && previousBaseline == baseline && focus == nil && desiredCommit == nil && entryPassage == nil
+            ? snapshot : nil
+        let viewport = focusedReader.contentView.bounds.origin
         documentURL = url
         pendingDestination = entry
         isLoading = true
-        reset()
-        changesView.showLoading()
-        footer?.setComparisonContext(options, baseline: baseline)
+        if mounted != nil {
+            changesView.setStatus(localized("comparison.loading"))
+        } else {
+            reset()
+            changesView.showLoading()
+            footer?.setComparisonContext(options, baseline: baseline)
+        }
         if changedRoot || previousBaseline != baseline || (entering && baseline != .workingTree) {
             onLoadingFiles?()
         }
-        onModeChanged?()
+        if mounted == nil { onModeChanged?() }
         request = Task { [weak self, git] in
             var loadedOptions = false
             do {
                 try Task.checkCancellation()
                 let context = try await git.comparisonOptions(for: url, root: root)
                 try Task.checkCancellation()
-                guard let baseline = self?.apply(context, override: override) else { return }
+                let branch = self?.options?.source
+                guard let baseline = self?.apply(context, override: override, updatingFooter: mounted == nil)
+                else { return }
                 loadedOptions = true
                 let working = try await git.snapshot(for: url, baseline: baseline, context: context)
                 try Task.checkCancellation()
@@ -884,18 +916,46 @@ final class DocumentReviewSession: NSViewController {
                 // explicit passage requests need history to pick their first diff.
                 let withHistory = footer != nil && baseline == .workingTree
                 let deferred = focus == nil && desiredCommit == nil && working.old != working.new
+                let files = ProjectChanges(markdown: working.changes, other: working.otherChanges)
+                if let mounted {
+                    let unchanged = mounted.showsSameContents(as: working)
+                    // The page stayed usable, so an older version or a comment may have been opened meanwhile.
+                    if unchanged || isHistorical || canLeaveRevision?() == false {
+                        isLoading = false
+                        let destination = pendingDestination
+                        pendingDestination = nil
+                        if unchanged, !isHistorical {
+                            self.working = working
+                            self.snapshot = working
+                            footer?.setComparisonContext(
+                                context, baseline: baseline, snapshot: working, dates: timeline.dates)
+                            follow(destination, from: viewport)
+                        }
+                        if let snapshot = self.snapshot { showStatus(snapshot) }
+                        onChangedFiles?(files)
+                        if withHistory, unchanged, !isHistorical, timeline.count == 0 || branch != context.source {
+                            _ = await timeline.load(url, working: working, focus: nil)
+                        }
+                        return
+                    }
+                    timeline.reset()
+                }
                 if withHistory && !deferred {
                     (snapshot, passage) = await timeline.load(
                         url, working: working, focus: focus, commit: desiredCommit)
                     try Task.checkCancellation()
                 }
                 isLoading = false
+                if mounted != nil { snapshotID = UUID() }
+                self.working = working
                 self.snapshot = snapshot
                 footer?.setComparisonContext(context, baseline: baseline, snapshot: snapshot, dates: timeline.dates)
                 let destination = pendingDestination
                 pendingDestination = nil
-                renderComparison(preserveViewport: false)
-                if let entryPassage, destination == nil, isReady, !revisions.isEmpty,
+                renderComparison(preserveViewport: mounted != nil, replacing: mounted)
+                if mounted != nil {
+                    follow(destination, from: viewport)
+                } else if let entryPassage, destination == nil, isReady, !revisions.isEmpty,
                     MarkdownDraft.matches(snapshot.new, source: entryPassage.source)
                 {
                     restoreCurrentPassage(entryPassage.position)
@@ -906,10 +966,10 @@ final class DocumentReviewSession: NSViewController {
                 } else if let fragment = destination?.fragment {
                     focusedReader.scrollToHeading(id: fragment)
                 }
-                if displayMode == .sideBySide, destination?.viewport != nil || destination?.fragment != nil {
+                if mounted == nil, displayMode == .sideBySide, destination?.viewport != nil || destination?.fragment != nil {
                     scrollLink.synchronize(from: focusedReader)
                 }
-                onChangedFiles?(ProjectChanges(markdown: working.changes, other: working.otherChanges))
+                onChangedFiles?(files)
                 if withHistory && deferred && !Task.isCancelled && isReady {
                     _ = await timeline.load(url, working: working, focus: nil)
                 }
@@ -917,6 +977,10 @@ final class DocumentReviewSession: NSViewController {
                 guard !Task.isCancelled, let self else { return }
                 isLoading = false
                 pendingDestination = nil
+                if mounted != nil {
+                    reset()
+                    changesView.clear()
+                }
                 if !loadedOptions { options = nil }
                 let message: String
                 switch error {
@@ -932,11 +996,27 @@ final class DocumentReviewSession: NSViewController {
         }
     }
 
-    private func apply(_ context: GitComparisonOptions, override: GitComparisonBaseline?) -> GitComparisonBaseline {
+    /// A reload carries the position it started from. Only follow a different
+    /// destination, so scrolling during the refresh is not undone.
+    private func follow(_ destination: ReaderHistory.Entry?, from start: CGPoint) {
+        if let viewport = destination?.viewport {
+            guard viewport != start else { return }
+            focusedReader.restoreScrollPosition(viewport)
+        } else if let fragment = destination?.fragment {
+            focusedReader.scrollToHeading(id: fragment)
+        } else {
+            return
+        }
+        if displayMode == .sideBySide { scrollLink.synchronize(from: focusedReader) }
+    }
+
+    private func apply(
+        _ context: GitComparisonOptions, override: GitComparisonBaseline?, updatingFooter: Bool
+    ) -> GitComparisonBaseline {
         if let repositoryRoot, repositoryRoot.path != context.root.path, override == nil { baseline = .workingTree }
         repositoryRoot = context.root
         options = context
-        footer?.setComparisonContext(context, baseline: baseline)
+        if updatingFooter { footer?.setComparisonContext(context, baseline: baseline) }
         return baseline
     }
 
@@ -946,6 +1026,7 @@ final class DocumentReviewSession: NSViewController {
         timeline.reset()
         snapshotID = UUID()
         snapshot = nil
+        working = nil
         revisions = []
         navigation = ComparisonChanges()
         scrollLink.stop()
@@ -996,7 +1077,9 @@ final class DocumentReviewSession: NSViewController {
         renderComparison(preserveViewport: true)
     }
 
-    private func renderComparison(preserveViewport: Bool, anchor: ReaderView? = nil) {
+    private func renderComparison(
+        preserveViewport: Bool, anchor: ReaderView? = nil, replacing replaced: GitSnapshot? = nil
+    ) {
         guard let snapshot else { return }
         let url = snapshot.change.url
         // A presentation change reinstalls both TextKit documents. Preserve
@@ -1005,6 +1088,15 @@ final class DocumentReviewSession: NSViewController {
         if preserveViewport {
             for context in revisions where !context.reader.isHidden {
                 positions[context.side] = .capture(context.reader)
+            }
+        }
+        if let replaced {
+            for (side, before, after) in [
+                ("previous", replaced.old, snapshot.old), ("current", replaced.new, snapshot.new),
+            ] where before != after {
+                let before = String(decoding: before ?? Data(), as: UTF8.self)
+                let after = String(decoding: after ?? Data(), as: UTF8.self)
+                positions[side] = positions[side]?.map { Self.currentRange($0, from: before, to: after) }
             }
         }
         let responder = view.window?.firstResponder
@@ -1079,18 +1171,7 @@ final class DocumentReviewSession: NSViewController {
                 navigation.restoreSelection(from: prior, includePropertiesChange: includeProperties)
             }
             updateControls()
-            if changeCount == 0, snapshot.change.status == .renamed, let oldPath = snapshot.change.oldPath {
-                changesView.setStatus(localized("comparison.renamed") + " · " + oldPath + " → " + snapshot.change.path)
-            } else if changeCount == 0 {
-                if snapshot.old == nil && snapshot.new == nil {
-                    changesView.setStatus(localized("comparison.fileNotInBranch"))
-                } else if !snapshot.diff.isEmpty || (isCheckpoint && snapshot.old != snapshot.new) {
-                    changesView.setStatus(localized("comparison.sourceOnly"))
-                } else {
-                    let message = baseline == .workingTree ? "comparison.clean" : "comparison.branchClean"
-                    changesView.setStatus(reviewControlsString("reviewControls.unchanged"), detail: localized(message))
-                }
-            }
+            showStatus(snapshot)
             if focusInText {
                 // Preserve the text focus used by Find when the earlier pane
                 // stays on screen. Outline and history still follow Current.
@@ -1158,6 +1239,21 @@ final class DocumentReviewSession: NSViewController {
         if !preserveViewport && changeCount > 0 {
             view.window?.contentView?.layoutSubtreeIfNeeded()
             select(navigation.selected, showProperties: false)
+        }
+    }
+
+    private func showStatus(_ snapshot: GitSnapshot) {
+        if changeCount > 0 {
+            changesView.select(navigation.selected)
+        } else if snapshot.change.status == .renamed, let oldPath = snapshot.change.oldPath {
+            changesView.setStatus(localized("comparison.renamed") + " · " + oldPath + " → " + snapshot.change.path)
+        } else if snapshot.old == nil && snapshot.new == nil {
+            changesView.setStatus(localized("comparison.fileNotInBranch"))
+        } else if !snapshot.diff.isEmpty || (isCheckpoint && snapshot.old != snapshot.new) {
+            changesView.setStatus(localized("comparison.sourceOnly"))
+        } else {
+            let message = baseline == .workingTree ? "comparison.clean" : "comparison.branchClean"
+            changesView.setStatus(reviewControlsString("reviewControls.unchanged"), detail: localized(message))
         }
     }
 
