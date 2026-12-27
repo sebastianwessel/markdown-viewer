@@ -256,7 +256,10 @@ extension AppleAssistant {
     struct ProposedEdit {
         @Guide(description: "The supplied file number, starting at 1. Use 1 for a single document.")
         var file: Int
-        @Guide(description: "Copy the exact unique Markdown passage from that file, without surrounding quotes.")
+        @Guide(
+            description:
+                "Copy only the one exact sentence, list item or table row to change from that file, without surrounding quotes. Never a whole section."
+        )
         var before: String
         @Guide(
             description:
