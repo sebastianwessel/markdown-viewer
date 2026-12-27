@@ -171,6 +171,31 @@ final class ReaderSettingsTests: XCTestCase {
             XCTAssertNil(OpenCodeSession.shared.installation)
         }
 
+        func testSessionChangesOnlyScanWhileAssistantIsShown() async throws {
+            _ = NSApplication.shared
+            let settings = ReaderSettings()
+            defer { settings.window.close() }
+            var scans = 0
+            settings.scan = { @MainActor in
+                scans += 1
+                return (.unsupported, [])
+            }
+            settings.navigation.visit(.assistant)
+            let change = { NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil) }
+            XCTAssertFalse(settings.window.isVisible)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 0)
+            settings.window.orderBack(nil)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 1)
+            settings.navigation.visit(.reading)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 1)
+        }
+
         func testNewChatStatusRespectsMissingAndBlockedProviders() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString

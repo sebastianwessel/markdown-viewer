@@ -314,7 +314,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
         @objc private func refreshOpenCode() {
             stopScan()
-            scanAssistants()
+            // Assistant scans again whenever it comes into view.
+            if window.isVisible && navigation.selected == .assistant { scanAssistants() }
         }
 
         @objc private func setDefaultAssistant() {
