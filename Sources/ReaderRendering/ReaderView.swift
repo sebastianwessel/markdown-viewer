@@ -429,7 +429,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func scrollToHeading(id: String) {
-        if let range = document?.destinations[id] {
+        if let document, let id = document.destination(forFragment: id), let range = document.destinations[id] {
             revealRange(range)
         }
     }
@@ -504,10 +504,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// A zero-length anchor in this pane's presentation. Resolve the heading
     /// without forcing layout so Compare can measure all landmarks together.
     package func headingAnchor(for id: String) -> NSRange? {
-        document?.destinations[id].map { NSRange(location: $0.location, length: 0) }
+        guard let document, let id = document.destination(forFragment: id) else { return nil }
+        return document.destinations[id].map { NSRange(location: $0.location, length: 0) }
     }
 
-    public func verticalPosition(forHeading id: String) -> CGFloat? {
+    package func verticalPosition(forHeading id: String) -> CGFloat? {
         headingAnchor(for: id).flatMap(verticalPosition(for:))
     }
 
@@ -589,8 +590,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             disclosures?.toggle(at: charIndex)
         } else if url.scheme == nil, url.host == nil, url.path.isEmpty, let fragment = url.fragment {
             let id = fragment.removingPercentEncoding ?? fragment
-            if onHeadingLink != nil, !id.hasPrefix("footnote:"), document?.destinations[id] != nil {
-                onHeadingLink?(id)
+            if let onHeadingLink, !id.hasPrefix("footnote:"), let heading = document?.destination(forFragment: id) {
+                onHeadingLink(heading)
             } else {
                 scrollToHeading(id: id)
             }

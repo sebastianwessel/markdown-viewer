@@ -220,4 +220,105 @@ final class ReaderHTMLTests: XCTestCase {
         XCTAssertEqual(reader.sourceRange(for: (backing as NSString).range(of: "First step")),
                        (source as NSString).range(of: "First step"))
     }
+
+    @MainActor
+    private func rendered(_ source: String) throws -> MarkdownDocument {
+        try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
+    }
+
+    @MainActor
+    func testUnclosedTagsInProseStayVisibleAndNeverHideLaterText() throws {
+        for sentence in [
+            "Returns a List<Object> value.", "Put it in the <script> tag.", "Close it with </script> or </table>.",
+            "A Map<Table> type.",
+        ] {
+            let source = sentence + "\n\nNext *paragraph*.\n"
+            let doc = try rendered(source)
+            XCTAssertTrue(doc.text.string.contains(sentence), doc.text.string)
+            XCTAssertTrue(doc.text.string.contains("\nNext paragraph."), doc.text.string)
+        }
+        // This tag starts a raw block that only ends with the document.
+        let raw = try rendered("<script> starts a page.\n\nNext *paragraph*.")
+        XCTAssertEqual(raw.text.string, "<script> starts a page.\n\nNext *paragraph*.\n")
+        let doc = try rendered("Returns a List<Object> value.")
+        let tag = doc.text.mutableString.range(of: "<Object>")
+        XCTAssertEqual(doc.sourceRange(for: tag), NSRange(location: 14, length: 8))
+    }
+
+    @MainActor
+    func testClosedHiddenElementsEndWithTheirOwnBlock() throws {
+        let source = """
+            A <script>secret</script> word.
+
+            <script>
+            secret
+
+            if (a < b) secret = "</p>"
+            </script>
+
+            <object data="secret">
+
+            Fallback
+
+            </object>
+
+            Last
+            """
+        XCTAssertEqual(try rendered(source).text.string, "A  word.\nFallback\nLast\n")
+    }
+
+    @MainActor
+    func testHTMLHeadingsUseHeadingTypeAndTheirOwnLines() throws {
+        let source = "<h1 align=\"center\">Title</h1>\n<h3>Sub</h3>\n\nBody"
+        let doc = try rendered(source)
+        XCTAssertEqual(doc.text.string, "Title\nSub\nBody\n")
+        for (text, level, size) in [("Title", 1, 32), ("Sub", 3, 20), ("Body", 0, 16)] as [(String, Int, CGFloat)] {
+            let range = doc.text.mutableString.range(of: text)
+            let attributes = doc.text.attributes(at: range.location, effectiveRange: nil)
+            let paragraph = try XCTUnwrap(attributes[.paragraphStyle] as? NSParagraphStyle)
+            XCTAssertEqual((attributes[.font] as? NSFont)?.pointSize, size)
+            XCTAssertEqual(paragraph.headerLevel, level)
+            XCTAssertEqual(paragraph.alignment == .center, level == 1)
+            XCTAssertEqual(doc.sourceRange(for: range), (source as NSString).range(of: text))
+        }
+        let summary = try rendered("<details><summary><h3>Setup</h3></summary>\n\nBody\n\n</details>")
+        XCTAssertEqual(summary.text.string, "\u{fffc} Setup\nBody\n")
+    }
+
+    @MainActor
+    func testHTMLListsAndTablesKeepTheirStructure() throws {
+        for (source, expected) in [
+            ("<ul>\n<li>One</li>\n<li>Two</li>\n</ul>", "•\tOne\n•\tTwo\n"),
+            ("<ol start=\"3\"><li>One<li>Two<ul><li>Nested</li></ul></li></ol>", "3.\tOne\n4.\tTwo\n•\tNested\n"),
+            ("<ul>\n<li>\n\n**One**\n\n</li>\n</ul>\n\nNext", "•\tOne\nNext\n"),
+            ("<table><tr><td>a</td><td>b</td></tr><tr><td></td><td>c</td></tr></table>", "a\tb\n\tc\n"),
+            ("<table>\n<tr>\n  <td>a</td>\n  <td>b</td>\n</tr>\n</table>\n\nNext", "a\tb\nNext\n"),
+            ("<blockquote>One</blockquote>Two<center>Three</center>", "One\nTwo\nThree\n"),
+            ("<pre>a\n  b</pre>\n\nNext", "a\n  b\nNext\n"),
+            ("One\n\n<hr>\n\nTwo", "One\n\u{2e3b}\nTwo\n"),
+        ] {
+            XCTAssertEqual(try rendered(source).text.string, expected, source)
+        }
+        let doc = try rendered("<ul><li>One</li></ul>\n\nNext")
+        func style(_ text: String) -> NSParagraphStyle? {
+            doc.text.attribute(
+                .paragraphStyle, at: doc.text.mutableString.range(of: text).location, effectiveRange: nil)
+                as? NSParagraphStyle
+        }
+        XCTAssertEqual(style("One")?.headIndent, 27)
+        XCTAssertEqual(style("Next")?.headIndent, 0)
+    }
+
+    @MainActor
+    func testNestedAlignmentReturnsToTheEnclosingElement() throws {
+        let source = "<div align=\"center\">\n<p>badges</p>\n<p align=\"right\">date</p>\n text </div>\n\nAfter"
+        let doc = try rendered(source)
+        for (text, alignment) in [
+            ("badges", .center), ("date", .right), ("text", .center), ("After", .natural),
+        ] as [(String, NSTextAlignment)] {
+            let location = doc.text.mutableString.range(of: text).location
+            let style = doc.text.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle
+            XCTAssertEqual(style?.alignment, alignment, text)
+        }
+    }
 }

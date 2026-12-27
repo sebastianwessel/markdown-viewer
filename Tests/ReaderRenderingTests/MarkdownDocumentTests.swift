@@ -101,4 +101,40 @@ final class MarkdownDocumentTests: XCTestCase {
         let selected = doc.text.mutableString.range(of: "Label")
         XCTAssertEqual(doc.sourceRange(for: selected), (doc.source as NSString).range(of: "Label"))
     }
+
+    @MainActor
+    func testTextAfterAnEmailAutolinkKeepsItsSourceAndExtensions() throws {
+        let source = """
+            Contact a@b.com for help with this. Ask a@b.com :tada: again[^1].
+
+            - Item é a@b.com in a list
+
+            | Name | Contact |
+            |---|---|
+            | One | a@b.com by mail |
+
+            [^1]: Write to a@b.com about notes.
+            """
+        let doc = try MarkdownDocument(source: source, directory: nil)
+        for text in ["help with this", "in a list", "by mail", "about notes"] {
+            let visible = doc.text.mutableString.range(of: text)
+            let origin = (source as NSString).range(of: text)
+            XCTAssertEqual(doc.sourceRange(for: visible), origin, text)
+            XCTAssertEqual(doc.displayRange(forSourceRange: origin), visible, text)
+        }
+        XCTAssertTrue(doc.text.string.contains("a@b.com 🎉 again1."))
+        XCTAssertNotNil(doc.destinations["footnote:1:ref:1"])
+    }
+
+    @MainActor
+    func testRawComparisonSeparatesRemovedTextAcrossLineEndings() throws {
+        for ending in ["\n", "\r\n", "\u{2028}"] {
+            let old = (0..<40).map { "Old line \($0)" }.joined(separator: ending + "Same" + ending)
+            let new = old.replacingOccurrences(of: "Old", with: "New")
+            let current = try MarkdownDocument(raw: new)
+            let changes = current.compareRaw(with: try MarkdownDocument(raw: old))
+            XCTAssertFalse(changes.isEmpty)
+            XCTAssertFalse(current.text.string.contains(ending + "\n"))
+        }
+    }
 }

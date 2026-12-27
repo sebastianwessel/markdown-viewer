@@ -6,43 +6,99 @@ public struct ReaderDraftOutline: Sendable {
     private var ranges: [String: NSRange] = [:]
 
     public init(source: String) {
-        let lines = MarkdownSourceLines(source)
+        var lines = MarkdownSourceLines(source)
         let markdown = DocumentFrontMatter(source)?.maskingHeader(in: source) ?? source
-        let body = FootnoteSection(markdown, original: lines).body
-        guard !Task.isCancelled,
-            let parsed = try? AttributedString(markdown: body, options: .init(appliesSourcePositionAttributes: true))
-        else { return }
+        var notes = FootnoteSection(markdown, original: lines)
+        var math = MarkdownMath()
+        guard !Task.isCancelled, let parsed = try? math.parse(notes.body, original: lines) else { return }
         var identifiers = ReaderHeading.Identifiers()
         for (intent, range) in parsed.runs[\.presentationIntent] {
             guard !Task.isCancelled else { return }
-            guard let level = MarkdownBlock(intent).heading else { continue }
-            let runs = parsed[range].runs
-            let positions = runs.compactMap(\.markdownSourcePosition)
+            let block = MarkdownBlock(intent)
+            guard !block.code, block.heading != nil || !notes.definitions.isEmpty else { continue }
+            let title = Self.title(
+                parsed[range], block: block, source: source, lines: &lines, math: math, notes: &notes)
+            guard let level = block.heading else { continue }
+            let positions = parsed[range].runs.compactMap(\.markdownSourcePosition).filter { $0.startLine > 0 }
             guard let first = positions.first, let last = positions.last,
                 let span = lines.headingRange(from: first.startLine, to: last.endLine, source: source)
             else { continue }
-            var title = ""
-            for run in runs {
-                let inline = run.inlinePresentationIntent ?? []
-                guard !inline.contains(.inlineHTML) else { continue }
-                let content = String(parsed[run.range].characters)
-                if let url = run.imageURL {
-                    title += ReaderHeading.imageTitle(for: url, alt: content)
-                } else if content.contains(":"), run.link == nil, !inline.contains(.code),
-                    let position = run.markdownSourcePosition,
-                    let raw = MarkdownSourceLines.range(position, in: lines.rows),
-                    EmojiAliases.expand(
-                        content, in: source, range: NSRange(raw, in: source), write: { value, _ in title += value })
-                {
-                    continue
-                } else {
-                    title += content
-                }
-            }
             let heading = identifiers.make(title: title, level: level)
             headings.append(heading)
             ranges[heading.id] = span
         }
+    }
+
+    /// The text the reader displays, which also determines the heading's ID.
+    /// Read other blocks too, since footnotes are numbered through the document.
+    private static func title(
+        _ block: AttributedSubstring, block kind: MarkdownBlock, source: String, lines: inout MarkdownSourceLines,
+        math: MarkdownMath, notes: inout FootnoteSection
+    ) -> String {
+        var title = ""
+        var ignored: String?
+        var opened = Set<String>()
+        var line = 0
+        for run in block.runs {
+            let inline = run.inlinePresentationIntent ?? []
+            let content = String(block[run.range].characters)
+            if inline.contains(.inlineHTML) {
+                guard let tag = ReaderHTML.pairedTag(content) else { continue }
+                if ignored != nil {
+                    if tag.closing, tag.name == ignored { ignored = nil }
+                } else if tag.closing {
+                    if tag.hides || !opened.contains(tag.name) { title += content }
+                } else if !block[run.range.upperBound...].runs.contains(where: {
+                    $0.inlinePresentationIntent?.contains(.inlineHTML) == true
+                        && String(block[$0.range].characters).lowercased().hasPrefix("</" + tag.name)
+                }) {
+                    title += content
+                } else if tag.hides {
+                    ignored = tag.name
+                } else {
+                    opened.insert(tag.name)
+                }
+                continue
+            }
+            guard ignored == nil, !inline.contains(.blockHTML) else { continue }
+            let position = run.markdownSourcePosition.map { kind.table == nil ? $0 : lines.tablePosition($0) }
+            if let position, position.startLine > 0 { line = position.startLine }
+            // Text after an email autolink has no position of its own.
+            let whole = lines.rows.indices.contains(line - 1) ? lines.rows[line - 1] : ""
+            let raw = position.flatMap { MarkdownSourceLines.range($0, in: lines.rows) }.map { source[$0] } ?? whole
+            if let literal = math.literal(run, at: position) {
+                title += source[literal]
+                continue
+            }
+            if let url = run.imageURL {
+                title += ReaderHeading.imageTitle(for: url, alt: content)
+                continue
+            }
+            guard run.link == nil, !inline.contains(.code) else {
+                title += content
+                continue
+            }
+            var references = notes.references(in: content, raw: raw)
+            // Foundation can misplace a run on an indented continuation line.
+            if references.isEmpty { references = notes.references(in: content, raw: whole) }
+            var previous = 0
+            for reference in references {
+                title += expanded(content, from: previous, to: reference.visible.location, raw: raw, source: source)
+                title += String(notes.record(reference.label).number)
+                previous = reference.visible.upperBound
+            }
+            title += expanded(content, from: previous, to: content.utf16.count, raw: raw, source: source)
+        }
+        return title
+    }
+
+    private static func expanded(_ content: String, from start: Int, to end: Int, raw: Substring, source: String)
+        -> String
+    {
+        let text = (content as NSString).substring(with: NSRange(start..<end))
+        var title = ""
+        let range = NSRange(raw.startIndex..<raw.endIndex, in: source)
+        return EmojiAliases.expand(text, in: source, range: range, write: { value, _ in title += value }) ? title : text
     }
 
     /// The complete heading lines including markup, without a final newline.
@@ -89,6 +145,15 @@ extension ReaderHeading {
             nextSuffix[stem] = suffix
             return ReaderHeading(id: id, title: title, level: level)
         }
+    }
+
+    /// GitHub keeps a hyphen for each space around a removed symbol, as in
+    /// `#foo--bar` for "Foo & Bar". Accept those links without changing our IDs.
+    package static func named(_ fragment: String, in headings: [ReaderHeading]) -> ReaderHeading? {
+        if let exact = headings.first(where: { $0.id == fragment }) { return exact }
+        func words(_ id: String) -> [Substring] { id.split(separator: "-") }
+        let wanted = words(fragment.lowercased())
+        return wanted.isEmpty ? nil : headings.first { words($0.id) == wanted }
     }
 
     static func imageTitle(for url: URL, alt: String) -> String {

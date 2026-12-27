@@ -33,6 +33,7 @@ enum ReaderTextStyle {
     static let displayMath = NSAttributedString.Key("ReaderDisplayMath")
     static let tableRow = NSAttributedString.Key("ReaderTableRow")
     static let headingSizes: [CGFloat] = [32, 24, 20, 18, 16, 15]
+    static func headingSize(_ level: Int) -> CGFloat { headingSizes[min(max(level - 1, 0), 5)] }
     static let bodySize: CGFloat = 16
     static let tableHeaderBackground = NSColor.readerColor(light: 0xe9edf1, dark: 0x303339)
     static let codeBackground = NSColor(name: nil) { appearance in

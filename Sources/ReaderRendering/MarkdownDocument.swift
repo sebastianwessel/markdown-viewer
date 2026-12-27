@@ -65,6 +65,13 @@ final class MarkdownDocument {
         var identifiers = ReaderHeading.Identifiers()
         var markerWidths: [Int: CGFloat] = [:]
         var previousWasList = false
+        var closingTags: [String: String.Index] = [:]
+        func closesHTML(_ name: String, after start: String.Index) -> Bool {
+            if let known = closingTags[name], known >= start { return known < source.endIndex }
+            let next = source.range(of: "</" + name, options: .caseInsensitive, range: start..<source.endIndex)
+            closingTags[name] = next?.lowerBound ?? source.endIndex
+            return next != nil
+        }
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
             let style = ReaderTextStyle.paragraphStyle(for: block, first: text.length == 0)
@@ -94,7 +101,8 @@ final class MarkdownDocument {
             } else if let item = block.listItem {
                 var marker = block.ordered ? "\(item.ordinal)." : "•"
                 if block.isListParagraph, let first = parsed[range].runs.first,
-                   let task = taskMarker(in: first, parsed: parsed) {
+                    let task = sourceLines.taskMarker(in: first, parsed: parsed, source: source)
+                {
                     marker = (block.ordered ? "\(item.ordinal). " : "") + task.symbol
                     taskPrefixLength = task.prefixLength
                     skipFollowingTaskSpace = task.separateSpace
@@ -142,7 +150,12 @@ final class MarkdownDocument {
                 }
                 let base = ReaderTextStyle.attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
-                let position = run.markdownSourcePosition.map { position in
+                let position = run.markdownSourcePosition.flatMap { position in
+                    guard position.startLine == 0 else { return position }
+                    // Foundation reports an empty position for the text after an email autolink.
+                    return followingText(content, at: sourceCursor, until: source.endIndex).flatMap(
+                        sourceLines.position)
+                }.map { position in
                     if table != nil { return sourceLines.tablePosition(position) }
                     if followsBreak {
                         continuation = sourceLines.continuationOffset(for: content, at: position, after: sourceCursor)
@@ -156,11 +169,22 @@ final class MarkdownDocument {
                 }
                 followsBreak = !inline.intersection([.softBreak, .lineBreak]).isEmpty
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
-                    let sourceRange = position.flatMap { self.sourceRange(of: $0) }
+                    var sourceRange = position.flatMap { self.sourceRange(of: $0) }
+                    if inline.contains(.blockHTML) { sourceRange = completeHTML(content, at: sourceRange) }
                     if let sourceRange { sourceCursor = max(sourceCursor, sourceRange.upperBound) }
                     let htmlText = sourceRange.map { String(source[$0]) } ?? content
                     html.consume(htmlText, rawBase: sourceRange.map { NSRange($0, in: source).location },
-                                 base: base, in: text) { image, link, attrs in
+                        base: base, in: text, inline: inline.contains(.inlineHTML),
+                        closesLater: { name in
+                            guard inline.contains(.inlineHTML) else {
+                                return closesHTML(name, after: sourceRange?.upperBound ?? sourceCursor)
+                            }
+                            return parsed[run.range.upperBound..<range.upperBound].runs.contains {
+                                $0.inlinePresentationIntent?.contains(.inlineHTML) == true
+                                    && String(parsed[$0.range].characters).lowercased().hasPrefix("</" + name)
+                            }
+                        }
+                    ) { image, link, attrs in
                         let start = self.text.length
                         let attachment: MediaAttachment
                         let variants = image.variants.compactMapValues { variant in
@@ -288,19 +312,24 @@ final class MarkdownDocument {
             }
             if let table, let column = block.cell {
                 table.measure(in: text, range: NSRange(location: start, length: text.length - start), column: column)
-            } else if text.length == start || text.mutableString.character(at: text.length - 1) != 10 {
+            } else if text.length == start
+                ? intent != nil : text.mutableString.character(at: text.length - 1) != 10
+            {
+                // Closing tags and comments form raw blocks that show nothing.
                 append("\n", attributes: [.paragraphStyle: style, .font: bodyFont])
             }
+            html.endBlock()
             if startsBlock && text.length > comparisonStart {
-                let lines = parsed[range].runs.compactMap(\.markdownSourcePosition)
+                let lines = parsed[range].runs.compactMap(\.markdownSourcePosition).filter { $0.startLine > 0 }
                 let prose = !block.code && block.table == nil && !block.rule &&
                     !parsed[range].runs.contains { $0.imageURL != nil || $0.inlinePresentationIntent?.contains(.blockHTML) == true }
                 let kind = prose ? ComparisonBlock.Prose(heading: block.heading, listDepth: block.listDepth,
                                                          quoteDepth: block.quoteDepth, ordered: block.ordered) : nil
                 comparisonBlocks.append(ComparisonBlock(start: comparisonStart, prose: kind,
                                                        first: lines.first?.startLine, last: lines.last?.endLine))
-            } else if !startsBlock, let line = parsed[range].runs.last?.markdownSourcePosition?.endLine,
-                    !comparisonBlocks.isEmpty {
+            } else if !startsBlock, let line = parsed[range].runs.last?.markdownSourcePosition?.endLine, line > 0,
+                !comparisonBlocks.isEmpty
+            {
                 comparisonBlocks[comparisonBlocks.count - 1].last = line
             }
             if let quote, let alert = alerts[quote], text.length > blockStart {
@@ -323,6 +352,11 @@ final class MarkdownDocument {
             text.addAttribute(.link, value: ReaderDisclosures.link, range: item.summary)
             text.addAttribute(.foregroundColor, value: NSColor.linkColor, range: item.summary)
         }
+    }
+
+    /// The canonical ID of a heading or explicit anchor named by a link.
+    func destination(forFragment fragment: String) -> String? {
+        destinations[fragment] != nil ? fragment : ReaderHeading.named(fragment, in: headings)?.id
     }
 
     func compare(with baseline: MarkdownDocument) -> [ReaderChange] {
@@ -519,8 +553,12 @@ final class MarkdownDocument {
             let start = output.length
             if edit.before.length > 0 {
                 output.append(baseline.text.attributedSubstring(from: edit.before))
-                if edit.current.location < original.length, let lineEnd = output.string.last, !lineEnd.isNewline,
-                   let attributes = output.length > 0 ? output.attributes(at: output.length - 1, effectiveRange: nil) : nil {
+                // Bridging the whole output for each edit is quadratic in a long comparison.
+                let last = output.length - 1
+                if edit.current.location < original.length, last >= 0,
+                    ![10, 11, 12, 13, 0x2028, 0x2029, 0x85].contains(output.mutableString.character(at: last))
+                {
+                    let attributes = output.attributes(at: last, effectiveRange: nil)
                     output.append(NSAttributedString(string: "\n", attributes: attributes))
                 }
                 let inserted = NSRange(start..<output.length)
@@ -548,6 +586,18 @@ final class MarkdownDocument {
 
     func sourceRange(of position: AttributedString.MarkdownSourcePosition) -> Range<String.Index>? {
         MarkdownSourceLines.range(position, in: sourceLines.rows)
+    }
+
+    /// Foundation can end the position of a multi-line raw block before its closing line.
+    private func completeHTML(_ content: String, at range: Range<String.Index>?) -> Range<String.Index>? {
+        guard let range else { return nil }
+        let block = content.hasSuffix("\n") ? String(content.dropLast()) : content
+        if let whole = followingText(block, at: range.lowerBound, until: source.endIndex) {
+            return whole
+        }
+        // Without a matching range, prefer all of the content to a partial mapping.
+        let lines = block.count(where: \.isNewline)
+        return source[range].count(where: \.isNewline) < lines ? nil : range
     }
 
     private func mapTableText(
@@ -596,6 +646,15 @@ final class MarkdownDocument {
         return nil
     }
 
+    private func followingText(_ text: String, at cursor: String.Index, until end: String.Index) -> Range<String.Index>?
+    {
+        let rest = source.utf8[cursor...]
+        guard !text.isEmpty, cursor <= end, rest.starts(with: text.utf8),
+            let last = rest.index(cursor, offsetBy: text.utf8.count, limitedBy: end)
+        else { return nil }
+        return cursor..<last
+    }
+
     private func appendAlertTitle(_ alert: GitHubAlert, style: NSParagraphStyle) {
         let title = NSLocalizedString(alert.title, comment: "Markdown alert kind")
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 16, weight: .semibold),
@@ -617,27 +676,12 @@ final class MarkdownDocument {
         _ content: String, position: AttributedString.MarkdownSourcePosition?,
         notes: inout FootnoteSection, attributes: [NSAttributedString.Key: Any]
     ) -> Bool {
-        guard !notes.definitions.isEmpty, content.contains("[^"), let position,
-            let span = sourceRange(of: position)
-        else { return false }
+        guard let position, let span = sourceRange(of: position) else { return false }
+        let references = notes.references(in: content, raw: source[span])
+        guard !references.isEmpty else { return false }
         let visible = content as NSString
         let raw = String(source[span]) as NSString
         let rawStart = NSRange(span, in: source).location
-        var references: [(visible: NSRange, raw: NSRange, label: String)] = []
-        var cursor = 0
-        for match in FootnoteSection.reference.matches(in: content, range: NSRange(location: 0, length: visible.length)) {
-            let spelling = visible.substring(with: match.range)
-            let label = visible.substring(with: match.range(at: 1)).lowercased()
-            let origin = raw.range(of: spelling, options: .literal, range: NSRange(location: cursor, length: raw.length - cursor))
-            guard origin.location != NSNotFound else { continue }
-            cursor = NSMaxRange(origin)
-            var slash = origin.location
-            while slash > 0, raw.character(at: slash - 1) == 92 { slash -= 1 }
-            guard (origin.location - slash).isMultiple(of: 2), notes.definitions[label] != nil,
-                  origin.location == 0 || raw.character(at: origin.location - 1) != 33 else { continue }
-            references.append((match.range, origin, label))
-        }
-        guard !references.isEmpty else { return false }
         func appendProse(_ range: NSRange, sourceRange: NSRange) {
             guard range.length > 0 else { return }
             let start = text.length
@@ -713,6 +757,8 @@ final class MarkdownDocument {
                         attributes: ReaderTextStyle.attributes(for: run, block: MarkdownBlock(intent), style: style))
                     let origin = run.markdownSourcePosition.flatMap { MarkdownSourceLines.range($0, in: note.lines) }
                     if let literal = origin.flatMap({ source[$0].range(of: content, options: .literal) })
+                        ?? (run.markdownSourcePosition?.startLine == 0
+                            ? followingText(content, at: cursor, until: lastLine.endIndex) : nil)
                         ?? autolinkRange(for: run, text: content, cursor: cursor, until: lastLine.endIndex)
                     {
                         positions.append((NSRange(location: offset, length: text.length - offset), .literal(NSRange(literal, in: source))))
@@ -738,30 +784,6 @@ final class MarkdownDocument {
             append(value, attributes: attributes)
             positions.append((NSRange(location: start, length: text.length - start), .literal(range)))
         }
-    }
-
-    // Foundation exposes task markers as literal text. Check the original spelling so
-    // escaped brackets, links and inline code at the start of an item stay literal.
-    private func taskMarker(in run: AttributedString.Runs.Run, parsed: AttributedString) -> (symbol: String, prefixLength: Int, separateSpace: Bool)? {
-        guard run.imageURL == nil, (run.inlinePresentationIntent ?? []).isEmpty,
-              let position = run.markdownSourcePosition, let range = sourceRange(of: position) else { return nil }
-        let visible = parsed[run.range].characters
-        if run.link != nil {
-            // A document-wide [x]: URL definition can make Foundation treat the task
-            // marker as a shortcut reference. The list marker still takes precedence.
-            guard ["x", "X"].contains(String(visible)), source[range] == String(visible),
-                  range.lowerBound > source.startIndex, source[source.index(before: range.lowerBound)] == "[",
-                  range.upperBound < source.endIndex, source[range.upperBound] == "]" else { return nil }
-            let following = source[source.index(after: range.upperBound)...].first
-            guard following == nil || following?.isWhitespace == true else { return nil }
-            return ("☑", 1, true)
-        }
-        let marker = String(visible.prefix(3))
-        guard ["[ ]", "[x]", "[X]"].contains(marker), source[range].hasPrefix(marker) else { return nil }
-        let afterMarker = source[range.lowerBound...].dropFirst(3).first
-        guard afterMarker == nil || afterMarker?.isWhitespace == true else { return nil }
-        let separator = visible.dropFirst(3).first
-        return (marker == "[ ]" ? "☐" : "☑", separator == " " || separator == "\t" ? 4 : 3, false)
     }
 
     // Only the endpoints need a source position. Synthesized separators and Markdown
@@ -948,9 +970,7 @@ final class MarkdownDocument {
         let issues: [MermaidRenderingError]
         do {
             let diagram = try DiagramArtwork(source: source, appearance: appearance)
-            guard let image = diagram.image(for: appearance) else {
-                throw MermaidRenderingError(message: diagramString("draw"))
-            }
+            let image = try diagram.requiredImage(for: appearance)
             let offset = text.length
             let attachment = addMedia(image, title: diagram.accessibilityDescription, attributes: attributes)
             attachment.diagram = diagram
@@ -1016,7 +1036,7 @@ extension ReaderTextStyle {
     ) -> [NSAttributedString.Key: Any] {
         let inline = run.inlinePresentationIntent ?? []
         let mono = block.code || inline.contains(.code)
-        let size = block.heading.map { ReaderTextStyle.headingSizes[min(max($0 - 1, 0), 5)] } ?? (mono ? 14 : ReaderTextStyle.bodySize)
+        let size = block.heading.map(ReaderTextStyle.headingSize) ?? (mono ? 14 : ReaderTextStyle.bodySize)
         let heavy = block.heading != nil || inline.contains(.stronglyEmphasized) || block.tableHeader
         var font: NSFont
         if let sourceFont {
@@ -1045,16 +1065,18 @@ extension ReaderTextStyle {
         return attrs
     }
 
+    static func styleHeading(_ paragraph: NSMutableParagraphStyle, level: Int, first: Bool) {
+        paragraph.headerLevel = level
+        paragraph.minimumLineHeight = ceil(headingSize(level) * 1.25)
+        paragraph.paragraphSpacingBefore = first ? 0 : (level <= 2 ? 14 : 8)
+        paragraph.paragraphSpacing = level <= 2 ? 10 : 6
+    }
+
     static func paragraphStyle(for block: MarkdownBlock, first: Bool) -> NSMutableParagraphStyle {
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = 24
         p.paragraphSpacing = block.listItem == nil ? 14 : 3
-        if let level = block.heading {
-            p.headerLevel = level
-            p.minimumLineHeight = ceil(ReaderTextStyle.headingSizes[min(max(level - 1, 0), 5)] * 1.25)
-            p.paragraphSpacingBefore = first ? 0 : (level <= 2 ? 14 : 8)
-            p.paragraphSpacing = level <= 2 ? 10 : 6
-        }
+        if let level = block.heading { styleHeading(p, level: level, first: first) }
         if block.rule { p.minimumLineHeight = 14; p.paragraphSpacing = 12 }
         if block.code { p.minimumLineHeight = 0; p.lineSpacing = 3; p.headIndent = 12; p.firstLineHeadIndent = 12; p.paragraphSpacing = 2 }
         if block.quoteDepth > 0 {
@@ -1065,6 +1087,76 @@ extension ReaderTextStyle {
             p.firstLineHeadIndent += CGFloat(block.listDepth - 1) * 22
         }
         return p
+    }
+}
+
+extension MarkdownSourceLines {
+    // Foundation exposes task markers as literal text. Check the original spelling so
+    // escaped brackets, links and inline code at the start of an item stay literal.
+    func taskMarker(
+        in run: AttributedString.Runs.Run, parsed: AttributedString, source: String
+    ) -> (symbol: String, prefixLength: Int, separateSpace: Bool)? {
+        guard run.imageURL == nil, (run.inlinePresentationIntent ?? []).isEmpty,
+            let position = run.markdownSourcePosition, let range = Self.range(position, in: rows)
+        else { return nil }
+        let visible = parsed[run.range].characters
+        if run.link != nil {
+            // A document-wide [x]: URL definition can make Foundation treat the task
+            // marker as a shortcut reference. The list marker still takes precedence.
+            guard ["x", "X"].contains(String(visible)), source[range] == String(visible),
+                range.lowerBound > source.startIndex, source[source.index(before: range.lowerBound)] == "[",
+                range.upperBound < source.endIndex, source[range.upperBound] == "]"
+            else { return nil }
+            let following = source[source.index(after: range.upperBound)...].first
+            guard following == nil || following?.isWhitespace == true else { return nil }
+            return ("☑", 1, true)
+        }
+        let marker = String(visible.prefix(3))
+        guard ["[ ]", "[x]", "[X]"].contains(marker), source[range].hasPrefix(marker) else { return nil }
+        let afterMarker = source[range.lowerBound...].dropFirst(3).first
+        guard afterMarker == nil || afterMarker?.isWhitespace == true else { return nil }
+        let separator = visible.dropFirst(3).first
+        return (marker == "[ ]" ? "☐" : "☑", separator == " " || separator == "\t" ? 4 : 3, false)
+    }
+
+    /// The inverse of `range(_:in:)` for text on a single line.
+    func position(of range: Range<String.Index>) -> AttributedString.MarkdownSourcePosition? {
+        var low = 0
+        var high = rows.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if rows[mid].startIndex <= range.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        guard low > 0, range.upperBound <= rows[low - 1].endIndex else { return nil }
+        let line = rows[low - 1].utf8
+        return .init(
+            startLine: low, startColumn: line.distance(from: line.startIndex, to: range.lowerBound) + 1,
+            endLine: low, endColumn: line.distance(from: line.startIndex, to: range.upperBound))
+    }
+}
+
+extension FootnoteSection {
+    /// Skip escaped references, images and labels without a definition.
+    func references(in content: String, raw source: Substring) -> [(visible: NSRange, raw: NSRange, label: String)] {
+        guard !definitions.isEmpty, content.contains("[^") else { return [] }
+        let visible = content as NSString
+        let raw = String(source) as NSString
+        var references: [(visible: NSRange, raw: NSRange, label: String)] = []
+        var cursor = 0
+        for match in Self.reference.matches(in: content, range: NSRange(location: 0, length: visible.length)) {
+            let spelling = visible.substring(with: match.range)
+            let label = visible.substring(with: match.range(at: 1)).lowercased()
+            let origin = raw.range(of: spelling, options: .literal, range: NSRange(cursor..<raw.length))
+            guard origin.location != NSNotFound else { continue }
+            cursor = NSMaxRange(origin)
+            var slash = origin.location
+            while slash > 0, raw.character(at: slash - 1) == 92 { slash -= 1 }
+            guard (origin.location - slash).isMultiple(of: 2), definitions[label] != nil,
+                origin.location == 0 || raw.character(at: origin.location - 1) != 33
+            else { continue }
+            references.append((match.range, origin, label))
+        }
+        return references
     }
 }
 
