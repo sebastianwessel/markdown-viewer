@@ -61,11 +61,13 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
 
     static func present(
         on parent: NSWindow, root: URL, drafts: [ReviewDraft], preferredPull: GitHubReviewClient.Pull? = nil,
-        completion: @escaping ([ReviewDraft]) -> Void
+        completion: @escaping ([ReviewDraft], Bool) -> Void
     ) {
         let sheet = GitHubReviewSheet(client: GitHubReviewClient(root: root), drafts: drafts)
         sheet.preferredPull = preferredPull
-        sheet.begin(on: parent) { if let created = sheet.created { completion(created) } }
+        sheet.begin(on: parent) {
+            if let created = sheet.created { completion(created, sheet.pending.state == .on) }
+        }
     }
 
     init(client: GitHubReviewClient, drafts: [ReviewDraft], items: [CommentItem]? = nil) {

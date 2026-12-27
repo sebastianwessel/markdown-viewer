@@ -20,7 +20,7 @@ private final class ReviewBackground: NSView {
 @MainActor
 final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private let prefersGitHub: Bool
-    var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
+    var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft], Bool) -> Void) -> Void)?
     var onReturnFeedback: ((String) throws -> Void)?
     var onCompare: ((NSWindow, ReviewCheckpoint, ReviewEvidence) -> Void)?
     var onDecision: ((ReviewItem, ReviewDecision) throws -> Void)?
@@ -540,12 +540,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         guard let window, !checking, handoff == nil, !selection.included.isEmpty else { return }
         do {
             try ReviewDraft.validate(selection.selected)
-            onGitHub?(window, selection.selected) { [weak self] delivered in
+            onGitHub?(window, selection.selected) { [weak self] delivered, pending in
                 guard let self, !checking, !delivered.isEmpty else { return }
                 selection.excludeDelivered(delivered)
                 selection.removeStaleRequests()
                 prepare()
-                message(workspaceString("GitHub review sent."))
+                message(pending ? gitHubReviewString("created") : workspaceString("GitHub review sent."))
             }
         } catch {
             selection.removeStaleRequests()

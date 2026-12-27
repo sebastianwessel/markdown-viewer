@@ -402,9 +402,10 @@ final class ReviewWorkspaceTests: XCTestCase {
         defer { panel.close() }
         let view = try XCTUnwrap(panel.contentView)
         var previews: [[UUID]] = []
+        var pending = true
         workspace.onGitHub = { _, requests, completion in
             previews.append(requests.map(\.id))
-            completion([first])
+            completion([first], pending)
         }
         try press(XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first))
         let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
@@ -421,11 +422,18 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertFalse(preview.string.contains(third.note.comment))
         try press(action)
         XCTAssertEqual(previews, [[first.id, second.id]])
+        func shows(_ message: String) -> Bool {
+            descendants(NSTextField.self, in: view).contains { $0.stringValue == message }
+        }
+        XCTAssertTrue(shows(gitHubReviewString("created")), "A pending review was not sent yet")
+        XCTAssertFalse(shows(workspaceString("GitHub review sent.")))
         XCTAssertFalse(preview.string.contains(first.note.comment))
         XCTAssertTrue(preview.string.contains(second.note.comment))
         XCTAssertEqual(try ReviewStore(document: first.url).load(), [first.note])
+        pending = false
         try press(action)
         XCTAssertEqual(previews.last, [second.id])
+        XCTAssertTrue(shows(workspaceString("GitHub review sent.")))
     }
 
     func testTrackedEvidenceFitsNarrowHistoryAndDoesNotEnterFollowUp() async throws {
@@ -509,7 +517,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         workspace.onGitHub = { _, requests, completion in
             XCTAssertEqual(requests.map(\.id), [first.id, second.id])
             do { _ = try store.capture([first]) } catch { XCTFail(error.localizedDescription) }
-            completion([first])
+            completion([first], false)
         }
         func button(_ key: String) throws -> NSButton {
             try XCTUnwrap(descendants(NSButton.self, in: view).first { $0.title == workspaceString(key) })
