@@ -1,6 +1,5 @@
 "Outline" = "Διάρθρωση";
 "Notes" = "Σημειώσεις";
-"Sidebar view" = "Προβολή πλαϊνής στήλης";
 "Show files" = "Εμφάνιση αρχείων";
 "All files" = "Όλα τα αρχεία";
 "Changed files" = "Αρχεία με αλλαγές";
@@ -8,7 +7,6 @@
 "No notes yet." = "Δεν υπάρχουν ακόμα σημειώσεις.";
 "Highlight" = "Ιδιωτική επισήμανση";
 "Heading level %d" = "Επικεφαλίδα επιπέδου %d";
-"Return to reading to edit notes." = "Επιστρέψτε στην ανάγνωση για επεξεργασία σημειώσεων.";
 "Favorites" = "Αγαπημένα";
 "Favorite" = "Αγαπημένο";
 "Recents" = "Πρόσφατα";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "Αρχεία που άλλαξαν από την παράδοση";
 "Preview feedback…" = "Προεπισκόπηση σχολίων…";
 "Resolved" = "Επιλύθηκε";
-"Select text and press ⇧⌘M to add a note or request a change." = "Επιλέξτε κείμενο και πατήστε ⇧⌘M για σημείωση ή αίτημα αλλαγής.";
 "Finish without requests?" = "Ολοκλήρωση χωρίς αιτήματα;";
 "Return a short acknowledgment. No notes or document content will be sent." = "Στείλτε μια σύντομη επιβεβαίωση. Δεν θα σταλούν σημειώσεις ή περιεχόμενο εγγράφου.";
 "Finish Review" = "Ολοκλήρωση ελέγχου";

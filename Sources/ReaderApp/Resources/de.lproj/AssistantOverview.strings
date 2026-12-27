@@ -35,7 +35,6 @@
 "loading" = "Text wird lokal geprüft …";
 "reply" = "Antworten";
 "actions" = "Weitere Aktionen";
-"fileEdits" = "%ld Änderungen prüfen …";
 "position" = "%ld von %ld";
 "unreview" = "Prüfmarkierung entfernen";
 "lessDetail" = "Wortlaut ausblenden";

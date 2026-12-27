@@ -87,18 +87,14 @@
 "Go" = "Navigation";
 "Open Folder…" = "Ordner öffnen …";
 "Open Folder" = "Ordner öffnen";
-"Choose a Markdown document in Files." = "Wähle unter „Dateien“ ein Markdown-Dokument aus.";
 "changes.inline" = "Änderungen";
 "changes.current" = "Aktuell";
 "changes.before" = "Vorher";
-"changes.source" = "Markdown";
 "changes.previous" = "Vorherige Änderung";
 "changes.next" = "Nächste Änderung";
 "changes.list" = "Änderungsliste";
 
 "changes.only" = "Geänderte Dateien";
-"comparison.title" = "Änderungen";
-"comparison.tooltip" = "Änderungen seit dem letzten Commit prüfen";
 "comparison.refresh" = "Änderungen aktualisieren";
 "comparison.loading" = "Änderungen werden gesucht …";
 "comparison.unavailable" = "Für dieses Dokument sind keine Änderungen verfügbar.";
@@ -112,7 +108,6 @@
 "comparison.removed" = "Entfernt";
 "comparison.modified" = "Geändert";
 "comparison.renamed" = "Umbenannt";
-"comparison.sourceHunk" = "Abschnitt %d";
 "comparison.baseline" = "Letzte Änderung dieser Datei";
 "comparison.position" = "Änderung %d von %d";
 "properties.yamlSource" = "YAML-Quelltext";
@@ -125,12 +120,10 @@
 "changes.position" = "%d von %d";
 "toolbar.compare" = "Änderungen anzeigen";
 "toolbar.hideChanges" = "Änderungen ausblenden";
-"toolbar.noRepository" = "Öffne eine Markdown-Datei in einem Git-Repository, um Änderungen anzuzeigen.";
 "toolbar.originalUnavailable" = "Eine verfügbare Markdown-Datei ist erforderlich.";
 "toolbar.chooseDocument" = "Dokument auswählen";
 "toolbar.chooseDocumentDetail" = "Öffne eine Markdown-Datei oder erstelle ein neues Dokument.";
 "branchPicker.baseline" = "Vergleichsbasis";
-"branchPicker.view" = "Änderungsansicht";
 "branchPicker.source" = "Geprüft wird %@";
 "branchPicker.detached" = "Detached HEAD";
 "branchPicker.workingCopy" = "Arbeitskopie auf %@";

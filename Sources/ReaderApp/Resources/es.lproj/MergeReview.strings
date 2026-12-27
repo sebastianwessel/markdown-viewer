@@ -5,7 +5,6 @@
 "scope" = "Comprobar ambas versiones";
 "scopeHint" = "Compara las revisiones de todo el repositorio guardadas en este Mac.";
 "boundary" = "¿Debe contar un valor de exactamente %@?";
-"choiceHelp" = "Puedes cambiar tu elección antes de enviar.";
 "keepDraft" = "Ya hay un borrador o la conversación no está disponible. Puedes copiar el mensaje.";
 "copyDone" = "Mensaje copiado";
 "clean" = "No se encontraron problemas nuevos en las páginas comprobadas.";

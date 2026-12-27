@@ -35,7 +35,6 @@
 "loading" = "Vérification du texte sur ce Mac…";
 "reply" = "Répondre";
 "actions" = "Autres actions";
-"fileEdits" = "Examiner %ld modifications…";
 "position" = "%ld sur %ld";
 "unreview" = "Marquer comme non examiné";
 "lessDetail" = "Masquer le texte";

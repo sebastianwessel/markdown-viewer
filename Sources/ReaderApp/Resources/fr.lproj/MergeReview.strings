@@ -5,7 +5,6 @@
 "scope" = "Vérifier les deux versions";
 "scopeHint" = "Comparez les révisions de tout le dépôt enregistrées sur ce Mac.";
 "boundary" = "Faut-il compter une valeur égale à %@ ?";
-"choiceHelp" = "Vous pouvez modifier votre choix avant l’envoi.";
 "keepDraft" = "Un brouillon existe déjà ou la discussion est indisponible. Vous pouvez copier ce message.";
 "copyDone" = "Message copié";
 "clean" = "Aucun nouveau problème détecté dans les pages vérifiées.";

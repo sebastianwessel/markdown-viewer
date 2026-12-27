@@ -5,7 +5,6 @@
 "scope" = "Beide Versionen prüfen";
 "scopeHint" = "Vergleiche die gespeicherten Versionen des gesamten Repositorys auf diesem Mac.";
 "boundary" = "Zählt ein Wert von genau %@ mit?";
-"choiceHelp" = "Du kannst die Auswahl vor dem Senden ändern.";
 "keepDraft" = "Es gibt schon einen Entwurf oder die Diskussion ist nicht verfügbar. Du kannst diese Nachricht kopieren.";
 "copyDone" = "Nachricht kopiert";
 "clean" = "Keine neuen Probleme auf den geprüften Seiten gefunden.";
