@@ -390,6 +390,9 @@
             ]
             if provider == .claude {
                 process.environment?["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] = "1"
+                // Claude Code looks up its Keychain sign-in by login name.
+                // Without it a signed-in reader is told to sign in again.
+                process.environment?["USER"] = NSUserName()
             }
             process.standardInput = stdin
             process.standardOutput = stdout

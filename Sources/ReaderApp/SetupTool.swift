@@ -118,8 +118,10 @@
             let process = Process()
             process.executableURL = file
             process.currentDirectoryURL = URL(fileURLWithPath: "/")
+            // Claude Code looks up its Keychain sign-in by login name.
             process.environment = [
-                "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "NO_COLOR": "1",
+                "HOME": NSHomeDirectory(), "USER": NSUserName(), "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+                "NO_COLOR": "1",
                 "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             ]

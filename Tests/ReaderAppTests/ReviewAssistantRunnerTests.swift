@@ -200,5 +200,18 @@
                 Set(names),
                 ["HOME", "PATH", "TMPDIR", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
         }
+
+        func testClaudeReceivesTheLoginNameItNeedsToFindItsKeychainSignIn() async throws {
+            let data = try await AssistantRunner.execute(
+                URL(fileURLWithPath: "/usr/bin/env"), arguments: [], input: "", provider: .claude)
+            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+            XCTAssertTrue(lines.contains("USER=" + NSUserName()))
+            XCTAssertEqual(
+                Set(lines.compactMap { $0.split(separator: "=").first.map(String.init) }),
+                [
+                    "HOME", "PATH", "TMPDIR", "USER", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                    "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK",
+                ])
+        }
     }
 #endif
