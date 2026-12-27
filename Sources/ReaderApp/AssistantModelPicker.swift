@@ -97,6 +97,12 @@
                 + effort
         }
 
+        /// One line for a button or a destination, beside the provider's name.
+        static func caption(for options: AssistantModelOptions) -> String {
+            [modelTitle(options), options.effort.map { assistantString("effort." + $0) }]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+
         private static func modelTitle(_ options: AssistantModelOptions) -> String {
             if options.model == "" { return assistantString("model.invalid") }
             return options.model ?? assistantString("model.default")
@@ -114,10 +120,7 @@
             setAccessibilityValue(detail)
             toolTip = detail + "\n" + assistantString("model.cost")
             setAccessibilityHelp(assistantString("model.cost"))
-            let caption =
-                hasValidChoice
-                ? [Self.modelTitle(options), effort].compactMap { $0 }.joined(separator: " · ")
-                : assistantString("model.invalid")
+            let caption = hasValidChoice ? Self.caption(for: options) : assistantString("model.invalid")
             menu.addItem(withTitle: caption, action: nil, keyEquivalent: "")
             menu.addItem(.sectionHeader(title: assistantString("model.name")))
             func option(_ title: String, _ value: String?, _ selected: String?, in list: NSMenu, action: Selector) {

@@ -1061,6 +1061,146 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertFalse(try XCTUnwrap(prompts.last).contains("Old account"))
         }
 
+        func testNewConsoleConnectionAppearsAfterAnotherProvidersReplyFinishes() async throws {
+            for failure in [nil, AssistantRunner.Failure.usageLimit] {
+                let chat = try await makeChat([codex])
+                let panel = chat.panel
+                var release: CheckedContinuation<Void, Never>?
+                chat.services.answer = { _, _ in
+                    await withCheckedContinuation { release = $0 }
+                    if let failure { throw failure }
+                    return "Finished."
+                }
+                type("Question", in: chat)
+                try press(panel.submit)
+                try await wait { release != nil }
+                chat.services.discover = { [codex] in
+                    [codex, .init(provider: .opencode, executable: nil, sessionID: UUID())]
+                }
+                NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil)
+                XCTAssertFalse(panel.providers.itemTitles.contains(AssistantProvider.opencode.title))
+                release?.resume()
+                try await wait { panel.providers.itemTitles.contains(AssistantProvider.opencode.title) && panel.ready }
+                XCTAssertEqual(panel.providers.titleOfSelectedItem, "Codex")
+                XCTAssertEqual(panel.transcript.textView.string.contains("Finished."), failure == nil)
+                if failure != nil {
+                    XCTAssertEqual(panel.question.string, "Question")
+                    XCTAssertEqual(
+                        panel.status.stringValue,
+                        assistantString("Usage limit reached. Try later or choose another assistant."))
+                }
+            }
+        }
+
+        func testConsoleWithoutAModelAsksForAChoiceInsteadOfReportingAFailure() async throws {
+            let console = AssistantInstallation(provider: .opencode, executable: nil, sessionID: UUID())
+            let chat = try await makeChat([console])
+            let panel = chat.panel
+            type("Which model?", in: chat)
+            XCTAssertEqual(panel.status.stringValue, assistantString("model.invalid"))
+            XCTAssertFalse(panel.submit.isEnabled)
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .opencode).first)
+            try press(XCTUnwrap(panel.modelPicker.menu?.items.first { $0.title == model }))
+            XCTAssertTrue(panel.submit.isEnabled)
+            XCTAssertTrue(panel.status.isHidden)
+        }
+
+        func testReturnDuringDiscoverySendsOnceThroughTheUsualPermission() async throws {
+            let chat = try await makeChat([codex, claude])
+            let panel = chat.panel
+            var confirmations = 0
+            var prompts = [String]()
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { prompt, selected in
+                XCTAssertEqual(selected.provider, .codex)
+                prompts.append(prompt)
+                return "Reply"
+            }
+            func enter() { panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+            panel.providers.selectItem(withTitle: "Codex")
+            try press(panel.providers)
+            type("Ready question", in: chat)
+            chat.rescan()
+            XCTAssertTrue(panel.submit.isEnabled)
+            enter()
+            XCTAssertEqual(confirmations, 0)
+            XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+            enter()
+            try await wait { prompts.count == 1 && panel.question.isEditable }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertTrue(panel.question.string.isEmpty)
+
+            // Every change of mind leaves an ordinary unsent question.
+            for change in ["edit", "stop", "scope", "missing", "blocked"] {
+                chat.services.discover = { [codex, claude] in [codex, claude] }
+                type("Private question", in: chat)
+                if change == "missing" { chat.services.discover = { [claude] in [claude] } }
+                chat.rescan()
+                enter()
+                switch change {
+                case "edit": type("Private question, edited", in: chat)
+                case "stop": try press(panel.submit)
+                case "scope":
+                    panel.source.selectItem(withTitle: assistantString("Current"))
+                    try press(panel.source)
+                case "blocked":
+                    AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .never
+                default: break
+                }
+                try await wait { panel.ready }
+                try await Task.sleep(for: .milliseconds(30))
+                XCTAssertEqual(prompts.count, 1, change)
+                XCTAssertEqual(confirmations, 1, change)
+                XCTAssertTrue(panel.question.string.hasPrefix("Private question"), change)
+                if change == "missing" {
+                    chat.services.discover = { [codex, claude] in [codex, claude] }
+                    chat.rescan()
+                    try await wait { panel.ready }
+                }
+            }
+        }
+
+        func testWideningAccessKeepsAnAnswerInFlightButNeverAllowStopsIt() async throws {
+            for blocked in [false, true] {
+                let chat = try await makeChat([codex])
+                let panel = chat.panel
+                let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+                var release: CheckedContinuation<Void, Never>?
+                chat.services.answer = { _, _ in
+                    await withCheckedContinuation { release = $0 }
+                    return "Finished."
+                }
+                type("Question", in: chat)
+                try press(panel.submit)
+                try await wait { release != nil }
+                permission.mode = blocked ? .never : .connected
+                XCTAssertEqual(panel.question.isEditable, blocked)
+                release?.resume()
+                try await wait { panel.question.isEditable }
+                try await Task.sleep(for: .milliseconds(30))
+                XCTAssertEqual(panel.transcript.textView.string.contains("Finished."), !blocked)
+                XCTAssertEqual(panel.question.string, blocked ? "Question" : "")
+            }
+        }
+
+        func testAnyPolicyChangeRetiresAnOpenPermissionSheet() async throws {
+            let chat = try await makeChat([codex])
+            let panel = chat.panel
+            var release: CheckedContinuation<NSApplication.ModalResponse, Never>?
+            chat.services.confirm = { _, _ in await withCheckedContinuation { release = $0 } }
+            type("Question", in: chat)
+            try press(panel.submit)
+            try await wait { release != nil }
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            XCTAssertTrue(panel.question.isEditable)
+            release?.resume(returning: .alertFirstButtonReturn)
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertEqual(panel.question.string, "Question")
+        }
+
         func testLocalRetryPreservesTheQuestionAndLeavesExternalHistoryBehind() async throws {
             let chat = try await localChat()
             defer { chat.close() }
@@ -2040,6 +2180,7 @@ final class ReviewAssistantTests: XCTestCase {
                 (.installation, "setup.changed"),
                 (.unsupportedCLI, "setup.update"),
                 (.unsupportedModel, "model.rejected"),
+                (.context, "response.context"),
                 (.process, "No answer received. Try again or choose another assistant."),
             ]
             for (failure, message) in cases {
@@ -2175,4 +2316,3 @@ final class ReviewAssistantTests: XCTestCase {
         }
     #endif
 }
-                (.context, "response.context"),

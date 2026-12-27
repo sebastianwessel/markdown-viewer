@@ -69,9 +69,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard canReplaceDraft, canRunCommand, !copyOnly, let provider, validateExploration == nil else { return nil }
         #if !APP_STORE
             if let selected, provider.externalProvider != nil {
-                let model = selected.options.model ?? assistantString("model.default")
-                let effort = selected.options.effort.map { " · " + assistantString("effort." + $0) } ?? ""
-                return provider.title + " (" + model + effort + ")"
+                return provider.title + " (" + AssistantModelPicker.caption(for: selected.options) + ")"
             }
         #endif
         return provider.title
@@ -108,6 +106,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private enum DiscoveryAction {
         case summary
         case comments(Scope, String)
+        case question(Scope, String, recipient: String?)
     }
     private var afterDiscovery = DeferredAssistantCommand<DiscoveryAction>()
     private var runningCommand = false
@@ -667,14 +666,19 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         clearQuotedDraft()
         consent.clear(next)
         conversation.setContext(text, for: next)
-        panel.source.removeAllItems()
-        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
-        panel.source.selectItem(withTitle: assistantString(next.rawValue))
+        reloadScopes(selecting: next)
         analyzing = false
         navigation.detach()
         navigation.showConversation()
         changeSource()
         if let previous { analysis.inheritJudgments(from: previous) }
+    }
+
+    /// Without a choice the menu starts at the first, narrowest scope.
+    private func reloadScopes(selecting scope: Scope? = nil) {
+        panel.source.removeAllItems()
+        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
+        if let scope { panel.source.selectItem(withTitle: assistantString(scope.rawValue)) }
     }
 
     private func chooseCheckpoint(_ before: String, latest: String) {
@@ -775,9 +779,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         conversation.replaceSelection(nil)
         conversation.setContext(Self.documentExcerpt(text), for: .excerpt)
         consent.clear()
-        panel.source.removeAllItems()
-        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
-        panel.source.selectItem(withTitle: assistantString(scope.rawValue))
+        reloadScopes(selecting: scope)
         render()
         return true
     }
@@ -1067,7 +1069,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.question.delegate = self
         connect(panel.replyFiles, #selector(includeReplyFiles))
         connect(panel.replyCancel, #selector(cancelReply))
-        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
+        reloadScopes()
         panel.related.onRecommendation = { [weak self] matches, checkout, asReply in
             await self?.includeRecommendations(matches, checkout: checkout, asReply: asReply)
         }
@@ -1311,8 +1313,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         navigation.replaceSelection()
         clearQuotedDraft()
         conversation.replaceSelection(text)
-        panel.source.removeAllItems()
-        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
+        reloadScopes()
         changeSource()
         return true
     }
@@ -1668,10 +1669,16 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         return comparing ? .comparison : .unavailable
     }
 
-    func rescan() {
+    /// A Console connection can change while another provider answers.
+    private var needsRescan = false
+
+    func rescan() { rescan(keepingNotice: false) }
+
+    private func rescan(keepingNotice: Bool) {
         guard request == nil, !destination.scanning, !closed else { return }
         guard !(stale && quotedDraft) else { return }
-        if panel.providers.numberOfItems > 0 { composer.notice = nil }
+        needsRescan = false
+        if panel.providers.numberOfItems > 0, !keepingNotice { composer.notice = nil }
         consent.clear()
         destination.rescan(
             exploring: validateExploration != nil, defaults: services.defaults, check: services.availability,
@@ -1686,6 +1693,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             case .comments(let originalScope, let question):
                 guard isShowingChat, request == nil, !editingDraft, scope == originalScope, draft == question,
                     canRunCommand, !copyOnly
+                else { return }
+                sendOrStop()
+            case .question(let originalScope, let question, let recipient):
+                // Without an intended recipient only this Mac can answer. The
+                // reader has not seen the name of any external provider yet.
+                guard isShowingChat, request == nil, !editingDraft, scope == originalScope, draft == question,
+                    canRunCommand, !copyOnly,
+                    recipient == nil ? provider == .onDevice : provider?.preference == recipient
                 else { return }
                 sendOrStop()
             case nil: acceptPreparedReview()
@@ -1791,7 +1806,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 panel.question.resetDraftHistory()
                 if modelChanged { resetNotice() }
             }
-            guard !modelChanged, request == nil else { return }
+            guard !modelChanged else { return }
+            guard request == nil else {
+                needsRescan = true
+                return
+            }
             destination.cancel()
             rescan()
         }
@@ -1808,7 +1827,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             sharingPreview?.close()
             searchSheet?.close()
             // A sheet opened under the old policy must never authorize the new one.
-            if let request {
+            // An answer in flight was already sent, so only Never Allow stops it.
+            if let request, request.pendingQuestion == nil || permission?.mode == .never {
                 request.cancel()
                 finish(request.awaitingPermission ? nil : request.stoppedNotice)
             }
@@ -1912,9 +1932,16 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             finish(request.stoppedNotice)
             return
         }
-        guard !destination.scanning, !draft.isEmpty, !oversized, !closed, !editingDraft else { return }
+        guard !draft.isEmpty, !oversized, !closed, !editingDraft else { return }
         guard !stale, isCurrent else {
             invalidate()
+            return
+        }
+        if destination.scanning {
+            guard panel.submit.isEnabled else { return }
+            let recipient = provider?.preference ?? destination.preferredModel
+            afterDiscovery.prepare(.question(scope, draft, recipient: recipient), defaults: services.defaults)
+            updateControls()
             return
         }
         if validateExploration != nil, explorationProvider == nil { return }
@@ -1945,8 +1972,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let services = self.services
         if model == .onDevice {
             let context = AssistantEvidenceContext(turn: turn, conversation: conversation)
+            let shorter = latestExchangePrompt
             start(turn, text: text, host: host) {
-                try await services.inference.respond(text, turn: turn, context: context)
+                try await services.inference.respond(text, shorter: shorter, turn: turn, context: context)
             }
             return
         }
@@ -1972,7 +2000,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                         text, turn: turn, context: nil, approved: approval.installation)
                 })
         #endif
-            let shorter = latestExchangePrompt
     }
 
     /// Check the exact input again after any asynchronous approval or source
@@ -2117,6 +2144,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if isShowingChat, !isDocked || panel.question.window?.firstResponder === panel.question {
             panel.question.window?.makeFirstResponder(panel.question)
         }
+        if needsRescan { rescan(keepingNotice: true) }
     }
 }
 

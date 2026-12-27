@@ -131,7 +131,9 @@ final class AssistantComposer {
         }
         if blocked { return Status(assistantString("Sending blocked. Use the lock to change sharing.")) }
         #if !APP_STORE
-            if destination.needsModelChoice { return Status(assistantString("model.rejected")) }
+            if destination.needsModelChoice {
+                return Status(assistantString(destination.awaitsFirstModel ? "model.invalid" : "model.rejected"))
+            }
         #endif
         if let notice {
             let action: String? =
@@ -167,9 +169,10 @@ final class AssistantComposer {
             // even with focus outside the text view.
             panel.submit.keyEquivalent = busy ? "\u{1B}" : ""
         }
+        // During discovery Send waits for the recipient. Copying needs a completed scan.
         let canSend =
-            stale == nil && !blocked && !destination.scanning && !destination.needsModelChoice
-            && (provider != nil || copyOnly)
+            stale == nil && !blocked && !destination.needsModelChoice
+            && (destination.scanning ? !copyOnly : provider != nil || copyOnly)
         panel.submit.isEnabled = busy || (canSend && !oversized && !draft.isEmpty)
         let shortcut = !busy && canSend && !copyOnly && !oversized ? assistantString("↩ Send · ⇧↩ New line") : nil
         if panel.question.toolTip != shortcut {
@@ -192,7 +195,8 @@ final class AssistantComposer {
         } else if blocked {
             issue = .blocked
         } else {
-            issue = failure != nil || destination.needsModelChoice ? .failed : nil
+            let rejected = destination.needsModelChoice && !destination.awaitsFirstModel
+            issue = failure != nil || rejected ? .failed : nil
         }
         panel.updateComposer(exploring: exploring, issue: issue, submitted: submitted)
         if changed && !state.message.isEmpty {
