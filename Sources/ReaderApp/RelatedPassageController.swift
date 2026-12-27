@@ -1254,12 +1254,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 self.mountChat()
                 self.explainSelectionIfReady(thread)
             }
-            thread.onSource = { [weak self] url, range in
-                guard let self, self.isPinned else { return }
+            thread.onSource = { [weak self, weak thread] url, range in
+                guard let self, let thread, self.chat === thread, self.isPinned else { return }
                 if let owner = self.owner, owner.onOpenSourceTab != nil, url != owner.documentURL,
                     let item = self.list?.exploreCitation(at: url, range: range)
                 {
-                    self.open(item, bookmark: self.list?.bookmark())
+                    self.visitCitation(item, from: thread)
                     return
                 }
                 self.discuss(false)
@@ -1308,6 +1308,24 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
         else { return }
         assistant.explainExploration()
+    }
+
+    /// Chat citations can cover only part of a checked passage. Keep that
+    /// precise range, but recheck the file grant and Git rules before opening it.
+    private func visitCitation(_ item: RelatedPassage, from thread: ExploreChat) {
+        guard let root, let list, hasWorkspace else { return }
+        let generation = startLocalCheck(relatedString("localProgress"))
+        worker = Task { [weak self, weak thread, weak list] in
+            let admitted = await item.admitted(in: root)
+            guard let self, !Task.isCancelled, revision == generation else { return }
+            worker = nil
+            list?.finishActivity()
+            guard let thread, chat === thread, let list, self.list === list, isPinned else { return }
+            guard admitted, hasWorkspace, self.root == root, thread.assistant.explorationIsCurrent,
+                list.exploreCitation(at: item.url, range: item.range)?.sameSource(as: item) == true
+            else { return list.notice(passageString("changed")) }
+            open(item, bookmark: list.bookmark())
+        }
     }
 
     func open(_ item: RelatedPassage, heading: String? = nil, bookmark: RelatedPassageList.Bookmark? = nil) {

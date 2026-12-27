@@ -2384,6 +2384,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             configure: configureAssistant
         ) { [weak self] in
             if self?.passageReturn?.valid() == false { self?.passageReturn = nil }
+            self?.comparison.resumeDeferredRefresh()
         }
     }
 
@@ -3271,6 +3272,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if pendingBranchRefresh != nil || pendingSaveRefresh != nil { refreshSavedDocument() }
+            comparison.resumeDeferredRefresh()
             updateReviewActions()
         }
     }
@@ -3298,10 +3300,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         comparison.timeline.recordVisit()
         gitHub.refresh(root: repositoryRoot, force: true)
         refreshSavedDocument()
-        guard writer == nil, review?.isComposing != true else { return }
-        if window?.attachedSheet == nil { reviewFlow.inspect(returning: true) }
-        refreshIfChanged()
-        updateReviewActions()
+        guard writer == nil else { return }
+        if review?.isComposing != true {
+            if window?.attachedSheet == nil { reviewFlow.inspect(returning: true) }
+            refreshIfChanged()
+            updateReviewActions()
+        } else if !comparison.isActive {
+            return
+        }
         // Dismissing a PR sheet makes this window key while its first file is still loading.
         // An automatic working-copy refresh would cancel the user's comparison request.
         if comparison.isActive {
@@ -3323,6 +3329,7 @@ extension ReaderWindow {
     private func configureCommentModes(_ controller: ReviewController) {
         controller.onStateChange = { [weak self] in
             self?.updateGuidance()
+            self?.comparison.resumeDeferredRefresh()
             if self?.pendingSaveRefresh != nil || self?.pendingBranchRefresh != nil {
                 DispatchQueue.main.async { self?.refreshSavedDocument() }
             }
@@ -3428,6 +3435,7 @@ extension ReaderWindow {
             review?.guidedIntent = saved.intent
         }
         updateGuidance()
+        if !waiting { comparison.resumeDeferredRefresh() }
     }
 
     @objc private func reviewChangedFiles() {

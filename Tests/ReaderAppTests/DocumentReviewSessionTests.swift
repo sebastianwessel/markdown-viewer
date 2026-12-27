@@ -601,6 +601,93 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertNotNil(visibleLabel("comparison.unavailable", in: session.view))
     }
 
+    func testReviewRegressionRefreshRespectsBusyStateAfterProbe() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        var delivered = 0
+        session.onChangedFiles = { _ in delivered += 1 }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertEqual(delivered, 1)
+        let revision = try XCTUnwrap(session.summaryInput?.id)
+        try Data("# Current First\n\nSaved elsewhere".utf8).write(to: url)
+        var busy = false
+        session.refreshIfSourceChanged { !busy }
+        for _ in 0..<200 where !session.isLoading { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(session.isLoading)
+        XCTAssertEqual(session.summaryInput?.id, revision)
+        busy = true
+        try await waitForLoad(session)
+        XCTAssertEqual(session.summaryInput?.id, revision, "Automatic refresh must respect newly opened conversations")
+        XCTAssertEqual(delivered, 1)
+        busy = false
+        session.resumeDeferredRefresh()
+        for _ in 0..<200 where delivered < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 2)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
+
+        // The window can also become key with a composer already open.
+        try Data("# Current First\n\nNext external save".utf8).write(to: url)
+        busy = true
+        session.refreshIfSourceChanged { !busy }
+        XCTAssertFalse(session.isLoading)
+        busy = false
+        session.resumeDeferredRefresh()
+        for _ in 0..<200 where delivered < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 3)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Next external save"))
+    }
+
+    func testPendingTimelineChoiceWinsOverAutomaticRefresh() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        for _ in 0..<200 where !session.timeline.available { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(session.timeline.available)
+        try Data("# New external text".utf8).write(to: url)
+        session.refresh(for: url, root: root, automatic: { true })
+        session.timeline.select(0)
+        XCTAssertTrue(session.timeline.selectingRevision)
+        try await waitForLoad(session)
+        for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(session.timeline.selectedIndex, 0)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Original text"))
+    }
+
+    func testDiscussionProtectsMountedComparisonWhenGitBecomesUnavailable() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        let revision = try XCTUnwrap(session.summaryInput?.id)
+        let text = session.focusedReader.textView.string
+        try FileManager.default.moveItem(
+            at: root.appendingPathComponent(".git"), to: root.appendingPathComponent("backup"))
+        var allowed = true
+        session.refresh(for: url, root: root, automatic: { allowed })
+        allowed = false
+        try await waitForLoad(session)
+        XCTAssertTrue(session.isReady)
+        XCTAssertEqual(session.summaryInput?.id, revision)
+        XCTAssertEqual(session.focusedReader.textView.string, text)
+    }
+
     func testReturningToTheAppReloadsOnlyAfterAnExternalSaveOrCommit() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

@@ -685,45 +685,53 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         }
     }
 
-    private func updatePresence(_ presence: ProjectDocumentIndex.Presence, for folder: Item, rows: inout IndexSet) {
-        guard folder.presence != .present, presence != .unknown else { return }
-        var current: Item? = folder
-        while let target = current, target !== root, target.presence != presence {
-            target.presence = presence
-            let row = outline.row(forItem: target)
-            if row >= 0 { rows.insert(row) }
-            current = presence == .present ? target.parent : nil
+    /// Recompute both gains and losses from the loaded tree. Only an
+    /// unopened directory needs a disk probe. Missing Git rows do not count.
+    private func updatePresence(of folder: Item, rows: inout IndexSet) {
+        guard folder !== root else { return }
+        var result: ProjectDocumentIndex.Presence = folder.listingFailed ? .unknown : .absent
+        for child in folder.children where child.listedOnDisk {
+            if child.isDirectory ? child.presence == .present : ProjectDocumentIndex.isDocument(child.url) {
+                result = .present
+                break
+            }
+            if child.isDirectory && child.presence == .unknown { result = .unknown }
         }
+        guard folder.presence != result else { return }
+        folder.presence = result
+        let row = outline.row(forItem: folder)
+        if row >= 0 { rows.insert(row) }
+        if let parent = folder.parent { updatePresence(of: parent, rows: &rows) }
     }
 
-    // Probe only the newly listed folders. This never expands an outline item
-    // or replaces its children, so a late result cannot move the selection.
     private func inspectFolders(in item: Item) {
-        // An expanded folder may have exceeded the earlier background scan budget.
-        if item !== root,
-            item.children.contains(where: {
-                $0.listedOnDisk && !$0.isDirectory && ProjectDocumentIndex.isDocument($0.url)
-            })
-        {
-            var rows = IndexSet()
-            updatePresence(.present, for: item, rows: &rows)
-            if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
-        }
-        let folders = item.children.filter { $0.isDirectory && $0.listedOnDisk && $0.presence != .present }
-        let urls = folders.map(\.url)
-        guard !urls.isEmpty else { return }
-        let probe = Task.detached(priority: .utility) { ProjectDocumentIndex.presence(in: urls) }
         item.probe?.cancel()
+        item.probe = nil
+        var rows = IndexSet()
+        updatePresence(of: item, rows: &rows)
+        if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
+
+        let folders = item.children.filter { $0.isDirectory && $0.listedOnDisk && $0.needsDirectoryListing }
+        guard !folders.isEmpty else { return }
+        let urls = folders.map(\.url)
+        let probe = Task.detached(priority: .utility) { ProjectDocumentIndex.presence(in: urls) }
         item.probe = probe
         Task { [weak self, weak item, weak root] in
             let results = await probe.value
-            guard let self, let item, let root, self.root === root, !probe.isCancelled else { return }
-            if item.probe == probe { item.probe = nil }
-            var rows = IndexSet()
-            for folder in folders {
-                let presence = results[folder.url] ?? .unknown
-                updatePresence(presence, for: folder, rows: &rows)
+            guard let self, let item, let root, self.root === root, item.probe == probe, !probe.isCancelled else {
+                return
             }
+            item.probe = nil
+            var rows = IndexSet()
+            // A directory expanded while the probe ran now has better evidence.
+            for folder in folders where folder.needsDirectoryListing && folder.listedOnDisk {
+                let presence = results[folder.url] ?? .unknown
+                guard folder.presence != presence else { continue }
+                folder.presence = presence
+                let row = outline.row(forItem: folder)
+                if row >= 0 { rows.insert(row) }
+            }
+            updatePresence(of: item, rows: &rows)
             if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
         }
     }

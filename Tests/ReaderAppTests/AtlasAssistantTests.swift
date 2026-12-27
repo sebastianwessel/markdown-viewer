@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class AtlasAssistantTests: XCTestCase {
     private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
     private var atlas: URL { root.appendingPathComponent("Examples/Atlas") }
     private var fixtures: URL { root.appendingPathComponent("Tests/AtlasEvaluation") }
 

@@ -519,6 +519,40 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(outline.selectedRow, 1)
     }
 
+    func testReviewRegressionFolderLosesLastDocument() async throws {
+        _ = NSApplication.shared
+        let sidebar = ReviewSidebar()
+        let (_, outline) = try controls(sidebar)
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = root.appendingPathComponent("guides", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("Guide.md")
+        try "# Guide".write(to: file, atomically: true, encoding: .utf8)
+
+        sidebar.setRepositoryRoot(root)
+        sidebar.revealFile(file)
+        for _ in 0..<100 where outline.selectedRow < 0 { try await Task.sleep(for: .milliseconds(10)) }
+        sidebar.revealFolder(folder)
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertTrue(outline.isItemExpanded(try XCTUnwrap(outline.item(atRow: 0))))
+
+        XCTAssertTrue(try row(0, in: outline).toolTip?.contains(sidebarString("containsDocuments")) == true)
+        try FileManager.default.removeItem(at: file)
+        sidebar.refreshFiles()
+        let files = try XCTUnwrap(sidebar.children.first { $0 is RepoFilesSidebar } as? RepoFilesSidebar)
+        await files.relisting?.value
+        XCTAssertEqual(outline.numberOfRows, 1)
+        XCTAssertFalse(try row(0, in: outline).toolTip?.contains(sidebarString("containsDocuments")) == true)
+
+        try "# Back".write(to: file, atomically: true, encoding: .utf8)
+        sidebar.refreshFiles()
+        await files.relisting?.value
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertTrue(try row(0, in: outline).toolTip?.contains(sidebarString("containsDocuments")) == true)
+    }
+
     func testRefreshRescansDiskAndKeepsBreadcrumbFolderSelected() async throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()

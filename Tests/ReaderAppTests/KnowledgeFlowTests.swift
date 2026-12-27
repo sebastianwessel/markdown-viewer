@@ -567,7 +567,7 @@ extension KnowledgeFlowTests {
 extension KnowledgeFlowTests {
     func testReviewReusesAnIndependentTabAndPreservesCurrentFindings() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true).standardizedFileURL
         let file = root.appendingPathComponent("product/clarity.md")
         let origin = try reader(root, file: file, width: 1200)
         let source = origin.readingSource

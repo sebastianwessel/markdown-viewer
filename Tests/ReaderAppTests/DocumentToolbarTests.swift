@@ -784,7 +784,7 @@ final class DocumentToolbarTests: XCTestCase {
     func testReaderTabIdentityFollowsTheProjectAndNewTabKeepsCurrentDocument() throws {
         _ = NSApplication.shared
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
             .appendingPathComponent("Examples/Field-Notes.md")
         let root = file.deletingLastPathComponent()
         let original = try ReaderWindow(root: root, document: file)

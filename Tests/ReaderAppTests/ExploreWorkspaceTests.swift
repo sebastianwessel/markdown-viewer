@@ -996,6 +996,51 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertEqual(chat.assistant.lastExplorationTurn?.evidence.first?.quote, quote)
         }
 
+        func testReviewRegressionExploreRejectsNewlyIgnoredCitation() async throws {
+            let owner = try reader()
+            let folder = try XCTUnwrap(owner.openedProjectRoot)
+            defer {
+                owner.onOpenSourceTab = nil
+                owner.close()
+            }
+            owner.onOpenSourceTab = { _ in
+                XCTFail("A newly ignored source must not open from the previous chat")
+                return nil
+            }
+
+            let git = Process()
+            git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            git.currentDirectoryURL = folder
+            git.arguments = ["init", "-q"]
+            try git.run()
+            git.waitUntilExit()
+            XCTAssertEqual(git.terminationStatus, 0)
+            let list = try await explore(owner)
+            let row = try XCTUnwrap(list.rows.firstIndex { $0.quote == evidence })
+            let passage = list.rows[row]
+            let citation = "Studio Birch"
+            let source = try XCTUnwrap(String(data: passage.bytes, encoding: .utf8))
+            let range = NSRange(try XCTUnwrap(source.range(of: citation)), in: source)
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            XCTAssertTrue(list.selected.contains(row))
+            XCTAssertEqual(list.exploreCitation(at: passage.url, range: range)?.quote, citation)
+            try await waitFor { owner.relatedPassages.chat != nil }
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+
+            try Data((passage.url.lastPathComponent + "\n").utf8).write(to: folder.appendingPathComponent(".gitignore"))
+            let admitted = await passage.admitted(in: folder)
+            XCTAssertFalse(admitted)
+            chat.onSource?(passage.url, range)
+            try await waitFor { !list.isChecking }
+            XCTAssertTrue(owner.relatedPassages.chat === chat)
+            XCTAssertTrue(list.selected.contains(row))
+            XCTAssertTrue(
+                descendants(list.view).compactMap { $0 as? NSTextField }.contains {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.stringValue.contains(passageString("changed"))
+                })
+        }
+
         func testNativeSourceTabsReuseAndReturnToPinnedChat() async throws {
             let owner = try reader()
             let host = try XCTUnwrap(owner.window)
@@ -1044,6 +1089,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             chat.assistant.panel.question.string = draft
 
             chat.onSource?(passage.url, range)
+            try await waitFor { !list.isChecking }
             let first = try XCTUnwrap(siblings.first)
             let tabs = try XCTUnwrap(host.tabGroup)
             try await waitFor { tabs.selectedWindow === first.window }
