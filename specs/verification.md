@@ -1,5 +1,33 @@
 # Verification
 
+## Whole-reader review
+
+27 December 2026 · MD-READ, MD-WRITE, MD-BROWSE-DOCS, MD-GIT-CHANGES, MD-REVIEW-PULL, MD-REVIEW-ASSISTANT, MD-CONNECTED-REVIEW. Seven read-only reviews covered the editor, Explore passages, rendering, the window, the Assistant, Git with pull requests, and repeated code. Six separate worktrees fixed the findings by area and were merged here. Two further read-only reviews of the merged change raised 13 findings. Eleven are fixed. One was half unfounded: nested lists in a reply are already bounded by the system parser, and only its wide-table half needed a fix. One remains: after a changed file interrupts a pull request, **Try Again** rebuilds the file selection from its defaults, so a file the reader unchecked can be checked again. Nothing is sent without another confirmation.
+
+**Observed on an M-series Mac, macOS 27.2, German system language.**
+
+- `xcrun swift test --force-resolved-versions --enable-code-coverage` on the final tree: 1,821 tests in four bundles, 30 skipped, 0 failures. The skips are opt-in live and evaluation runs. The same suite passed on the starting commit.
+- `python3 scripts/lint-changed-swift.py 3a4dbce`, `node scripts/check-localizations.mjs` (1,994 entries, 9 languages) and `node scripts/check-workflow.mjs` passed.
+- `./scripts/build-app.sh` and `./scripts/prepare-release.sh` passed. The App Store configuration (`-DAPP_STORE`) compiled. Launch Services opened the packaged app with a sample document in an on-screen window and it stayed running until stopped. No window capture was possible in this session.
+- **Claude Code, Opus.** The reader started Claude Code with only `HOME` and `PATH`, so a signed-in reader was always told to sign in. With the login name added to that launch and to the setup check, `ClaudeLiveTests` (`MD_VIEWER_TEST_CLAUDE=1`) received streamed text and the expected answer on three runs. The two timed replies took 1.4 and 1.5 s. A test asserts the child's exact environment.
+- **Apple Intelligence.** `testLiveLocalExplanationFromSelectedText` failed on the starting commit: the model's correct German answer cited the value and its unit definition separately and was rejected. It passes after the validator accepts a defined duration per citation. In `AtlasOnDeviceTests` with an English interface the model copied a whole file as the passage to replace and ran out of room after 21 s. With guidance for one sentence per edit it proposed both edits in about 5 s, and apply, undo, redo and save passed. Its final recheck still omitted one part of the answer. With a German interface it still proposes only one of the two edits, so that test fails there.
+- **Live typing.** On a 240 KB document in a debug build, a second edit before styling took 782 ms before and 0.55 ms after. An edit in a paragraph containing `...` went from 751 ms to 0.6 ms and one inside a code block from 770 ms to 0.6 ms. A single edit in a plain paragraph went from 0.34 ms to 0.6 ms. A fixed-seed test compares 400 rounds of random edits with a fresh parse.
+- **Explore list.** With 1,501 rows in a debug build, display went from 190–207 ms to 134–146 ms and a reload at the same width from 40–47 ms to 23–31 ms. Live resize did not change (17–28 ms per step). Retrieval results over the evaluation set were identical before and after.
+- **Repeated HTML tags.** 20,000 unclosed tags in one paragraph did not finish in 560 s before. Rendering and outline now take 2.6 s in a debug build, and a test bounds the pairing work by the tag count.
+
+**Changed behaviour a reader can see.**
+
+- Text after a tag-like word in prose, such as `List<Object>`, stays visible. Script, style, iframe and object bodies stay hidden through their closing tag, and nothing inside them is loaded. HTML headings, lists, table rows, block quotes and rules are laid out as text.
+- Files shows documents added, renamed or removed in another app when the reader returns, in folders with or without Git, and keeps selection and open folders. A working-copy comparison follows a save or commit made elsewhere unless the Assistant or a comment is open.
+- Folder search waits 200 ms after typing and Return searches at once. Find keeps its query and count when the open document refreshes. Edit, Back and Forward are disabled while a comment is unfinished. Document shortcuts no longer act behind Comments or Pull Requests.
+- An external reply may run for 15 minutes while output arrives and stops after 5 minutes of silence. A long local chat continues with its latest exchange when the model runs out of room. A question sent during discovery waits. Before a destination is shown, only On This Mac answers it without a second Send.
+- Changed Files honours the reader's personal Git ignore rules. Merge decisions made while GitHub is unreachable survive a refresh for the same account. A rejected pull request or review stays editable. Review editors share Cancel (Esc) and a confirming action (⌘Return), which now also confirms a suggestion.
+- Escape cancels the tracking and reminder sheets in every language. Held Return no longer repeats in the change list.
+
+**Shared code.** One implementation now serves hex digests, folder containment and relative paths, VoiceOver announcements, plain notices, heading links, the admission check before opening a result, and the review footer. The menu bar is built by one function per menu. 23 strings no code reads and two unused members were removed.
+
+**Not verified.** Pointer and keyboard use of the running app, because this session could not drive or capture its windows. VoiceOver. Anything against live GitHub. Codex and OpenCode Console replies. Quick Look and printing of the new HTML layout. The dark appearance of HTML blocks. The new sign-in and usage-limit wordings are matched against synthetic text only. `NavigationStateCoherenceTests.testTimelineFromCitedQuestionAndDirtyComparisonWithManualInspectorChoice` timed out in 8 of 14 isolated runs on the starting commit under load and passed in both full runs here; its cause is unknown.
+
 ## Reasoning and citation study
 
 27 December 2026 · MD-CONNECTED-REVIEW. The external Explore route requests a numbered source per point. The reader resolves these numbers inside the approved excerpts, rejects stale content and unsupported quantities, and keeps independent checked points with a partial notice. A typed question cannot substantiate its own answer. Existing literal quotes remain available for other routes.
