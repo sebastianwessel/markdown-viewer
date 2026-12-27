@@ -351,6 +351,49 @@ final class MarkdownWritingStyleTests: XCTestCase {
         }
     }
 
+    func testRuleBelowFrontMatterIsNotItsClosingLine() throws {
+        let view = editor("---\ntitle: a\n---\n***\n")
+        MarkdownWritingStyle().apply(to: view, selection: NSRange(), live: true, textSize: .standard)
+        XCTAssertNotNil(try attribute(MarkdownWritingBlocks.divider, "***", in: view) as Bool)
+        XCTAssertNil(view.textStorage?.attribute(MarkdownWritingBlocks.divider, at: 13, effectiveRange: nil))
+    }
+
+    func testRemovingTheClosingFrontMatterLineRestylesTheHeader() throws {
+        for source in ["---\ntitle: a\n\n---\n# Body", "---\ntitle: a\n\n---\n\nBody"] {
+            for live in [true, false] {
+                try check(source, [((source as NSString).range(of: "---\n", options: .backwards), "")], live: live)
+            }
+        }
+        let filler = String(repeating: "Some *plain* prose.\n\n", count: 40)
+        let local = "---\ntitle: a\n---\n\n" + filler
+        XCTAssertLessThan(try check(local, [insertion("x", before: "Some", in: local)]), 200)
+    }
+
+    func testListItemTakesInTheIndentedFenceBelowIt() throws {
+        for tail in ["   more", "    code"] {
+            let source = "Step one\n\n   ```sh\n   cmd\n   ```\n\n" + tail
+            try check(source, [(NSRange(), "1. ")])
+            try check("1. " + source, [(NSRange(location: 0, length: 3), "")])
+        }
+    }
+
+    func testDefinitionsInQuotesAndListsResolveWhileTyping() throws {
+        for definition in [
+            "> [ref]: a.md", "- [ref]: a.md", "> - [ref]: <a.md> \"Title\"", "1. Item\n\n   [ref]: a.md",
+            "[ref]: a.md\nText", "[ref]: a.md\n[b]: c.md\nText\nmore",
+        ] {
+            let source = "See [ref] here\n\n" + definition
+            let text = source as NSString
+            try check(source, [insertion("x", before: "here", in: source)])
+            try check(source, [(text.range(of: "[ref]:"), "[new]:")])
+        }
+        // These only look like definitions.
+        for definition in ["Text\n[ref]: a.md", "[ref]: a.md b", "    [ref]: a.md", "> Text\n> [ref]: a.md"] {
+            let source = "See [ref] here\n\n" + definition
+            try check(source, [insertion("x", before: "here", in: source)])
+        }
+    }
+
     func testRandomEditsMatchAFreshParse() throws {
         var generator = Generator(state: 7)
         let blocks = [
@@ -361,6 +404,7 @@ final class MarkdownWritingStyleTests: XCTestCase {
             "[^1]: Note\n    more",
             "$x$ and $$y$$", "<div>\n- a\n</div>", "<!-- a\n\nb -->", "    code", "text\n2. two\n3. three", "Wait...",
             "- [ ] task\n- [x] done", "a <kbd>K</kbd> `b\nc` d", "1. a\n   more\n2. b",
+            "> [ref]: a.md", "- [ref]: a.md", "Step\n\n   ```sh\n   cmd\n   ```\n\n   more",
         ]
         let edits = [
             "x", "x", " ", "\n", "\n\n", "**", "- ", "# ", "> ", "```", "---", "...", "|", "1. ", "[ref]", "$", "<",
@@ -369,9 +413,13 @@ final class MarkdownWritingStyleTests: XCTestCase {
         ]
         for round in 0..<400 {
             let count = Int.random(in: 1...6, using: &generator)
-            let source = (0..<count).map { _ in
-                blocks.randomElement(using: &generator)! + ["\n", "\n\n", "\n\n"].randomElement(using: &generator)!
-            }.joined()
+            let header = round % 7 == 0 ? "---\ntitle: a\n\n---\n" : ""
+            let source =
+                header
+                + (0..<count).map { _ in
+                    blocks.randomElement(using: &generator)!
+                        + ["\n", "\n\n", "\n\n"].randomElement(using: &generator)!
+                }.joined()
             var length = source.utf16.count
             let changes = (0..<[1, 1, 1, 2, 3][round % 5]).map { _ -> Change in
                 let start = Int.random(in: 0...length, using: &generator)

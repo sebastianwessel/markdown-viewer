@@ -10,8 +10,12 @@ public final class MarkdownWritingStyle: NSObject {
     private static let underline = #"^ {0,3}(?:=+|-+)[ \t]*(?:[\r\n]|$)"#
     /// Every line of one paragraph or heading shares an object.
     private static let block = NSAttributedString.Key("WritingBlock")
+    // A definition inside a quote or list applies to the whole document too.
+    private static let containers = #"^(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))*[ \t]*"#
     private static let linkDefinition = try! NSRegularExpression(
-        pattern: #"(?m)^ {0,3}\[[^\]^\r\n][^\]\r\n]*\]:[ \t]*(?:\r\n?|\n)?[ \t]*\S+[^\r\n]*"#)
+        pattern: "(?m)" + containers + #"(\[[^\]^\r\n][^\]\r\n]*\]:[ \t]*(?:\r\n?|\n)?[ \t]*\S+[^\r\n]*)"#)
+    private static let completeDefinition =
+        #"^\[[^\]]+\]:\s*(?:<[^<>\r\n]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$"#
     package static let taskState = NSAttributedString.Key("WritingTaskState")
     private static let collapsed = NSFont.systemFont(ofSize: 0.1)
     private static let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
@@ -237,7 +241,8 @@ public final class MarkdownWritingStyle: NSObject {
     // Constructs that can reach any distance: fences, display math, comments
     // and raw HTML, and definitions of footnotes and links.
     private static let distant =
-        #"\x60{3}|~{3}|\$\$|<!--|(?mi:^ {0,3}<(?:script|pre|style|textarea|[!?])|^ {0,3}\[[^\]\r\n]+\]:)"#
+        #"\x60{3}|~{3}|\$\$|<!--|(?mi:^ {0,3}<(?:script|pre|style|textarea|[!?])|"#
+        + containers + #"\[[^\]\r\n]+\]:)"#
 
     /// Keep ordinary typing local. The result covers every block that the
     /// edited lines belonged to before the edit or belong to now.
@@ -279,9 +284,9 @@ public final class MarkdownWritingStyle: NSObject {
         func line(after index: Int) -> NSRange? {
             guard index < source.length else { return nil }
             let row = source.paragraphRange(for: NSRange(location: index, length: 0))
-            if let start = (row.location..<row.upperBound).first(where: { !space(at: $0) }),
-                let (block, span) = Self.literal(at: start, in: text), block.fenced,
-                span == NSRange(location: start, length: block.length)
+            // An indented fence can become part of a list item above it.
+            if let (block, span) = Self.literal(at: row.location, in: text), block.fenced,
+                span == NSRange(location: row.location, length: block.length)
             {
                 return nil
             }
@@ -384,7 +389,8 @@ public final class MarkdownWritingStyle: NSObject {
             }
         }
         // Text after an unfinished fence or comment belongs to it, even when
-        // blank lines separate them. The edit may have removed the end.
+        // blank lines separate them. The edit may have removed the end, which
+        // also turns front matter back into Markdown.
         if let previous = (0..<region.location).last(where: { !space(at: $0) }),
             let (block, span) = Self.literal(at: previous, in: text), block.open || span.length != block.length
         {
@@ -421,7 +427,8 @@ public final class MarkdownWritingStyle: NSObject {
         }
         let metadata = range.location == 0 ? DocumentFrontMatter(source) : nil
         if let metadata {
-            text.addAttributes([Self.verbatim: true, .font: mono], range: metadata.headerRange)
+            let header = LiteralBlock(length: metadata.headerRange.length, open: false, fenced: false)
+            text.addAttributes([Self.verbatim: header, .font: mono], range: metadata.headerRange)
         }
         let markdown = metadata?.maskingHeader(in: source) ?? source
         var lines = MarkdownSourceLines(source)
@@ -434,7 +441,8 @@ public final class MarkdownWritingStyle: NSObject {
         var math = MarkdownMath()
         guard let parsed = try? math.parse(body, original: lines) else { return }
         var quotes: [Int: MarkdownWritingBlocks.Quote] = [:]
-        var ruleStart = metadata?.lines.count ?? 0
+        // The lines of front matter exclude its two delimiters.
+        var ruleStart = metadata.map { $0.lines.count + 2 } ?? 0
         var tables: [Int: (first: Int, last: Int, columns: [PresentationIntent.TableColumn])] = [:]
         let raw = text.mutableString
         var line = NSRange()
@@ -638,13 +646,28 @@ public final class MarkdownWritingStyle: NSObject {
             }
         }
         if whole {
-            // The parser drops link definitions. Lines that look like one but
-            // produced a block are ordinary text or code.
-            let found = Self.linkDefinition.matches(in: source, range: range).map(\.range).filter {
-                text.attribute(Self.block, at: $0.location, effectiveRange: nil) == nil
-                    && text.attribute(Self.verbatim, at: $0.location, effectiveRange: nil) == nil
+            // The parser drops link definitions, so most have no block. It can
+            // report text below a definition on the definition's own line. A
+            // definition cannot interrupt a paragraph, but it can start one.
+            func member(at index: Int) -> NSObject? {
+                text.attribute(Self.block, at: index, effectiveRange: nil) as? NSObject
             }
-            links = found.map { raw.substring(with: $0) }.joined(separator: "\n")
+            var found: [NSRange] = []
+            var addresses: [String] = []
+            for match in Self.linkDefinition.matches(in: source, range: range) {
+                let start = match.range.location
+                guard text.attribute(Self.verbatim, at: start, effectiveRange: nil) == nil else { continue }
+                let definition = raw.substring(with: match.range(at: 1))
+                if let block = member(at: start) {
+                    let follows = found.last.map { raw.paragraphRange(for: $0).upperBound == start } ?? false
+                    guard follows || start == 0 || member(at: start - 1) !== block,
+                        definition.range(of: Self.completeDefinition, options: .regularExpression) != nil
+                    else { continue }
+                }
+                found.append(match.range)
+                addresses.append(definition)
+            }
+            links = addresses.joined(separator: "\n")
             definitions = notes.removed.map { NSRange($0, in: source) } + found
         }
         for quote in quotes.values {
