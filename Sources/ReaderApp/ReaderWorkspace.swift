@@ -338,9 +338,7 @@ extension ReaderWindow {
 
     private func commentNotice(_ key: String) {
         guard let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = workspaceAction(key)
-        alert.beginSheetModal(for: window)
+        window.showNotice(workspaceAction(key))
     }
 
     private func presentReviewStart() {

@@ -1179,9 +1179,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 owner.openAssistant(automatic: false)
                 guard owner.activeAssistant?.includePassages(excerpts) == true else {
                     if let window = owner.window, window.attachedSheet == nil {
-                        let alert = NSAlert()
-                        alert.messageText = relatedString("changed")
-                        alert.beginSheetModal(for: window)
+                        window.showNotice(relatedString("changed"))
                     }
                     return
                 }

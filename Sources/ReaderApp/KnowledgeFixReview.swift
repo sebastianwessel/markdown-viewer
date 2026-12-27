@@ -77,9 +77,7 @@ extension PassageChange {
             // The edit succeeded. Keep it undoable and report the independent
             // private-record failure without implying that the edit failed.
             if let host = target.window, host.attachedSheet == nil {
-                let alert = NSAlert()
-                alert.messageText = suggestionString("recordFailed")
-                alert.beginSheetModal(for: host)
+                host.showNotice(suggestionString("recordFailed"))
             }
         }
         return true
@@ -148,9 +146,7 @@ extension ReaderWindow {
             }
             @MainActor func changed() {
                 guard current() else { return }
-                let alert = NSAlert()
-                alert.messageText = knowledgeFixString("unavailable")
-                alert.beginSheetModal(for: host)
+                host.showNotice(knowledgeFixString("unavailable"))
             }
             @MainActor func ready() async -> Bool {
                 guard current() else { return false }
@@ -197,9 +193,7 @@ extension ReaderWindow {
                 do {
                     saveForLater(try self.saveSuggestionForLater(change, topic: topic))
                 } catch {
-                    let alert = NSAlert()
-                    alert.messageText = localized("updateFailed", table: "CommentCollection")
-                    alert.beginSheetModal(for: host, completionHandler: nil)
+                    host.showNotice(localized("updateFailed", table: "CommentCollection"))
                 }
                 return
             }
