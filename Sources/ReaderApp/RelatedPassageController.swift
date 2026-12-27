@@ -935,6 +935,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             list?.explainTitle = nil
             if chat.assistant.explorationProvider == nil { chat.assistant.rescan() }
         }
+        list?.hasConversation = chat?.hasConversation == true
         lookupFix?.cancel()
         list?.currentFix = nil
         list?.wait()
@@ -966,6 +967,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 workspace.chat = nil
             }
             if let chat = workspace.chat {
+                // Losing a source must not strand an unused composer on the old checks.
+                if !chat.hasConversation, !sameScope(checkedPassages, chat: chat) {
+                    chat.update(passages: checkedPassages)
+                }
                 mountChat()
                 explainSelectionIfReady(chat)
             } else {
@@ -1102,6 +1107,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         // Do not reattach the previous send target until that check completes.
         guard isPinned, let list, list.sourcesReady, let workspace, let chat = workspace.chat else { return }
         let assistant = chat.assistant
+        list.hasConversation = chat.hasConversation
         list.canDiscuss = assistant.explorationAvailable
         #if !APP_STORE
             list.offerSetup = assistant.panel.ready && !assistant.explorationAvailable
@@ -1151,7 +1157,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 return
             }
             if attach, let anchor = request.pinned {
-                guard self.list?.selected == bookmark?.included else { return }
+                guard self.list?.selected == bookmark?.included else {
+                    // Discuss what is checked now. Opening the chat sends nothing.
+                    self.validate(request, chosen: self.checkedPassages, attach: true)
+                    return
+                }
                 self.openChat(anchor, passages: chosen)
             } else if attach {
                 guard self.canAttach else {

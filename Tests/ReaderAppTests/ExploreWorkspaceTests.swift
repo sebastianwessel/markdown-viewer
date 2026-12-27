@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -10,7 +11,7 @@ final class ExploreWorkspaceTests: XCTestCase {
     private let evidence = "The monthly choir rehearsal takes place in Studio Birch."
     private let draft = "Does the caretaker need to unlock Studio Birch?"
 
-    private func reader() throws -> ReaderWindow {
+    private func reader(link: String = "[Studio bookings](bookings.md)") throws -> ReaderWindow {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a macOS desktop")
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -26,7 +27,7 @@ final class ExploreWorkspaceTests: XCTestCase {
 
             Arrange the music stands before the singers arrive.
 
-            [Studio bookings](bookings.md)
+            \(link)
             """.utf8
         ).write(to: document)
         try Data(
@@ -724,6 +725,171 @@ final class ExploreWorkspaceTests: XCTestCase {
             try await waitFor { approvals == 1 && chat.assistant.panel.ready }
             XCTAssertTrue(shared.hasSuffix(project.source))
             XCTAssertFalse(chat.hasConversation)
+        }
+
+        private func scopeButton(in list: RelatedPassageList) throws -> NSButton {
+            try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreNarrowScope" } as? NSButton)
+        }
+
+        private func shows(_ text: String, in list: RelatedPassageList) -> Bool {
+            descendants(list.view).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor
+            }
+        }
+
+        private func toggle(_ row: Int, in list: RelatedPassageList) throws {
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.toggleSelection?()
+        }
+
+        func testNarrowingStaysAvailableWhenTheChecksExceedTheCapacity() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            let filler = String(repeating: "Unrelated background wording. ", count: 10_000)
+            for name in ["keys", "lights"] {
+                try Data(("The monthly choir rehearsal requires \(name).\n\n" + filler).utf8)
+                    .write(to: root.appendingPathComponent(name + ".md"))
+            }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let row = try XCTUnwrap(
+                list.rows.indices.first {
+                    ["keys.md", "lights.md"].contains(list.rows[$0].url.lastPathComponent)
+                        && !list.selected.contains($0)
+                })
+            try toggle(row, in: list)
+            XCTAssertTrue(shows(passageString("capacity"), in: list))
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            XCTAssertNil(chat.view.window, "An oversized scope must not leave a send button in place.")
+            let scope = try scopeButton(in: list)
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            scope.performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertTrue(chat.view.window === owner.window)
+            XCTAssertEqual(chat.assistant.project?.files.count, 1)
+        }
+
+        func testRefreshThatDropsASourceKeepsAnUnusedComposerOnTheRemainingChecks() async throws {
+            let owner = try reader(link: "[[bookings]]")
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            let list = try await explore(owner)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            XCTAssertEqual(list.selected.count, 2)
+            // A second page with the same name makes the wiki link ambiguous
+            // without changing the bytes of a checked file.
+            let folder = root.appendingPathComponent("archive", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("Unrelated.".utf8).write(to: folder.appendingPathComponent("bookings.md"))
+            list.reload?()
+            try await waitFor { list.sourcesReady }
+            XCTAssertEqual(list.selected.map { list.rows[$0].url.lastPathComponent }, ["keys.md"])
+            try await waitFor { chat.assistant.panel.ready }
+            XCTAssertTrue(chat.view.window === owner.window)
+            XCTAssertNotNil(list.explainTitle)
+            XCTAssertEqual(
+                chat.assistant.project?.files.map(\.url.lastPathComponent), ["rehearsal.md", "keys.md"])
+            XCTAssertFalse(chat.hasConversation)
+        }
+
+        func testRestoreSourcesSurvivesRefreshAndResumeOnlyForTheSameEvidence() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let controller = owner.relatedPassages
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let initial = list.selected
+            XCTAssertFalse(initial.isEmpty)
+            try scopeButton(in: list).performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            list.reload?()
+            try await waitFor { list.sourcesReady && list.explainTitle != nil }
+            XCTAssertFalse(try scopeButton(in: list).isHiddenOrHasHiddenAncestor)
+            controller.cancel()
+            controller.resumeWorkspace()
+            let resumed = try XCTUnwrap(controller.list)
+            try await waitFor { resumed.sourcesReady && resumed.explainTitle != nil }
+            let scope = try scopeButton(in: resumed)
+            XCTAssertEqual(scope.title, passageString("restoreSources"))
+            scope.performClick(nil)
+            XCTAssertEqual(resumed.selected, initial)
+            scope.performClick(nil)
+            XCTAssertTrue(resumed.selected.isEmpty)
+
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            resumed.reload?()
+            try await waitFor { resumed.rows.contains { $0.url.lastPathComponent == "keys.md" } }
+            XCTAssertTrue(try scopeButton(in: resumed).isHidden)
+        }
+
+        func testClearingEveryCheckReadsTheSameByHandAndByButton() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            try scopeButton(in: list).performClick(nil)
+            XCTAssertTrue(shows(passageString("selection"), in: list))
+            try scopeButton(in: list).performClick(nil)
+            for row in list.selected { try toggle(row, in: list) }
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertTrue(shows(passageString("selection"), in: list))
+            XCTAssertFalse(shows(passageString("local"), in: list))
+        }
+
+        func testCompareFocusesTheCurrentMatchAndShowsALonePairTogether() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            let host = try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreEvidence" }
+                    as? NSHostingView<EvidencePages?>)
+            XCTAssertEqual(list.rows.count, 2)
+            XCTAssertEqual(table.selectedRow, 1)
+            XCTAssertNil(host.rootView?.initialIndex)
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            list.reload?()
+            try await waitFor { list.sourcesReady && list.rows.count == 3 }
+            for (row, focus) in [(0, nil), (1, 0), (2, 1)] as [(Int, Int?)] {
+                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                XCTAssertEqual(host.rootView?.initialIndex, focus)
+            }
+        }
+
+        func testDiscussUsesChecksChangedWhileTheSourcesAreRevalidated() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            let list = try await explore(owner)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            defer { chat.assistant.panel.question.string = "" }
+            XCTAssertTrue(chat.assistant.prepareDraft(draft))
+            let checked = list.selected.sorted()
+            XCTAssertEqual(checked.count, 2)
+            try sources(in: list).performClick(nil)
+            try toggle(checked[0], in: list)
+            XCTAssertNil(chat.view.window)
+            list.include?([list.rows[checked[1]]])
+            try toggle(checked[1], in: list)
+            // The unsent question belongs to the earlier checks, so opening the
+            // requested chat has to ask before replacing it.
+            try await waitFor { owner.window?.attachedSheet != nil }
+            let sheet = try XCTUnwrap(owner.window?.attachedSheet)
+            owner.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            XCTAssertTrue(owner.relatedPassages.chat === chat)
+            XCTAssertEqual(chat.assistant.panel.question.string, draft)
         }
 
         func testCompactExplanationSuggestsEvidenceAndWaitsForConsent() async throws {

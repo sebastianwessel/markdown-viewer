@@ -1,6 +1,20 @@
 import AppKit
 import ReaderRendering
 
+extension RelatedPassage.Reason {
+    /// The list and the relationship map identify a source in the same way.
+    var symbol: String {
+        switch self {
+        case .linked: "link"
+        case .backlink: "arrow.uturn.backward"
+        case .semantic: "point.3.connected.trianglepath.dotted"
+        case .possible: "text.magnifyingglass"
+        case .ambiguous: "questionmark.circle"
+        case .selection: "text.quote"
+        }
+    }
+}
+
 /// A readable excerpt is the primary way to decide whether to follow a link.
 /// Only the separately validated file action can navigate. Inline Markdown
 /// never loads an image or supplies a destination to AppKit.
@@ -75,14 +89,7 @@ struct DiscoverExcerpt {
         self.path = path
         metadata = item.metadata
         detail = label
-        switch item.reason {
-        case .linked: symbol = "link"
-        case .backlink: symbol = "arrow.uturn.backward"
-        case .semantic: symbol = "point.3.connected.trianglepath.dotted"
-        case .possible: symbol = "text.magnifyingglass"
-        case .ambiguous: symbol = "questionmark.circle"
-        case .selection: symbol = "text.quote"
-        }
+        symbol = item.reason.symbol
         let source = String(item.quote.prefix(2048))
         var start = source.startIndex
         if !selection, let anchor = shared ?? item.evidence,

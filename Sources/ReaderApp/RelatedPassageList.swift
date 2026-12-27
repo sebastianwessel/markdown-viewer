@@ -13,6 +13,11 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     var explainTitle: String? {
         didSet { if isViewLoaded && oldValue != explainTitle { updateActions() } }
     }
+    // A conversation keeps its reviewed scope. Until it starts, narrowing stays
+    // available even if the current checks are too large to discuss.
+    var hasConversation = false {
+        didSet { if isViewLoaded && oldValue != hasConversation { updateScopeButton() } }
+    }
     var canDiscuss = true {
         didSet {
             guard canDiscuss != oldValue, pinned else { return }
@@ -580,6 +585,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let position: CGPoint
         let row: Int
         let included: Set<Int>
+        var previous = Set<Int>()
     }
 
     private func identities() -> [Bookmark.Row] {
@@ -598,7 +604,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func bookmark() -> Bookmark {
         Bookmark(
             rows: identities(), map: showsMap, position: scroll.contentView.bounds.origin,
-            row: table.selectedRow, included: selected)
+            row: table.selectedRow, included: selected, previous: previousChecks)
     }
 
     @discardableResult
@@ -622,7 +628,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             updatePresentation()
             table.reloadData()
         }
-        previousChecks.removeAll()
+        previousChecks = unchanged ? Set(bookmark.previous.compactMap(restored)) : []
         let checks = Set(bookmark.included.compactMap(restored))
         suggest(checks)
         if let row = restored(bookmark.row) {
@@ -1000,7 +1006,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             source: source, related: selection ? Array(rows.dropFirst()) : [],
             path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
             focus: selection ? pinRange : nil, revision: selection ? pinRevision : nil,
-            launcherOnly: true, initialIndex: max(0, row - 1), presentCanvas: presentCanvas,
+            launcherOnly: true, initialIndex: selection && rows.count > 2 && row > 0 ? row - 1 : nil,
+            presentCanvas: presentCanvas,
             onOpen: { [weak self] item in
                 guard let self, table.isEnabled, rows.contains(where: { $0.sameSource(as: item) }) else { return }
                 open?(item)
@@ -1018,10 +1025,10 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         scopeChanged?(selected.sorted().map { rows[$0] })
     }
 
-    // Narrowing is reversible only for this exact list. A refresh or a manual
-    // change invalidates the old checks, even when the new list has the same size.
+    // Narrowing is reversible only for this exact list. A manual change or
+    // different evidence invalidates the old checks, even at the same size.
     private var canToggleScope: Bool {
-        pinned && folder != nil && canInclude && explainTitle != nil && !body.isHidden
+        pinned && folder != nil && canInclude && !hasConversation && !body.isHidden
             && sourcesReady && !needsRecheck && !isChecking && (!selected.isEmpty || !previousChecks.isEmpty)
     }
 
@@ -1101,7 +1108,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private func updateSelectionStatus() {
         if canInclude && !fits(selected) {
             status.stringValue = passageString("capacity")
-        } else if canToggleScope && selected.isEmpty && !partial && !historical {
+        } else if pinned && folder != nil && rows.count > 1 && canInclude && selected.isEmpty && !partial
+            && !historical
+        {
             status.stringValue = passageString("selection")
         } else if !canInclude || selected.isEmpty {
             status.stringValue = statusHint
