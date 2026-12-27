@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -97,5 +98,37 @@ final class AssistantMarkdownTests: XCTestCase {
         if marker.location != NSNotFound {
             XCTAssertNotNil(text.attribute(.link, at: marker.location, effectiveRange: nil))
         }
+    }
+
+    func testLongChangelogStaysFormattedAndNestedInputStaysBounded() {
+        let changelog = (0..<400).map { "- Fixed foo.bar-\($0) (#12\($0)), see v1.2.\($0)." }.joined(separator: "\n")
+        let rendered = AssistantMarkdown.render(NSAttributedString(string: "## Changes\n\n" + changelog))
+        XCTAssertTrue(rendered.string.hasPrefix("Changes\n"))
+        XCTAssertTrue(rendered.string.contains("• Fixed foo.bar-399"))
+
+        for excessive in [
+            String(repeating: "*a **b ", count: 9000), String(repeating: "> ", count: 1024) + "a",
+            String(repeating: "- a\n", count: 4096),
+        ] {
+            XCTAssertEqual(AssistantMarkdown.render(NSAttributedString(string: excessive)).string, excessive)
+        }
+    }
+
+    func testTaskItemsShowCheckboxesAndFencedCodeKeepsItsColors() throws {
+        let raw =
+            "- [ ] Check\n- [x] Done [1]\n1. [X] Numbered\n\n```swift\nlet value = 1\n```\n\n[x]: https://example.org"
+        let original = NSMutableAttributedString(string: raw)
+        let marker = (raw as NSString).range(of: "[1]")
+        original.addAttribute(.link, value: "citation", range: marker)
+        let text = AssistantMarkdown.render(original)
+        XCTAssertTrue(text.string.hasPrefix("☐ Check\n☑ Done [1]\n1. ☑ Numbered\n"), text.string)
+        let cited = (text.string as NSString).range(of: "[1]")
+        XCTAssertEqual(text.attribute(.link, at: cited.location, effectiveRange: nil) as? String, "citation")
+        XCTAssertFalse(text.string.contains("example.org"))
+        let keyword = (text.string as NSString).range(of: "let")
+        let value = (text.string as NSString).range(of: "value")
+        XCTAssertNotEqual(
+            text.attribute(.foregroundColor, at: keyword.location, effectiveRange: nil) as? NSColor,
+            text.attribute(.foregroundColor, at: value.location, effectiveRange: nil) as? NSColor)
     }
 }
