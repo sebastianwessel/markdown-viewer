@@ -300,8 +300,6 @@ enum LocalEvidenceReasoner {
         return response
     }
 
-    static var options: GenerationOptions { AppleAssistant.options }
-
     struct Request {
         let prompt: String
         let policy: String
@@ -654,7 +652,7 @@ enum LocalEvidenceReasoner {
             """
         let sources = point.sources.map { "S\($0): \(input.passages[$0 - 1])" }.joined(separator: "\n")
         let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: policy)
-        let reply = try await session.respond(to: sources + "\nSentence: " + point.answer, options: options)
+        let reply = try await session.respond(to: sources + "\nSentence: " + point.answer, options: AppleAssistant.options)
         return reply.content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -666,7 +664,7 @@ enum LocalEvidenceReasoner {
         var stage: GuidedStage? = .stream
         defer { observe?(.finished(failedAt: stage)) }
         let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: request.policy)
-        let stream = session.streamResponse(to: request.prompt, schema: request.schema, options: options)
+        let stream = session.streamResponse(to: request.prompt, schema: request.schema, options: AppleAssistant.options)
         var check = StreamCheck()
         for try await snapshot in stream {
             try Task.checkCancellation()

@@ -26,7 +26,7 @@ extension LocalEvidenceReasoner {
         #endif
         try Task.checkCancellation()
         let session = LanguageModelSession(model: model, instructions: request.policy)
-        let reply = try await session.respond(to: prompt, options: options)
+        let reply = try await session.respond(to: prompt, options: AppleAssistant.options)
         return try recover(reply.content, passages: input.passages, explainsSelection: input.explainsSelection)
     }
 
