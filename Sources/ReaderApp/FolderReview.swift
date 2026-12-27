@@ -795,13 +795,7 @@ final class FolderReview: ObservableObject {
         let expected = visitID
         checkingPassage = true
         visitTask = Task { [weak self, root] in
-            let check = Task.detached(priority: .userInitiated) {
-                let context = AssistantRelatedContext(document: passage.url, source: "", root: root, included: [])
-                let checkout = GitInspection.root(containing: root)
-                return (try? context.admits([passage.url], checkout: checkout)) == true && passage.current
-            }
-            let valid = await withTaskCancellationHandler(
-                operation: { await check.value }, onCancel: { check.cancel() })
+            let valid = await passage.admitted(in: root)
             guard let self, self.visitID == expected, !Task.isCancelled else { return }
             self.checkingPassage = false
             self.visitTask = nil

@@ -54,27 +54,43 @@ struct DiscoverExcerpt {
         return nil
     }
 
-    /// A highlight is a literal visual aid, never an inferred relationship.
-    /// Keep word boundaries and exact punctuation. Never join separate spans.
-    static func sharedPhrase(in text: String, selection: String) -> String? {
-        let focus = String(selection.prefix(512))
-        let candidate = String(text.prefix(2048))
-        let words = focus.matches(of: #/[\p{L}\p{M}\p{N}]+(?:[-_][\p{L}\p{M}\p{N}]+)*%?/#)
-        var best: String?
-        for length in [4, 3, 2, 1] where words.count >= length {
-            for i in 0...(words.count - length) {
-                let span = words[i].range.lowerBound..<words[i + length - 1].range.upperBound
-                let token = String(focus[span])
-                guard token.count > (best?.count ?? 0), token.count <= 64,
-                    token.count >= (length > 1 ? 8 : 7) || token.contains(where: \.isNumber) && token.count >= 2,
-                    occurrence(token, in: candidate) != nil,
-                    occurrence(token, in: focus) != nil
-                else { continue }
-                best = token
+    /// The spans of a selection that another passage can repeat, longest run
+    /// of words first. Prepare them once for a list with many passages.
+    struct Wording {
+        private let runs: [[String]]
+
+        init(_ selection: String) {
+            let focus = String(selection.prefix(512))
+            let words = focus.matches(of: #/[\p{L}\p{M}\p{N}]+(?:[-_][\p{L}\p{M}\p{N}]+)*%?/#)
+            runs = [4, 3, 2, 1].filter { words.count >= $0 }.map { length in
+                (0...(words.count - length)).compactMap { i in
+                    let token = String(focus[words[i].range.lowerBound..<words[i + length - 1].range.upperBound])
+                    guard token.count <= 64,
+                        token.count >= (length > 1 ? 8 : 7) || token.contains(where: \.isNumber) && token.count >= 2,
+                        occurrence(token, in: focus) != nil
+                    else { return nil }
+                    return token
+                }
             }
-            if best != nil { break }
         }
-        return best
+
+        /// A highlight is a literal visual aid, never an inferred relationship.
+        /// Keep word boundaries and exact punctuation. Never join separate spans.
+        func shared(with text: String) -> String? {
+            let candidate = String(text.prefix(2048))
+            for tokens in runs {
+                var best: String?
+                for token in tokens where token.count > (best?.count ?? 0) && occurrence(token, in: candidate) != nil {
+                    best = token
+                }
+                if best != nil { return best }
+            }
+            return nil
+        }
+    }
+
+    static func sharedPhrase(in text: String, selection: String) -> String? {
+        Wording(selection).shared(with: text)
     }
 
     init(_ item: RelatedPassage, path: String, shared: String? = nil, startsMore: Bool = false) {

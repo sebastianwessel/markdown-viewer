@@ -34,26 +34,29 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var canInclude: Bool { canAttach && (!pinned || canDiscuss) }
     var include: (([RelatedPassage]) -> Void)?
     private var previews = [Int: DiscoverExcerpt]()
+    private var heights = (width: CGFloat(0), rows: [Int: CGFloat]())
     private(set) var recommended = Set<Int>()
     private var sharedText: String?
+    private var wording: DiscoverExcerpt.Wording?
     private var highlight: String?
     private var pinRange: NSRange?
     private var pinRevision: String?
     var presentCanvas: ((EvidencePages) -> Bool)?
     private let evidence = NSHostingView<EvidencePages?>(rootView: nil)
     private weak var conversation: AssistantTranscript?
-    var primaryAction: EvidenceAction? {
+    /// Assigned together, so the evidence card is rebuilt once per decision.
+    struct ReviewActions {
+        var primary: EvidenceAction?
+        var fix: KnowledgeFix?
+        var fixAction: EvidenceAction?
+        var openFix: ((KnowledgeFix) -> Void)?
+    }
+    var review = ReviewActions() {
         didSet { if isViewLoaded { updateWidget() } }
     }
-    var fixAction: EvidenceAction? {
-        didSet { if isViewLoaded { updateWidget() } }
-    }
-    var reviewFix: ((KnowledgeFix) -> Void)? {
-        didSet { if isViewLoaded { updateWidget() } }
-    }
-    var currentFix: KnowledgeFix? {
-        didSet { if isViewLoaded { updateWidget() } }
-    }
+    var primaryAction: EvidenceAction? { review.primary }
+    var fixAction: EvidenceAction? { review.fixAction }
+    var currentFix: KnowledgeFix? { review.fix }
     private var snapshot = [Bookmark.Row]()
     private var lastSelection = -1
     private var canAttach = false
@@ -690,6 +693,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         rows = []
         repeatedFiles.removeAll()
         previews.removeAll()
+        heights.rows.removeAll()
         recommended.removeAll()
         snapshot.removeAll()
         sharedText = nil
@@ -716,12 +720,16 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let candidates = [selection].compactMap { $0 } + matches
         snapshot.removeAll()
         previews.removeAll(keepingCapacity: true)
+        heights.rows.removeAll(keepingCapacity: true)
         recommended.removeAll()
         sharedText = nil
+        wording = nil
         if pinned, let selection {
+            let wording = DiscoverExcerpt.Wording(selection.quote)
+            self.wording = wording
             // Group strong matches first. Display and disclosure use exactly
             // the same ordered rows. A manual check never moves its target.
-            let choices = RelatedPassageIndex.exploreRows(in: candidates)
+            let choices = index?.suggestions ?? RelatedPassageIndex.exploreRows(in: candidates)
             let first = choices.sorted().map { candidates[$0] }
             rows = [selection] + first
             rows += candidates.indices.dropFirst().filter { !choices.contains($0) }.map { candidates[$0] }
@@ -729,7 +737,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             sharedText =
                 highlight
                 ?? first.lazy.compactMap {
-                    DiscoverExcerpt.sharedPhrase(in: $0.quote, selection: selection.quote)
+                    wording.shared(with: $0.quote)
                 }.first
         } else {
             rows = candidates
@@ -865,7 +873,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             row == 0
             ? sharedText
             : recommended.contains(row)
-                ? DiscoverExcerpt.sharedPhrase(in: item.quote, selection: rows[0].quote) : nil
+                ? wording?.shared(with: item.quote) : nil
         let preview = DiscoverExcerpt(
             item, path: sourceLabel(item), shared: shared,
             startsMore: pinned && !recommended.isEmpty && row == recommended.count + 1)
@@ -895,7 +903,11 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard !showsMap, rows.indices.contains(row) else { return 64 }
         let width = tableView.tableColumns.first?.width ?? tableView.bounds.width
-        return previewForRow(row).height(width: width)
+        if heights.width != width { heights = (width, [:]) }
+        if let height = heights.rows[row] { return height }
+        let height = previewForRow(row).height(width: width)
+        heights.rows[row] = height
+        return height
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -969,13 +981,13 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         else { return conversation.setEvidence(nil) }
         let matches = selected.sorted().compactMap { rows.indices.contains($0) ? rows[$0] : nil }
         let proposal = currentFix.flatMap { fix in
-            (fixAction != nil || reviewFix != nil) && source.overlaps(fix.source)
+            (fixAction != nil || self.review.openFix != nil) && source.overlaps(fix.source)
                 && matches.contains(where: { $0.overlaps(fix.evidence) }) ? fix : nil
         }
-        let review = proposal.map { fix in
+        let openDraft = proposal.map { fix in
             { [weak self] in
                 guard let self, table.isEnabled, currentFix?.matches(fix) == true else { return }
-                reviewFix?(fix)
+                review.openFix?(fix)
             }
         }
         let action = proposal == nil ? primaryAction : fixAction
@@ -984,7 +996,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
             focus: proposal == nil ? pinRange : nil, revision: pinRevision,
             suppliesDefinition: proposal != nil, fix: proposal,
-            next: proposal == nil ? action : nil, widget: true, embedded: true, openDraft: review,
+            next: proposal == nil ? action : nil, widget: true, embedded: true, openDraft: openDraft,
             fixAction: proposal == nil ? nil : action, presentCanvas: presentCanvas,
             onOpen: { [weak self] item in
                 guard let self, table.isEnabled else { return }
@@ -1135,9 +1147,10 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private func setIncluded(_ include: Bool, row: Int) {
         previousChecks.removeAll()
         if include { selected.insert(row) } else { selected.remove(row) }
-        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         updateSelectionStatus()
-        updateActions()
+        // Selecting another row already updates the actions.
+        if table.selectedRow == row { return updateActions() }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     }
 
     @objc private func add() {

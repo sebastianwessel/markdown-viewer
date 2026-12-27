@@ -164,6 +164,30 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, evidence)
     }
 
+    func testResumeReusesSavedPagesButNeverTheOriginAndDropsThemWithTheGrant() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let controller = owner.relatedPassages
+        let list = try await explore(owner)
+        let file = try XCTUnwrap(list.rows.first { $0.quote == evidence }?.url)
+        func words() -> PassageQuery.Prepared? { controller.savedPages?.pages[file]?.lines.first?.prepared }
+        let parsed = try XCTUnwrap(words())
+        XCTAssertNil(controller.savedPages?.pages[try XCTUnwrap(owner.documentURL)])
+        controller.cancel()
+        XCTAssertTrue(words() === parsed)
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true }
+        XCTAssertTrue(words() === parsed, "Resuming must not read an unchanged file again.")
+        controller.cancel()
+        try Data("The monthly choir rehearsal moved to Studio Maple.".utf8).write(to: file)
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true }
+        XCTAssertTrue(controller.list?.rows.contains { $0.quote.contains("Studio Maple") } == true)
+        XCTAssertFalse(controller.list?.rows.contains { $0.quote == evidence } == true)
+        owner.openedProjectRoot = nil
+        XCTAssertNil(controller.savedPages)
+    }
+
     func testExpandFollowsAvailableSpaceWhenFilesAreHiddenAndShown() async throws {
         let owner = try reader()
         defer { owner.close() }
@@ -841,6 +865,27 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertTrue(list.selected.isEmpty)
             XCTAssertTrue(shows(passageString("selection"), in: list))
             XCTAssertFalse(shows(passageString("local"), in: list))
+        }
+
+        func testChangingAnUnusedScopeKeepsTheComposerInPlace() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try click("expand", in: list)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            try await waitFor { chat.view.window === owner.window }
+            let window = try XCTUnwrap(owner.window)
+            let question = chat.assistant.panel.question
+            XCTAssertTrue(window.makeFirstResponder(question))
+            let row = try XCTUnwrap(list.selected.first)
+            try toggle(row, in: list)
+            XCTAssertTrue(window.firstResponder === question, "Changing a check must not take focus from the draft.")
+            XCTAssertFalse(chat.view.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(chat.assistant.project?.files.count, 1)
+            try toggle(row, in: list)
+            XCTAssertTrue(window.firstResponder === question)
+            XCTAssertEqual(chat.assistant.project?.files.count, 2)
+            XCTAssertFalse(chat.hasConversation)
         }
 
         func testCompareFocusesTheCurrentMatchAndShowsALonePairTogether() async throws {

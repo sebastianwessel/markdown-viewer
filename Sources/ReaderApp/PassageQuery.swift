@@ -55,6 +55,7 @@ struct PassageQuery {
         let incidental: Bool
         let matchesFocus: Bool
         var secondary = false
+        var terms = Set<String>()
     }
 
     let topic: PassageTopic?
@@ -239,6 +240,7 @@ struct PassageQuery {
         if differentScope && score > 0 { score = linked ? 1 : 5 }
         return Rank(
             score: score, supportsTopic: supportsTopic, incidental: unsupported || differentScope,
-            matchesFocus: !shared.isEmpty || contextual?.supporting == true, secondary: contextual?.secondary == true)
+            matchesFocus: !shared.isEmpty || contextual?.supporting == true, secondary: contextual?.secondary == true,
+            terms: words.terms)
     }
 }

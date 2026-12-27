@@ -27,6 +27,15 @@ struct RelatedPassage: Sendable {
     var current: Bool {
         ReaderFileData.matchesSingleLink(url, bytes: bytes)
     }
+
+    /// Recheck Git admission and the exact saved bytes before visiting a result.
+    func admitted(in root: URL) async -> Bool {
+        let check = Task.detached(priority: .userInitiated) {
+            let context = AssistantRelatedContext(document: url, source: "", root: root, included: [])
+            return (try? context.admits([url], checkout: GitInspection.root(containing: root))) == true && current
+        }
+        return await withTaskCancellationHandler(operation: { await check.value }, onCancel: { check.cancel() })
+    }
 }
 
 /// A snapshot of one granted folder. Each explicit lookup revalidates the bounded
@@ -39,6 +48,10 @@ struct RelatedPassageIndex: Sendable {
     let sampled: Bool
     let coverage: KnowledgeCoverage
     let library: PassageLibrary
+    let directory: PassageLibrary.Directory
+    /// Positions to check for the selection of this search, counted from the
+    /// selection itself. Prepared with the results to keep the list responsive.
+    private(set) var suggestions: Set<Int>?
     private let origin: URL
     private let focusRange: NSRange?
 
@@ -70,7 +83,13 @@ struct RelatedPassageIndex: Sendable {
         let retained = matches.filter { !overlaps($0) }
         return Self(
             matches: rows + retained, semantic: semantic, sampled: sampled, coverage: coverage,
-            library: library, origin: origin, focusRange: focusRange)
+            library: library, directory: directory, origin: origin, focusRange: focusRange)
+    }
+
+    func suggesting(for selection: RelatedPassage) -> Self {
+        var next = self
+        next.suggestions = Self.exploreRows(in: [selection] + matches)
+        return next
     }
 
     func selection(in document: URL, range: NSRange, text: String, bytes: Data) -> RelatedPassage {
@@ -134,7 +153,7 @@ struct RelatedPassageIndex: Sendable {
         let pages = library.pages.filter { url, page in
             url == document || !TeamQuestions.isRecord(url, bytes: page.bytes)
         }
-        lazy var directory = PassageLibrary.Directory(library)
+        let directory = PassageLibrary.Directory(library)
         var outward = [URL: PassageLibrary.Link]()
         let task = PassageTaskFocus(page: origin, range: focusRange)
         let localLines = task?.lines ?? origin.localLinkLines(near: focusRange)
@@ -227,13 +246,14 @@ struct RelatedPassageIndex: Sendable {
                     if includeAdditional, let task, !linked, reason == .possible,
                         !rank.incidental, rank.score == 0
                     {
-                        let terms = line.prepared?.features().0.terms ?? PassageQuery.Words(line.text).terms
-                        if rank.secondary && task.hasCompoundEvidence(terms) {
+                        if rank.secondary && task.hasCompoundEvidence(rank.terms) {
                             rank.score = 10
-                        } else if rank.secondary || task.containsJoinedTerms(terms) {
+                        } else if rank.secondary || task.containsJoinedTerms(rank.terms) {
                             retain(line, in: page, semantic: false)
                         }
                     }
+                    // Samples outlive this pass. Do not keep the words of every line.
+                    rank.terms = []
                     candidate.consider(line, rank: rank, semantic: query.embeddings?.available == true)
                     if includeAdditional, rank.matchesFocus, !rank.incidental, rank.score >= 10,
                         !line.text.hasPrefix("#"), reason != .ambiguous
@@ -391,7 +411,7 @@ struct RelatedPassageIndex: Sendable {
         if query.partial { coverage.limited = true }
         return Self(
             matches: matches, semantic: semantic, sampled: sampled, coverage: coverage,
-            library: library, origin: document, focusRange: focusRange)
+            library: library, directory: directory, origin: document, focusRange: focusRange)
     }
 
     private struct Candidate {

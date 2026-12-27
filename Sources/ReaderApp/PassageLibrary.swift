@@ -33,6 +33,22 @@ struct PassageLibrary: Sendable {
         self.coverage = coverage
     }
 
+    /// Without the overlay. A draft or historical origin must not outlive its lookup.
+    var savedOnly: Self {
+        let files = Set(documents.map(\.file))
+        return Self(
+            root: root, documents: documents, pages: pages.filter { files.contains($0.key) }, coverage: coverage)
+    }
+
+    private init(
+        root: URL, documents: [RelatedPassageInventory.Document], pages: [URL: Page], coverage: KnowledgeCoverage
+    ) {
+        self.root = root
+        self.documents = documents
+        self.pages = pages
+        self.coverage = coverage
+    }
+
     func matches(_ admitted: [RelatedPassageInventory.Document]) -> Bool {
         documents.elementsEqual(admitted, by: { $0.file == $1.file && $0.data == $1.data })
     }
