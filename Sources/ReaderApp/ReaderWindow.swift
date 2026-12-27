@@ -1820,9 +1820,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private func refreshReadingCopy(reloadResources: Bool = false) -> Bool {
         guard let entry = history.current else { return true }
         let viewport = reader.contentView.bounds.origin
+        let source = readingSource
+        let position = PassagePosition.capture(reader)
         do {
             try display(entry, reloading: true, reloadResources: reloadResources)
-            reader.restoreScrollPosition(viewport)
+            if Self.sameSource(source, readingSource) {
+                if reloadResources { reader.restoreScrollPosition(viewport) }
+            } else if let source, let readingSource, let moved = position.following(source, to: readingSource) {
+                moved.restore(in: reader)
+            } else {
+                reader.restoreScrollPosition(viewport)
+            }
             updateDocumentPresentation()
             updateReviewActions()
             return true
@@ -3567,5 +3575,23 @@ extension NSMenu {
             items[..<start].last(where: { !$0.isHidden })?.isSeparatorItem == false
         else { return }
         insertItem(.separator(), at: start)
+    }
+}
+
+extension PassagePosition {
+    /// Lines inserted above a passage must not move it. A passage that was
+    /// itself rewritten has no counterpart to scroll to.
+    fileprivate func following(_ before: String, to current: String) -> Self? {
+        let edits = SnapshotEdit.markdown(before: before, current: current)
+        var position = map { range in
+            var shift = 0
+            for edit in edits {
+                if NSIntersectionRange(edit.before, range).length > 0 { return nil }
+                if edit.before.upperBound <= range.location { shift += edit.current.length - edit.before.length }
+            }
+            return NSRange(location: range.location + shift, length: range.length)
+        }
+        position.selection = nil
+        return position.anchor == nil ? nil : position
     }
 }

@@ -287,6 +287,32 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertFalse(list.isItemExpanded(folder))
     }
 
+    func testExternalLinesAboveTheViewportKeepThePassageInPlace() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let reader = try ReaderWindow(root: root, document: file)
+        defer { reader.close() }
+        reader.showWindow(nil)
+        reader.window?.contentView?.layoutSubtreeIfNeeded()
+        let surface = reader.reader
+        let heading = try XCTUnwrap(surface.headings.dropFirst().first)
+        let start = try XCTUnwrap(surface.verticalPosition(forHeading: heading.id))
+        surface.restoreScrollPosition(NSPoint(x: 0, y: start - 40))
+        func offset() throws -> CGFloat {
+            try XCTUnwrap(surface.verticalPosition(forHeading: heading.id)) - surface.contentView.bounds.minY
+        }
+        let before = try offset()
+        XCTAssertEqual(before, 40, accuracy: 1)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let added = (1...20).map { "Inserted paragraph \($0).\n\n" }.joined()
+        try Data((added + text).utf8).write(to: file)
+        reader.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window))
+        XCTAssertTrue(surface.textView.string.contains("Inserted paragraph 20"))
+        XCTAssertEqual(try offset(), before, accuracy: 2)
+    }
+
     #if !APP_STORE
         func testFolderOnlyWindowTracksCheckoutChangesWhenRefocused() throws {
             _ = NSApplication.shared
