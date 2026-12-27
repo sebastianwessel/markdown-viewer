@@ -840,7 +840,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         } else if [treeRoot, repositoryRoot].compactMap({ $0 }).contains(where: {
             url.pathComponents.starts(with: $0.pathComponents)
         }) {
-            reviewSidebar.refreshFiles()
+            // A tab in the background reads its folders again when selected.
+            let group = window?.tabGroup
+            let hidden = (group?.windows.count ?? 1) > 1 && group?.selectedWindow !== window
+            if !hidden { reviewSidebar.fileSaved(at: url) }
             if !comparison.isActive { refreshFileStatuses() }
         }
     }
@@ -3062,7 +3065,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             item.title = localized(mode == .compare ? "toolbar.hideChanges" : "toolbar.compare")
             item.state = mode == .compare ? .on : .off
             return canCompareDocument
-        case #selector(refreshChanges(_:)): return writer == nil && repositoryRoot != nil
+        case #selector(refreshChanges(_:)): return writer == nil && treeRoot != nil
         case #selector(showRenderedComparison(_:)), #selector(showRawComparison(_:)):
             guard comparison.isReady else {
                 item.state = .off
@@ -3270,6 +3273,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         writer?.guidance?.revalidateSavedFiles()
         relatedPassages.folder?.refresh(delayed: true)
         if reviewContent != nil { activeAssistant?.revalidateSources() }
+        reviewSidebar.relistFiles()
         if passageReturn?.valid() == false { passageReturn = nil }
         if sourceVisit != nil { updateReturnTitle() }
         defer { prepareReadingReview() }
