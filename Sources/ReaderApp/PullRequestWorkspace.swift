@@ -802,6 +802,10 @@ final class PullRequestWorkspace: NSObject, NSSearchFieldDelegate, NSWindowDeleg
                 browser.isHidden = false
             } catch GitHubReviewError.stale {
                 status.report(GitHubReviewError.stale.message)
+            } catch GitHubReviewError.rejected {
+                // GitHub answered, so nothing was created. The title or description may be the reason.
+                editable = true
+                status.report(pullRequestString("publishFailed"))
             } catch {
                 if let reason = GitHubReviewError.retryableReadMessage(error) {
                     editable = true

@@ -1033,6 +1033,67 @@
             try await wait { completion == .uncertain(self.sha) }
         }
 
+        func testAChangedFileCanBeReviewedAgainWithoutLosingThePullRequestText() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let first = creation()
+            var prepared = 0
+            var submitted: (PullUpdatePreview, String, PullCreationDetails)?
+            PullUpdateSheet.presentCreation(
+                on: parent,
+                prepare: {
+                    prepared += 1
+                    guard prepared > 1 else { return first }
+                    let file = first.files[0]
+                    return PullUpdatePreview(
+                        root: first.root,
+                        files: [
+                            PullUpdateFile(path: file.path, original: file.original, current: "# Rollback\n\nWait **one**.")
+                        ], selection: [0], repository: first.repository, number: nil, branch: first.branch,
+                        head: first.head, login: first.login, email: first.email, pendingCommit: nil,
+                        pendingMessage: nil, base: first.base)
+                },
+                publish: { [sha] draft, message, details, retry in
+                    XCTAssertNil(retry)
+                    if prepared == 1 { throw PullUpdateError.updateChanged }
+                    submitted = (draft, message, details)
+                    return .uncertain(sha)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+            func field(_ label: String) throws -> NSTextField {
+                try XCTUnwrap(visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == label })
+            }
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            try edit(field(pullUpdateString("summary")), "Shorten the wait")
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            try edit(field(pullUpdateString("branch")), "docs/wait")
+            try edit(field(pullRequestString("prTitle")), "Shorter rollback")
+            try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first).editPullMarkdown("Agreed on Friday.")
+            next.performClick(nil)
+            try await wait { next.title == pullRequestString("retry") && next.isEnabled }
+            XCTAssertNoThrow(try button(reviewString("Cancel"), in: panel))
+            XCTAssertNil(submitted)
+            next.performClick(nil)
+            // The new contents are shown before anything can be published.
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 && next.isEnabled }
+            XCTAssertEqual(prepared, 2)
+            XCTAssertNil(submitted)
+            XCTAssertTrue(try comparisonPanes(in: panel)[1].textView.string.contains("Wait one."))
+            XCTAssertEqual(try field(pullUpdateString("summary")).stringValue, "Shorten the wait")
+            try await captureExploreWindow(panel, named: "publish-reviewed-again")
+            next.performClick(nil)
+            XCTAssertEqual(try field(pullRequestString("prTitle")).stringValue, "Shorter rollback")
+            next.performClick(nil)
+            try await wait { submitted != nil }
+            let result = try XCTUnwrap(submitted)
+            XCTAssertEqual(result.0.files.map(\.current), ["# Rollback\n\nWait **one**."])
+            XCTAssertEqual(result.1, "Shorten the wait")
+            XCTAssertEqual(
+                result.2, PullCreationDetails(branch: "docs/wait", title: "Shorter rollback", body: "Agreed on Friday."))
+        }
+
         func testCancelDuringPreparationAndRefuseStalePreview() async throws {
             let parent = try window()
             defer { parent.close() }

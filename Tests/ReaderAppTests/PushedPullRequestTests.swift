@@ -151,6 +151,18 @@
             try await captureExploreWindow(sheet.panel, named: "pull-composer-offline")
             XCTAssertEqual(fixture.posts, 0)
             fixture.readError = nil
+            fixture.postError = .rejected
+            button.performClick(nil)
+            for _ in 0..<150 where fixture.posts == 0 || !button.isEnabled && !button.isHidden {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(button.isEnabled, "A definite rejection can be corrected")
+            XCTAssertFalse(button.isHidden)
+            XCTAssertTrue(title.isEditable)
+            XCTAssertEqual(status.message, pullRequestString("publishFailed"))
+            XCTAssertEqual(composer.body, "**Two percent**")
+            fixture.posts = 0
+            fixture.postError = nil
             button.performClick(nil)
             for _ in 0..<150 where !button.isHidden { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertTrue(button.isHidden)

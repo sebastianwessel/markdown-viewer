@@ -66,6 +66,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var createdURL: URL?
     private var loading: Task<Void, Never>?
     private var retryPreparation: Prepare?
+    private var preparation: Prepare?
+    // Text to keep when a changed file or branch needs a new review.
+    private var writtenBranch: String?
+    private var shown = false
     private var publishing = false
     private var preview: PullUpdatePreview?
     private var localCommit: String?
@@ -121,6 +125,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             }
             if let lastResult { completion(lastResult) }
         }
+        preparation = prepare
         load(prepare)
     }
 
@@ -258,6 +263,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private func show(_ draft: PullUpdatePreview, in parent: NSWindow) {
         guard !draft.files.isEmpty else { return fail(PullUpdateError.changeRequired) }
         guard creating == (draft.number == nil) else { return fail(PullUpdateError.updateChanged) }
+        if shown { removePreparedReview() }
+        shown = true
         let automatic =
             availableTopics.map {
                 $0.matched || $0.initialTopicMissing || $0.parts.count > draft.files.count
@@ -275,7 +282,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             title.stringValue = "\(draft.repository)  ·  #\(number)  ·  \(draft.branch)"
         } else {
             title.stringValue = draft.repository + "  ·  " + String(format: pullUpdateString("base"), draft.base.ref)
-            branch.stringValue = draft.branch
+            branch.stringValue = writtenBranch ?? draft.branch
         }
         title.toolTip = title.stringValue
         let author = NSTextField(labelWithString: String(format: pullUpdateString("author"), draft.login, draft.email))
@@ -286,7 +293,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         }
         path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         author.textColor = .secondaryLabelColor
-        summary.stringValue = draft.message
+        if !customMessage || draft.pendingCommit != nil { summary.stringValue = draft.message }
         summary.setPullFieldReadOnly(draft.pendingCommit != nil)
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleRow.addArrangedSubview(NSTextField(labelWithString: pullUpdateString("summary")))
@@ -352,6 +359,23 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         }
         primary.isHidden = false
         validate()
+    }
+
+    private func removePreparedReview() {
+        for row in stack.arrangedSubviews.dropFirst().dropLast(2) { row.removeFromSuperview() }
+        for view in review.arrangedSubviews + titleRow.arrangedSubviews { view.removeFromSuperview() }
+        titleRow.isHidden = false
+        fileList = nil
+        topicSelection = nil
+        displayedTopic = nil
+        displayedFile = nil
+        writing = false
+        frozenDetails = nil
+        rejectedBranch = nil
+        branch.setPullFieldReadOnly(false)
+        composer?.freeze(false)
+        back.isHidden = true
+        freezeSelection(false)
     }
 
     @objc private func groupByTopic() {
@@ -790,7 +814,17 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             validate()
             if !editBranch { status.report(errorMessage) }
         } else {
+            if creating, let preview, branch.stringValue != preview.branch { writtenBranch = branch.stringValue }
             finish(errorMessage)
+            // Nothing was committed. Review the current files again without losing the text.
+            if shown, issue != nil, let preparation {
+                retryPreparation = preparation
+                cancel.title = reviewString("Cancel")
+                primaryAction(pullRequestString("retry"), symbol: "arrow.clockwise")
+                primary.isHidden = false
+                primary.isEnabled = true
+                panel.makeFirstResponder(primary)
+            }
         }
     }
 

@@ -572,6 +572,19 @@ extension GitHubReviewTests {
         XCTAssertEqual(submit.title, gitHubReviewString("submit"))
         XCTAssertTrue(text.string.contains("Check this"))
         XCTAssertTrue(fixture.posts.isEmpty, "Retry only refreshes the preview")
+        fixture.rejected = true
+        submit.performClick(nil)
+        for _ in 0..<150 where fixture.posts.isEmpty || !submit.isEnabled {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(submit.isEnabled, "A definite rejection keeps the review editable")
+        XCTAssertFalse(submit.isHidden)
+        XCTAssertTrue(pending.isEnabled)
+        XCTAssertEqual(icon.contentTintColor, .systemOrange)
+        XCTAssertEqual(intro.string, wording)
+        XCTAssertEqual(fixture.posts.count, 1, "Nothing is sent again without another confirmation")
+        fixture.posts.removeAll()
+        fixture.rejected = false
         fixture.responseState = "COMMENTED"
         submit.performClick(nil)
         XCTAssertFalse(submit.isEnabled)

@@ -331,18 +331,19 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
                 result.restore(draftsByPull[pull.number]?.suggestions ?? [])
                 preview = result
                 copies = batch
-                picker.isEnabled = session.pulls.count > 1
-                summary.isEnabled = !result.unmatched.isEmpty
                 summary.title = String(format: gitHubReviewString("includeSummary"), result.unmatched.count)
-                introduction.isEnabled = true
-                pending.isEnabled = true
-                format.isEnabled = true
-                suggest.isEnabled = true
-                revise.isEnabled = true
                 updateSuggestions()
-                changeSummary()
+                editPreview(result)
             } catch { failure(error) }
         }
+    }
+
+    private func editPreview(_ preview: GitHubReviewPreview) {
+        picker.isEnabled = (session?.pulls.count ?? 0) > 1
+        summary.isEnabled = !preview.unmatched.isEmpty
+        for control in [pending, format, suggest, revise] { control.isEnabled = true }
+        introduction.isEnabled = true
+        changeSummary()
     }
 
     private func updateSuggestions() {
@@ -540,6 +541,12 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
         let retry = GitHubReviewError.retryableReadMessage(error) != nil
         if !retry, composer != nil, selected != nil, reason != .uncertain, reason != .stale, reason != .pending {
             editCopies()
+            status.report(message)
+            return
+        }
+        if reason == .rejected, let preview {
+            // GitHub answered, so nothing was sent. Keep the review and its introduction editable.
+            editPreview(preview)
             status.report(message)
             return
         }
