@@ -216,7 +216,9 @@ struct RelatedPassageIndex: Sendable {
                 let linked = direct && (task == nil || localLinks.contains(file))
                 let fragment =
                     linked
-                    ? out?.fragment.flatMap { page.outline.heading(named: $0) }.flatMap { page.outline.range(for: $0.id) }
+                    ? out?.fragment.flatMap { page.outline.heading(named: $0) }.flatMap {
+                        page.outline.range(for: $0.id)
+                    }
                     : nil
                 var candidate = Candidate(
                     page: page, reason: reason, impact: impact, linkedNearPin: localLinks.contains(file))

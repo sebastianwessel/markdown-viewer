@@ -23,11 +23,13 @@
                 """
             let partials = Partials()
             let started = ContinuousClock.now
-            let answer = try await AssistantStream.$onPartial.withValue({ text in partials.record(text) }) {
+            let receive: @MainActor @Sendable (String) -> Void = { partials.record($0) }
+            let answer = try await AssistantStream.$onPartial.withValue(receive) {
                 try await AssistantRunner.answer(prompt, using: installation)
             }
             print("Claude \(installation.options.model ?? "default") answered in \(ContinuousClock.now - started)")
-            XCTAssertTrue(answer.contains("07:40") || answer.contains("7:40"), "Unexpected answer length \(answer.count)")
+            XCTAssertTrue(
+                answer.contains("07:40") || answer.contains("7:40"), "Unexpected answer length \(answer.count)")
             let seen = partials.values
             XCTAssertFalse(seen.isEmpty, "No provisional text arrived before the final answer")
         }

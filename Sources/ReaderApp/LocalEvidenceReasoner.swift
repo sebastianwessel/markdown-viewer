@@ -652,7 +652,8 @@ enum LocalEvidenceReasoner {
             """
         let sources = point.sources.map { "S\($0): \(input.passages[$0 - 1])" }.joined(separator: "\n")
         let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: policy)
-        let reply = try await session.respond(to: sources + "\nSentence: " + point.answer, options: AppleAssistant.options)
+        let reply = try await session.respond(
+            to: sources + "\nSentence: " + point.answer, options: AppleAssistant.options)
         return reply.content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
