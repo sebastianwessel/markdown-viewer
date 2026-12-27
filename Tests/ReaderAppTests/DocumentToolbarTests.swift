@@ -172,6 +172,38 @@ final class DocumentToolbarTests: XCTestCase {
             text.selectedRange(), (text.string as NSString).range(of: "Presentation release management team"))
     }
 
+    func testBackgroundRefreshKeepsTheSearchAndCountsTheNewText() async throws {
+        _ = NSApplication.shared
+        let text = NSTextView()
+        text.string = "gate, gate"
+        let toolbar = DocumentFindToolbar { text }
+        let item = toolbar.makeItem(identifier: .init("find"))
+        let field = item.searchField
+        let document = URL(fileURLWithPath: "/docs/Garden.md")
+        toolbar.update(document: document)
+        func search(_ query: String) throws {
+            field.stringValue = query
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(field.action), to: field.target, from: field))
+        }
+        func settle(_ help: String) async throws {
+            for _ in 0..<100 where field.accessibilityHelp() != help { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(field.accessibilityHelp(), help)
+        }
+        try search("gate")
+        try await settle(String(format: localized("toolbar.findCount"), 1, 2))
+        text.string = "gate, gate, gate"
+        text.setSelectedRange(NSRange(location: 6, length: 4))
+        toolbar.update(document: document)
+        XCTAssertNotNil(field.accessibilityHelp())
+        try await settle(String(format: localized("toolbar.findCount"), 2, 3))
+        try search("pond")
+        toolbar.update(document: document)
+        XCTAssertEqual(field.accessibilityHelp(), localized("toolbar.noMatch"))
+        toolbar.update(document: URL(fileURLWithPath: "/docs/Pond.md"))
+        XCTAssertEqual(field.stringValue, "")
+        XCTAssertNil(field.accessibilityHelp())
+    }
+
     func testDocumentPropertiesFitsShortValuesAndCapsLongMetadataWithoutToolbar() async throws {
         _ = NSApplication.shared
         let host = NSWindow(

@@ -230,11 +230,22 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             previousTarget = nil
             toolbarItem?.searchField.stringValue = ""
         }
+        let text = target()
+        if let field = toolbarItem?.searchField { field.isEnabled = text != nil }
+        toolbarItem?.isEnabled = text != nil
+        if let text, text === previousTarget, !previousQuery.isEmpty,
+            toolbarItem?.searchField.stringValue == previousQuery
+        {
+            // The text may have been saved again. Keep the search and its
+            // result on screen until the new count is known.
+            countTask?.cancel()
+            countTask = nil
+            countedQuery = ""
+            updateCount(query: previousQuery, text: text, result: text.selectedRange())
+            return
+        }
         invalidateCount()
-        guard let item = toolbarItem else { return }
         showResult(found: true)
-        item.isEnabled = target() != nil
-        item.searchField.isEnabled = item.isEnabled
     }
 
     private var displaced: [NSToolbarItem] = []
@@ -391,7 +402,8 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             guard let text, previousTarget === text, toolbarItem?.searchField.stringValue == query else { return }
             countedQuery = query
             matches = ranges
-            displayCount(text.selectedRange())
+            showResult(found: !ranges.isEmpty)
+            if !ranges.isEmpty { displayCount(text.selectedRange()) }
         }
     }
 
