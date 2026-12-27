@@ -124,7 +124,7 @@ struct ReviewCheckpointStore: Sendable {
     init(root: URL, directory: URL = ReviewStore.directory, projectGrant: URL? = nil) {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
         sourceScope = .init(root: self.root, grant: projectGrant?.standardizedFileURL)
-        let key = SHA256.hash(data: Data(self.root.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data(self.root.path.utf8)).hex
         self.directory = directory.appending(path: "Checkpoints/\(key)", directoryHint: .isDirectory)
     }
 

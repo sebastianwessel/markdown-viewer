@@ -2,6 +2,7 @@
     import AppKit
     import CoreServices
     import CryptoKit
+    import ReaderRendering
 
     /// A download is an explicit handoff to Finder. Never launch, unpack or replace
     /// an app based on release metadata. SHA-256 checks the transfer, not the publisher.
@@ -67,7 +68,7 @@
             let bytes = try await (transfer ?? receive)()
             try Task.checkCancellation()
             guard bytes.count == size, bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]),
-                digest == "sha256:" + SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined()
+                digest == "sha256:" + SHA256.hash(data: bytes).hex
             else { throw Failure.invalidAsset }
             do {
                 return try save(bytes, to: directory)

@@ -51,7 +51,7 @@
             self.number = number
             let scope = [root.standardizedFileURL.path, "github.com", repository.lowercased(), String(number)]
                 .joined(separator: "\0")
-            let key = SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
+            let key = SHA256.hash(data: Data(scope.utf8)).hex
             directory = storage.appending(path: "MergeUpdates/" + key, directoryHint: .isDirectory)
         }
 

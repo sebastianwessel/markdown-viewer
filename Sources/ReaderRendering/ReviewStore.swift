@@ -42,7 +42,7 @@ public struct ReviewStore: Sendable {
     }
 
     private static func recordURL(path: String, directory: URL) -> URL {
-        let key = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data(path.utf8)).hex
         return directory.appendingPathComponent(key + ".json", isDirectory: false)
     }
 

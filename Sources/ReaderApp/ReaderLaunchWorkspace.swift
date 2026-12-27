@@ -17,7 +17,8 @@ struct ReaderLaunchWorkspace {
     func shouldShowFirstSteps(recentDocuments: [URL]) -> Bool {
         !defaults.bool(forKey: "ReaderHasOpenedWindow") && !hasSavedRoot && recentDocuments.isEmpty
             && defaults.object(forKey: "NSWindow Frame Reader") == nil
-            && defaults.object(forKey: "ReaderTheme") == nil && defaults.object(forKey: "ReaderTextSize") == nil
+            && defaults.object(forKey: ReadingPreferences.themeKey) == nil
+            && defaults.object(forKey: ReadingPreferences.textSizeKey) == nil
     }
 
     func recordLaunch() {

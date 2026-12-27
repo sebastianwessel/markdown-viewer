@@ -7,6 +7,7 @@ func handoffString(_ key: String) -> String { localized(key, table: "PullHandoff
 /// what GitHub confirmed at send time. It never changes the original's status.
 /// Keep no comment, outgoing message, quote or file name in preferences.
 struct GitHubReviewReceipt {
+    static let changed = Notification.Name("GitHubReviewReceiptDidChange")
     enum State: String, Codable { case sent, pending, unconfirmed }
 
     private struct Delivery: Codable {
@@ -70,7 +71,7 @@ struct GitHubReviewReceipt {
             changed = true
         }
         if changed {
-            NotificationCenter.default.post(name: Notification.Name("GitHubReviewReceiptDidChange"), object: nil)
+            NotificationCenter.default.post(name: Self.changed, object: nil)
         }
     }
 }
