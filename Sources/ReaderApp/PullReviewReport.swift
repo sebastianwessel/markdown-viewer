@@ -561,7 +561,7 @@ struct PullReviewReportView: InspectorAppearance {
                 if let feedback = report.feedback, root.inReplyTo == nil {
                     PullThreadActions(
                         item: root, comments: feedback, canReply: report.acceptsChanges,
-                        open: { _ = NSWorkspace.shared.open($0) }, changeResolution: changeResolution)
+                        open: { NSApp.keyWindow?.openGitHubPage($0) }, changeResolution: changeResolution)
                 }
             }.buttonStyle(.bordered).disabled(report.busy)
         }.reviewCard(selected: false)

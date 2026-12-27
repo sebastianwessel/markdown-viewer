@@ -37,7 +37,6 @@
 "reply" = "Répondre…";
 "replyPrompt" = "Répondre à ce fil de révision GitHub";
 "replyAs" = "Réponse en tant que @%@";
-"cancelReply" = "Annuler";
 "sendReply" = "Envoyer la réponse";
 "sendingReply" = "Envoi de la réponse à GitHub…";
 "replySent" = "Réponse envoyée à GitHub.";

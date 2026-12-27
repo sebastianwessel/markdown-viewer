@@ -181,18 +181,11 @@ private struct SuggestionForm: View {
                 TextField(suggestionString("topic"), text: $topic)
                     .labelsHidden().accessibilityIdentifier("SuggestionTopic")
             }
-            HStack(spacing: ReaderChrome.gap) {
-                Spacer()
-                Button(writingString("cancel")) { finish(nil) }
-                    .keyboardShortcut(.cancelAction)
-                Button(suggestionString(later ? "add" : "accept")) {
-                    if let topic = CommentItem.topicName(topic) { finish((topic, wording)) }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(composing || CommentItem.topicName(topic) == nil || !fix.change.canUseWording(wording))
-                .accessibilityIdentifier("SuggestionConfirm")
-            }
+            ReviewEditorFooter(
+                title: suggestionString(later ? "add" : "accept"),
+                enabled: !composing && CommentItem.topicName(topic) != nil && fix.change.canUseWording(wording),
+                cancel: { finish(nil) },
+                confirm: { if let topic = CommentItem.topicName(topic) { finish((topic, wording)) } }) {}
         }.frame(width: 396).padding(20).background(Color(nsColor: .windowBackgroundColor))
     }
 }

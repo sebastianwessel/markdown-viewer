@@ -37,7 +37,6 @@
 "reply" = "Απάντηση…";
 "replyPrompt" = "Απάντηση στο νήμα ελέγχου GitHub";
 "replyAs" = "Απάντηση ως @%@";
-"cancelReply" = "Ακύρωση";
 "sendReply" = "Αποστολή απάντησης";
 "sendingReply" = "Αποστολή απάντησης στο GitHub…";
 "replySent" = "Η απάντηση στάλθηκε στο GitHub.";

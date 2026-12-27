@@ -153,6 +153,47 @@ final class PullReviewReportTests: XCTestCase {
         XCTAssertEqual(try counted.launches(), first, "Reopening the overview reads nothing again")
     }
 
+    func testConversationFooterFollowsTheReplyShortcutsWithoutSending() async throws {
+        _ = NSApplication.shared
+        let report = report()
+        var list = try comments(report, [])
+        list.conversation = PullConversation(comments: [], reviews: [])
+        report.update(list, failed: false)
+        report.drafts.general = "Please confirm Friday."
+        report.browsing.composing = true
+        let host = NSHostingView(
+            rootView: PullConversationView(
+                report: report, drafts: report.drafts, list: list, messages: [], ask: nil, refresh: {}))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        let editor = try await mountedComposer(in: host)
+        for _ in 0..<100 where window.firstResponder !== editor.textView {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(window.firstResponder === editor.textView)
+        func press(_ characters: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags) async throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            XCTAssertTrue(window.performKeyEquivalent(with: event))
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        try await press("\r", code: 36, [.command])
+        XCTAssertNil(editor.window, "Command-Return opens the preview")
+        XCTAssertTrue(report.browsing.composing)
+        XCTAssertFalse(report.sending)
+        try await captureExploreWindow(window, named: "conversation-footer")
+        try await press("\u{1b}", code: 53, [])
+        XCTAssertFalse(report.browsing.composing)
+        XCTAssertEqual(report.drafts.general, "Please confirm Friday.", "Cancel keeps the draft")
+    }
+
     func testConversationUsesLiveAndSourceWithoutSending() async throws {
         _ = NSApplication.shared
         let report = report()

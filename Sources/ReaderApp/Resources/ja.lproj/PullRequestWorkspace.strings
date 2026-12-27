@@ -37,7 +37,6 @@
 "reply" = "返信…";
 "replyPrompt" = "このGitHubレビュースレッドに返信";
 "replyAs" = "@%@として返信";
-"cancelReply" = "キャンセル";
 "sendReply" = "返信を送信";
 "sendingReply" = "GitHubに返信を送信中…";
 "replySent" = "GitHubに返信を送信しました。";

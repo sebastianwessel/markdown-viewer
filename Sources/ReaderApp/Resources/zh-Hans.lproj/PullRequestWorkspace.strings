@@ -37,7 +37,6 @@
 "reply" = "回复…";
 "replyPrompt" = "回复此 GitHub 审查讨论串";
 "replyAs" = "以 @%@ 的身份回复";
-"cancelReply" = "取消";
 "sendReply" = "发送回复";
 "sendingReply" = "正在向 GitHub 发送回复…";
 "replySent" = "回复已发送至 GitHub。";

@@ -695,21 +695,19 @@ struct PullReplyEditor: View {
             .onAppear { focused = enabled }
             .onDisappear { focused = false }
             .disabled(!enabled)
-            HStack(spacing: ReaderChrome.gap) {
-                Spacer()
-                Button(pullRequestString("cancelReply")) { showing = false }
-                    .keyboardShortcut(.cancelAction)
-                Button(pullRequestString("sendReply")) {
+            ReviewEditorFooter(
+                title: pullRequestString("sendReply"),
+                enabled: enabled && !composing
+                    && !bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && bodyText.wrappedValue.utf8.count <= 65_536,
+                cancel: { showing = false },
+                confirm: {
                     guard showing, enabled, let text = field.confirmed(bodyText.wrappedValue),
                         text.utf8.count <= 65_536
                     else { return }
                     showing = false
                     send(comment, text)
-                }.keyboardShortcut(.return, modifiers: .command).disabled(
-                    !enabled || composing
-                        || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || bodyText.wrappedValue.utf8.count > 65_536)
-            }
+                }) {}
         }.padding(16).buttonStyle(.automatic)
     }
 }
