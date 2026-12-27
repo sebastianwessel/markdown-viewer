@@ -144,9 +144,7 @@ final class PullIntegrityBar: NSStackView {
         keep.setAccessibilityHelp(attention ? label.stringValue : nil)
         details.setAccessibilityHelp(attention ? label.stringValue : nil)
         if attention {
-            NSAccessibility.post(
-                element: label, notification: .announcementRequested,
-                userInfo: [.announcement: label.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            NSAccessibility.announce(label.stringValue, from: label)
         }
     }
 

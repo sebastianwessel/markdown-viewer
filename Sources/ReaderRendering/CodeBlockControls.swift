@@ -68,9 +68,7 @@ final class CodeCopyButton: ReaderActionButton {
         feedback?.cancel()
         showFeedback(true)
         if let window {
-            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
-                .announcement: title, .priority: NSAccessibilityPriorityLevel.medium.rawValue
-            ])
+            NSAccessibility.announce(title, from: window)
         }
         feedback = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))

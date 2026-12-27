@@ -81,9 +81,7 @@ final class ReviewStatusLine: NSStackView {
             accessibilityDescription: nil)
         icon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
         icon.isHidden = false
-        NSAccessibility.post(
-            element: label, notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        NSAccessibility.announce(message, from: label)
     }
 }
 

@@ -192,11 +192,7 @@ final class FolderFind: ObservableObject {
         let index = selection.flatMap { id in results.firstIndex { $0.id == id } }
         let target = index.map { min(max(0, $0 + step), results.count - 1) } ?? (step > 0 ? 0 : results.count - 1)
         selection = results[target].id
-        NSAccessibility.post(
-            element: control, notification: .announcementRequested,
-            userInfo: [
-                .announcement: results[target].spokenLabel, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        NSAccessibility.announce(results[target].spokenLabel, from: control)
     }
 
     func openSelection() {
@@ -352,9 +348,7 @@ private struct FolderQuery: NSViewRepresentable {
         if context.coordinator.notice != model.notice {
             context.coordinator.notice = model.notice
             if let notice = model.notice {
-                NSAccessibility.post(
-                    element: field, notification: .announcementRequested,
-                    userInfo: [.announcement: notice.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                NSAccessibility.announce(notice.message, from: field)
             }
         }
         if field.stringValue != model.text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
