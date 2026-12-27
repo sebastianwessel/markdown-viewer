@@ -119,6 +119,23 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(snapshot.otherChanges, [code.path: .modified])
     }
 
+    func testPersonalIgnoreRulesApplyToChangesAndUnsupportedRulesDoNotHideThem() async throws {
+        let home = root.appendingPathComponent(".home")
+        let settings = home.appendingPathComponent(".config/git")
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        try Data("*.private.md\n".utf8).write(to: settings.appendingPathComponent("ignore"))
+        for name in ["Diary.private.md", "Guide.md"] {
+            try Data("# Note".utf8).write(to: root.appendingPathComponent(name))
+        }
+        let git = GitInspection(user: .init(home: home, xdg: nil))
+        let visible = try await git.projectChanges(in: root)
+        XCTAssertEqual(visible.markdown.map(\.path), ["Guide.md"])
+        try Data("[core]\nexcludesFile = relative/ignore\n".utf8).write(
+            to: home.appendingPathComponent(".gitconfig"))
+        let fallback = try await git.projectChanges(in: root)
+        XCTAssertEqual(fallback.markdown.map(\.path), ["Diary.private.md", "Guide.md"])
+    }
+
     func testNetEditsIgnoreIndexOnlyDifferences() async throws {
         let file = root.appendingPathComponent("-README [one].md")
         try Data("base\n".utf8).write(to: file)

@@ -73,14 +73,16 @@ struct GitInspection: Sendable {
     private let executable: URL?
     private let timeout: Duration
     private let outputLimit: Int
+    private let user: GitUserSettings
 
     init(
         executable: URL? = nil, timeout: Duration = .seconds(30),
-        outputLimit: Int = ReaderFileData.markdownLimit
+        outputLimit: Int = ReaderFileData.markdownLimit, user: GitUserSettings = .init()
     ) {
         self.executable = executable
         self.timeout = timeout
         self.outputLimit = outputLimit
+        self.user = user
     }
 
     private struct Checkout {
@@ -305,7 +307,9 @@ struct GitInspection: Sendable {
             }
         }
         if head != nil { return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other) }
-        for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"]) {
+        // An unsupported personal policy must not hide every other change.
+        let ignores = (try? PullUpdateGit.userIgnoreFile(in: repo.root, user: user)) ?? []
+        for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"] + ignores) {
             record(path, .untracked)
         }
         if let commit = base ?? repo.commit {
