@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Recover malformed local passage answers and preserve inline citations](verification.md#local-passage-recovery). Check new matching questions with the original and requested languages separately.
+
 - [x] [Compare Apple Intelligence with and without a separate evidence selector](verification.md#apple-evidence-roles), including language adherence and installed translation.
 - [x] [Compare the M5 Pro with the M1 Max](verification.md#m5-pro-replay) on the same passages and inspect invented gaps, language adherence and incorrect references.
 - [x] [Compare structured local answers on both Apple models](verification.md#structured-local-answers) with explicit evidence per detail, partial questions and wrong-audience alternatives.

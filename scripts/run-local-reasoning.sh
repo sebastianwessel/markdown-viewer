@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-xcrun swiftc -parse-as-library Sources/ReaderApp/{LocalEvidenceReasoner,PassageFacts}.swift \
+xcrun swiftc -parse-as-library Sources/ReaderApp/{LocalEvidenceReasoner,LocalEvidenceRecovery,PassageFacts}.swift \
     scripts/benchmark-local-reasoning.swift -o "$work/study"
 if [[ ${1:-} == --check || ${1:-} == --export ]]; then
     "$work/study" "$1"

@@ -30,7 +30,7 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertEqual(result.points, [supported])
     }
 
-    func testRemovesOnlyDeclaredSourceLabelsAndRejectsNestedOutput() throws {
+    func testRetainsValidatedInlineLabelsForRenderingAndRejectsNestedOutput() throws {
         let sources = ["Garden access lasts 5 days.", "Platform (S2) opens at noon."]
         let result = LocalEvidenceReasoner.validate(
             [
@@ -40,7 +40,66 @@ final class AssistantInferenceTests: XCTestCase {
                 Point(detail: "Invalid envelope", sources: [1], answer: "5 days.}]}```json"),
             ], passages: sources)
         XCTAssertTrue(result.rejected)
-        XCTAssertEqual(result.points.map(\.answer), ["有效期为5天。", sources[1]])
+        XCTAssertEqual(result.points.map(\.answer), ["有效期为5天（S1）。", sources[1]])
+    }
+
+    func testInlineSourceOrderControlsClickableMarkersAndRetainsUnmentionedSources() throws {
+        let rules = ["Guide permits 14 mm.", "Printer requires 18 mm.", "Both concern sewn books."]
+        let body = rules.joined(separator: "\n")
+        let ranges = rules.map { (body as NSString).range(of: $0) }
+        let focus = try XCTUnwrap(AssistantDocumentContext(source: body, ranges: ranges))
+        var conversation = AssistantConversation(markdown: body, diff: nil, selection: nil)
+        let turn = AssistantTurn(
+            question: "Do the rules agree?", provider: .onDevice, scope: .document, project: nil,
+            replying: nil, analyzing: false, focused: focus, exploring: false, requireCheckedEvidence: false)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        let points = [
+            Point(detail: "Comparison", sources: [1, 2, 3], answer: "📐 18 mm selon S2 et 14 mm selon S1."),
+            Point(detail: "Difference", sources: [2, 1], answer: "印刷基準が異なる【S1】（S2）。"),
+            Point(detail: "Conclusion", sources: [1, 2], answer: "Different minima [S2，S1]."),
+        ]
+        let validated = LocalEvidenceReasoner.validate(points, passages: rules)
+        XCTAssertFalse(validated.rejected)
+        let reply = try context.render(validated)
+        XCTAssertTrue(reply.text.contains("📐 18 mm selon [1] et 14 mm selon [2]. [3]"))
+        XCTAssertTrue(reply.text.contains("印刷基準が異なる[4][5]。"))
+        XCTAssertTrue(reply.text.contains("Different minima [6][7]."))
+        let evidence = try XCTUnwrap(reply.coverage).evidence
+        let expected = [1, 0, 2, 0, 1, 1, 0]
+        XCTAssertEqual(evidence.map(\.quote), expected.map { rules[$0] })
+        XCTAssertEqual(evidence.map(\.sourceRange), expected.map { ranges[$0] })
+        for item in evidence {
+            XCTAssertEqual((reply.text as NSString).substring(with: item.markerRange), "[\(item.number)]")
+        }
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+    }
+
+    func testInlineLabelsCannotAuthorizeInventedReferencesOrHideValues() throws {
+        let (conversation, turn) = selection("Line `S1` connects 2 platforms.")
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        let reply = try context.render(.init(points: [.init(detail: "Route", sources: [1], answer: "Use S1.")]))
+        XCTAssertEqual(reply.text, "Use S1. [1]")
+        for answer in ["Use S2.", "Use S01.", "Use S1 [S2].", "Use S1 [S1,S2].", "Use S1 [S2](url)."] {
+            XCTAssertThrowsError(
+                try context.render(.init(points: [.init(detail: "Route", sources: [1], answer: answer)])), answer)
+        }
+        for answer in [
+            "S1 says 77 mm.", "Use S1.5.", "Use AS1.", "Use S1-Pro.", "Use S10.", "Use [S1](url).",
+            "Use [[S1]].", "[S1]", "Wait S1秒.", "Wait S1 hours.", "S1\u{202e}stop",
+        ] {
+            let result = LocalEvidenceReasoner.validate(
+                [.init(detail: "Route", sources: [1], answer: answer)], passages: ["Take the express."])
+            XCTAssertTrue(result.rejected, answer)
+        }
+    }
+
+    func testExplicitReferencesCannotSwapQuantities() {
+        let sources = ["Guide requires 14 mm.", "Printer requires 18 mm."]
+        for answer in ["Use 18 mm according to S1, 14 mm according to S2.", "S1 states 18 mm and S2 states 14 mm."] {
+            let response = LocalEvidenceReasoner.validate(
+                [.init(detail: "Widths", sources: [1, 2], answer: answer)], passages: sources)
+            XCTAssertTrue(response.rejected, answer)
+        }
     }
 
     func testQuestionIsNeverItsOwnSourceAndDoesNotTriggerAnEmptyModelCall() async throws {
@@ -200,6 +259,17 @@ final class AssistantInferenceTests: XCTestCase {
         let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
         XCTAssertTrue(context.input.history.contains("interval to 17"))
         XCTAssertEqual(context.input.passages, documents)
+        let inline = try context.render(
+            .init(points: [
+                .init(
+                    detail: "Interval", sources: [1, 2],
+                    answer: "S1 sets the interval to 17 and S2 supplies the unit.")
+            ]))
+        XCTAssertNotNil(try turn.record(inline.text, in: &conversation, coverage: inline.coverage))
+        XCTAssertEqual(
+            conversation.turns(scope: .project, provider: .onDevice).last?.evidence.map(\.quote),
+            Array(documents.prefix(2)))
+        XCTAssertNil(try turn.record(inline.text + " More.", in: &conversation, coverage: inline.coverage))
         let claim = "Allow 17 minutes."
         XCTAssertThrowsError(
             try context.render(.init(points: [.init(detail: "Interval", sources: [1, 3], answer: claim)])))

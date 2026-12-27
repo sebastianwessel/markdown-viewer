@@ -21,7 +21,7 @@ enum LocalEvidenceReasoner {
         var languagePreference = ""
     }
 
-    struct Point: Codable, Equatable, Sendable {
+    struct Point: Codable, Hashable, Sendable {
         let detail: String
         let sources: [Int]
         let answer: String
@@ -77,19 +77,117 @@ enum LocalEvidenceReasoner {
         text.contains("```") || text.contains("~~~")
     }
 
-    /// Structured source IDs occasionally leak into prose. Remove only
-    /// parenthesized references to declared sources, never document IDs.
-    private static func prose(_ answer: String, sources: [Int], quotes: [String]) -> String {
-        guard answer.contains("S"), answer.contains("(") || answer.contains("（") else { return answer }
-        var text = answer
-        for id in sources {
-            let code = "S\(id)"
-            guard !quotes.contains(where: { $0.contains(code) }) else { continue }
-            for mark in ["(\(code))", "（\(code)）"] {
-                text = text.replacingOccurrences(of: mark, with: "")
+    struct InlineReference {
+        let range: Range<String.Index>
+        let ids: [Int]
+    }
+
+    // Tokenize both sides with identical boundaries. S1 can be a station or
+    // model number in the passage itself. S10, AS1, S1-X and S1.5 are not S1.
+    private static let sourceLabel = try? NSRegularExpression(
+        pattern: #"(?<![\p{Latin}\p{N}_`/#$+-])S[0-9]++(?![\p{Latin}\p{N}_`/%+-]|[.,:]\p{N})"#)
+    private static let group = try? NSRegularExpression(
+        pattern: #"\[\h*S[0-9]++(?:\h*[,、，،;；]\h*S[0-9]++)*\h*\]"#)
+
+    /// Keep reference placement for the reader, but never trust a number
+    /// provided by the model as a clickable address.
+    static func inlineReferences(in text: String, sources: [Int], quotes: [String]) -> [InlineReference]? {
+        guard text.contains("S") else { return [] }
+        guard let sourceLabel, let group else { return nil }
+        func labels(_ string: String) -> [Range<String.Index>] {
+            sourceLabel.matches(in: string, range: NSRange(string.startIndex..., in: string))
+                .compactMap { Range($0.range, in: string) }
+        }
+        let tokens = labels(text)
+        guard !tokens.isEmpty else { return [] }
+        let declared = Set(sources)
+        let literal = Set(
+            quotes.flatMap { quote in
+                // A Markdown code span in the source is often plain text in the answer.
+                let plain = quote.replacingOccurrences(of: "`", with: " ")
+                return labels(plain).map { String(plain[$0]) }
+            })
+        var groups = group.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }[...]
+        var references = [InlineReference]()
+        var remaining = tokens[...]
+        while let token = remaining.first {
+            var range = token
+            var ids = [Int]()
+            if let bracket = groups.first, bracket.contains(token.lowerBound) {
+                range = bracket
+                groups.removeFirst()
+                // An apparent Markdown link cannot become an internal reference.
+                if text[range.upperBound...].first == "(" { return nil }
+            } else if let left = text[..<token.lowerBound].last, let right = text[token.upperBound...].first,
+                ["()", "（）", "【】", "［］"].contains(String([left, right]))
+            {
+                range = text.index(before: token.lowerBound)..<text.index(after: token.upperBound)
+            }
+            while let next = remaining.first, range.contains(next.lowerBound) {
+                remaining.removeFirst()
+                let code = String(text[next])
+                if literal.contains(code) {
+                    // A mixed list must not quietly consume a real identifier.
+                    if text[range].first == "[" { return nil }
+                    continue
+                }
+                // A reference cannot swallow the value of a measured quantity.
+                let digits = NSRange(text.index(after: next.lowerBound)..<text.endIndex, in: text)
+                if let quantity = PassageFacts.quantity?.firstMatch(in: text, options: .anchored, range: digits),
+                    quantity.range.length > code.utf16.count - 1
+                {
+                    return nil
+                }
+                guard let id = Int(code.dropFirst()), code == "S\(id)", declared.contains(id) else { return nil }
+                ids.append(id)
+            }
+            if !ids.isEmpty { references.append(.init(range: range, ids: ids)) }
+        }
+        return references
+    }
+
+    /// With several explicit sources, the combined set of values alone
+    /// would let the model swap the quantities attributed to two policies.
+    /// Check both leading and trailing citation styles. Adjacent labels
+    /// jointly cite the same claim.
+    private static func checkAttributions(
+        _ references: [InlineReference], text: String, passages: [String]
+    ) -> Bool {
+        guard references.count > 1 else { return true }
+        var groups = [InlineReference]()
+        for reference in references {
+            if let last = groups.last,
+                !text[last.range.upperBound..<reference.range.lowerBound].contains(where: { $0.isLetter || $0.isNumber }
+                )
+            {
+                groups[groups.count - 1] = InlineReference(
+                    range: last.range.lowerBound..<reference.range.upperBound, ids: last.ids + reference.ids)
+            } else {
+                groups.append(reference)
             }
         }
-        return text.trimmingCharacters(in: .whitespaces)
+        guard groups.count > 1 else { return true }
+        var start = text.startIndex
+        var previous = [Int]()
+        var leading = true
+        var trailing = true
+        for group in groups {
+            let claim = String(text[start..<group.range.lowerBound])
+            leading = leading && PassageFacts.supportsQuantities(in: claim, excerpts: previous.map { passages[$0 - 1] })
+            trailing =
+                trailing && PassageFacts.supportsQuantities(in: claim, excerpts: group.ids.map { passages[$0 - 1] })
+            previous = group.ids
+            start = group.range.upperBound
+        }
+        let tail = String(text[start...])
+        return (leading && PassageFacts.supportsQuantities(in: tail, excerpts: previous.map { passages[$0 - 1] }))
+            || (trailing && !tail.contains(where: \.isNumber))
+    }
+
+    static func isPlainField(_ text: String) -> Bool {
+        !text.unicodeScalars.contains { $0.properties.generalCategory == .control || $0.properties.isBidiControl }
+            && !text.contains(where: \.isNewline) && !containsFence(text)
     }
 
     static func validate(_ points: [Point], passages: [String]) -> Response {
@@ -98,8 +196,8 @@ enum LocalEvidenceReasoner {
             let ids = point.sources
             let raw = point.answer.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !point.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                !point.detail.contains("[["), !raw.contains("["), !raw.contains("]"),
-                !containsFence(raw), !raw.contains(where: \.isNewline),
+                !point.detail.contains("[["),
+                isPlainField(point.detail), isPlainField(raw),
                 ids.allSatisfy({ $0 > 0 && $0 <= passages.count }),
                 Set(ids).count == ids.count
             else {
@@ -113,8 +211,21 @@ enum LocalEvidenceReasoner {
                 continue
             }
             let quotes = ids.map { passages[$0 - 1] }
-            let content = prose(raw, sources: ids, quotes: quotes)
-            guard !content.isEmpty,
+            guard let references = inlineReferences(in: raw, sources: ids, quotes: quotes),
+                checkAttributions(references, text: raw, passages: passages)
+            else {
+                response.rejected = true
+                continue
+            }
+            var content = ""
+            var start = raw.startIndex
+            for reference in references {
+                content += raw[start..<reference.range.lowerBound] + " "
+                start = reference.range.upperBound
+            }
+            content += raw[start...]
+            guard content.contains(where: { $0.isLetter || $0.isNumber }),
+                !content.contains("["), !content.contains("]"),
                 PassageFacts.supportsQuantities(in: content, excerpts: quotes)
                     || (quotes.count == 2
                         && (PassageFacts.supportsDefinedDuration(content, value: quotes[0], definition: quotes[1])
@@ -123,8 +234,8 @@ enum LocalEvidenceReasoner {
                 response.rejected = true
                 continue
             }
-            if !response.points.contains(where: { $0.answer == content && $0.sources == ids }) {
-                response.points.append(Point(detail: point.detail, sources: ids, answer: content))
+            if !response.points.contains(where: { $0.answer == raw && $0.sources == ids }) {
+                response.points.append(Point(detail: point.detail, sources: ids, answer: raw))
             }
         }
         return response
@@ -236,45 +347,122 @@ enum LocalEvidenceReasoner {
         return best
     }
 
-    static func answer(_ input: Input, questions: [String] = []) async throws -> Response {
-        let request = try await prepare(input, questions: questions)
-        try Task.checkCancellation()
-        let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: request.policy)
-        let stream = session.streamResponse(to: request.prompt, schema: request.schema, options: options)
-        // Detect a generation loop by its content, without limiting the
-        // number or size of distinct answers. Never publish partial JSON.
-        var inspected = 0
-        var previous: String?
-        for try await snapshot in stream {
-            try Task.checkCancellation()
-            guard let parts = try? snapshot.content.value([GeneratedContent].self, forProperty: "parts") else {
-                continue
+    enum RecoveryReason: String, Sendable {
+        case malformed, context
+
+        init?(_ error: Error) {
+            if case Failure.invalid = error {
+                self = .malformed
+                return
             }
-            for part in parts.dropFirst(inspected) {
-                if let answer = try? part.value(String.self, forProperty: "answer"), containsFence(answer) {
-                    throw Failure.invalid
+            #if compiler(>=6.4)
+                if #available(macOS 27, *), let error = error as? LanguageModelError,
+                    case .contextSizeExceeded = error
+                {
+                    self = .context
+                    return
+                }
+            #endif
+            guard let error = error as? LanguageModelSession.GenerationError else { return nil }
+            switch error {
+            case .exceededContextWindowSize: self = .context
+            case .decodingFailure: self = .malformed
+            default: return nil
+            }
+        }
+    }
+
+    /// The second session is independent. Never replay a refusal, a factual
+    /// rejection or an answer that correctly reports a gap in the evidence.
+    static func adaptive(
+        primary: () async throws -> Response, fallback: (RecoveryReason) async throws -> Response
+    ) async throws -> Response {
+        try Task.checkCancellation()
+        let result: Response
+        do {
+            result = try await primary()
+        } catch {
+            try Task.checkCancellation()
+            guard let reason = RecoveryReason(error) else { throw error }
+            result = try await fallback(reason)
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    static func answer(
+        _ input: Input, questions: [String] = [], onRecovery: (RecoveryReason) -> Void = { _ in }
+    ) async throws -> Response {
+        // A preflight failure means the input itself cannot fit. Only a
+        // failure during generation can benefit from a different format.
+        let request = try await prepare(input, questions: questions)
+        return try await adaptive {
+            try await guided(input, request: request)
+        } fallback: { reason in
+            onRecovery(reason)
+            var retry = request
+            if reason == .context, input.exchanges.count > 1 {
+                var recent = input
+                recent.exchanges.count = 1
+                retry = try await prepare(recent, questions: questions)
+            }
+            return try await recover(input, request: retry)
+        }
+    }
+
+    /// Snapshots repeat earlier parts. Compare the completed fields, never
+    /// serialized JSON (whose key order varies). Incomplete strings are
+    /// inspected only for content that cannot become a valid single line.
+    struct StreamCheck {
+        private var seen = Set<Point>()
+
+        mutating func inspect(_ snapshot: GeneratedContent, sourceCount: Int) throws {
+            guard case .structure(let root, _) = snapshot.kind,
+                case .array(let parts) = root["parts"]?.kind
+            else { return }
+            for part in parts.dropFirst(seen.count) {
+                guard case .structure(let fields, _) = part.kind else { break }
+                for name in ["detail", "answer"] {
+                    if case .string(let value) = fields[name]?.kind, !isPlainField(value) {
+                        throw Failure.invalid
+                    }
                 }
                 guard part.isComplete else { break }
-                let complete = part.jsonString
-                if complete == previous { throw Failure.invalid }
-                previous = complete
-                inspected += 1
+                let item = try decode(part, sourceCount: sourceCount)
+                let key = Point(detail: item.detail, sources: item.sources.sorted(), answer: item.answer)
+                guard seen.insert(key).inserted else { throw Failure.invalid }
             }
+        }
+    }
+
+    private static func decode(_ part: GeneratedContent, sourceCount: Int) throws -> Point {
+        guard let labels = try? part.value([String].self, forProperty: "evidence"),
+            let detail = try? part.value(String.self, forProperty: "detail"),
+            let answer = try? part.value(String.self, forProperty: "answer")
+        else { throw Failure.invalid }
+        let ids = try labels.map { label -> Int in
+            guard let id = Int(label.dropFirst()), label == "S\(id)", id > 0, id <= sourceCount
+            else { throw Failure.invalid }
+            return id
+        }
+        return Point(detail: detail, sources: ids, answer: answer)
+    }
+
+    private static func guided(_ input: Input, request: Request) async throws -> Response {
+        let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: request.policy)
+        let stream = session.streamResponse(to: request.prompt, schema: request.schema, options: options)
+        var check = StreamCheck()
+        for try await snapshot in stream {
+            try Task.checkCancellation()
+            try check.inspect(snapshot.rawContent, sourceCount: input.passages.count)
         }
         let reply = try await stream.collect()
         try Task.checkCancellation()
-        let parts = try reply.content.value([GeneratedContent].self, forProperty: "parts")
-        let points = try parts.map { part -> Point in
-            let labels = try part.value([String].self, forProperty: "evidence")
-            let ids = try labels.map { label -> Int in
-                guard label.first == "S", let id = Int(label.dropFirst()), id > 0, id <= input.passages.count
-                else { throw Failure.invalid }
-                return id
-            }
-            return try Point(
-                detail: part.value(String.self, forProperty: "detail"), sources: ids,
-                answer: part.value(String.self, forProperty: "answer"))
-        }
+        guard reply.content.isComplete,
+            let parts = try? reply.content.value([GeneratedContent].self, forProperty: "parts"),
+            !parts.isEmpty, parts.allSatisfy(\.isComplete)
+        else { throw Failure.invalid }
+        let points = try parts.map { try decode($0, sourceCount: input.passages.count) }
         return validate(points, passages: input.passages)
     }
 }

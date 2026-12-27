@@ -39,6 +39,8 @@
             let pool: [String]
             var selected = [String]()
             var localMS: Double?
+            var recovery: String?
+            var primaryMS: Double?
             var inputTokens: Int?
             var contextWindow: Int?
             var filter: Call?
@@ -114,7 +116,14 @@
             let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
             let start = ProcessInfo.processInfo.systemUptime
             do {
-                let reply = try await AssistantInference().respond(turn.question, turn: turn, context: context)
+                var service = AssistantInference()
+                service.evidence = { input in
+                    try await AssistantInference.localEvidence(input) { reason in
+                        result.recovery = reason.rawValue
+                        result.primaryMS = (ProcessInfo.processInfo.systemUptime - start) * 1_000
+                    }
+                }
+                let reply = try await service.respond(turn.question, turn: turn, context: context)
                 if try turn.record(reply.text, in: &conversation, coverage: reply.coverage) != nil,
                     let saved = conversation.turns(scope: .project, provider: .onDevice).last
                 {
@@ -281,6 +290,13 @@
             try await runLibrary(
                 key: "EXPLORE_PAIRED", file: "paired.tsv", checklist: true,
                 digest: "f081ff76cbd409f97ebb4aa61d37c117bb505ac9eab74002cfcd89cd4ca3bac2",
+                localOnly: true)
+        }
+
+        func testHarbourLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_HARBOUR", file: "harbour.tsv", checklist: true,
+                digest: "a8a78ce49339c621b64b5c4288116f5b7ec63f1022154c458b0b698221121be1",
                 localOnly: true)
         }
 

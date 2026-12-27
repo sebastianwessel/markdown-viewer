@@ -36,20 +36,14 @@ struct AssistantInference {
     var analysis: Generate = AppleAssistant.analyze
     var proposal: Generate = AppleAssistant.propose
     var answer: Generate = AppleAssistant.answer
-    var evidence: Evidence? = { input in
+    var evidence: Evidence? = { try await localEvidence($0) }
+
+    static func localEvidence(
+        _ input: LocalEvidenceReasoner.Input, onRecovery: (LocalEvidenceReasoner.RecoveryReason) -> Void = { _ in }
+    ) async throws -> LocalEvidenceReasoner.Response {
         guard AppleAssistant.availability() == .available else { throw AppleAssistant.Failure.unavailable }
         do {
-            do {
-                return try await LocalEvidenceReasoner.answer(input)
-            } catch {
-                // A prompt can fit without leaving space for the entire reply.
-                // Keep the latest exchange and all sources on a local retry.
-                try Task.checkCancellation()
-                guard input.exchanges.count > 1, AppleAssistant.Failure.classify(error) == .context else { throw error }
-                var reduced = input
-                reduced.exchanges.count = 1
-                return try await LocalEvidenceReasoner.answer(reduced)
-            }
+            return try await LocalEvidenceReasoner.answer(input, onRecovery: onRecovery)
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             if case LocalEvidenceReasoner.Failure.context = error { throw AppleAssistant.Failure.context }
@@ -212,17 +206,34 @@ struct AssistantEvidenceContext {
             } else if focus != nil {
                 answer = assistantString("focused.label") + "\n\n"
             }
-            answer += point.answer
-            for id in point.sources {
+            guard
+                let references = LocalEvidenceReasoner.inlineReferences(
+                    in: point.answer, sources: point.sources, quotes: point.sources.map { input.passages[$0 - 1] })
+            else { throw LocalEvidenceReasoner.Failure.invalid }
+            func cite(_ id: Int) {
                 let number = evidence.count + 1
                 let marker = "[\(number)]"
-                answer += " "
                 let mark = NSRange(location: answer.utf16.count, length: marker.utf16.count)
                 answer += marker
                 evidence.append(
                     AssistantEvidence(
                         number: number, quote: input.passages[id - 1], sourceRange: ranges[id - 1],
                         markerRange: mark, projectRevision: revision))
+            }
+            var start = point.answer.startIndex
+            var placed = Set<Int>()
+            for reference in references {
+                answer += point.answer[start..<reference.range.lowerBound]
+                for id in reference.ids {
+                    cite(id)
+                    placed.insert(id)
+                }
+                start = reference.range.upperBound
+            }
+            answer += point.answer[start...]
+            for id in point.sources where !placed.contains(id) {
+                answer += " "
+                cite(id)
             }
         }
         if evidence.isEmpty {

@@ -300,7 +300,10 @@ struct AssistantConversation: Sendable {
                 allowedRanges: focused?.ranges, requireAllCitations: exploring, project: project)
         }
         guard Self.hasContent(parsed.answer) else { return nil }
-        if exploring {
+        // Structured coverage has already checked each complete point
+        // against its sources and matched the exact rendered text above.
+        // Only free-form replies require citations at the end of each line.
+        if exploring, coverage == nil {
             guard let project,
                 AssistantEvidence.groundedLines(
                     parsed.answer, evidence: parsed.evidence, passages: project.files.map(\.range))

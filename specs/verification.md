@@ -1,5 +1,32 @@
 # Verification
 
+## Local passage recovery
+
+27 December 2026 · MD-CONNECTED-REVIEW. The default local Explore route still uses Apple's guided generation. A structural failure or generation overflow gets one fresh local attempt using a constrained YAML template. Earlier chat can be dropped on overflow. Source order, marked words and question stay fixed. No timeout or app-imposed output token allowance. Inspect both fields in incomplete parts and compare completed parts by content instead of JSON serialization order.
+
+The Harbour study freezes 24 questions in 68 new fictional Markdown documents before collecting responses. See `Tests/KnowledgeEvaluation/harbour-grading.md` for the rubric. Run `ExploreFilteringBenchmark.testHarbourLanguages` with `EXPLORE_HARBOUR_APPLE=1` and an empty `EXPLORE_FILTER_OUTPUT` directory. Run the English interface on all 24 cases, then use a new directory per interface and set `EXPLORE_CASE_PREFIX` to d, f, j or z for German, French, Japanese and simplified Chinese. Compare saved answers and actual quotes separately from retrieval. Never interpret a successfully parsed reply as proof of meaning.
+
+**Scope.** Both Macs ran macOS 27.2.1 with Swift 6.4.4. The M1 Max reported AFM 3 Core and the M5 Pro reported AFM 3 Core Advanced. Each replay uses real search results, the Apple model, answer validation, project source ranges and the saved transcript. It excludes drawing the window. One set contains twelve English questions. The same twelve situations appear in German, French, Japanese and simplified Chinese, each with a matching-language and English reply. There are only three questions per non-English language. Scores require a complete, correctly cited answer in the requested language, including explicit gaps and conflicts. The graders saw answers and source quotes without build or device names. Compare 2c5784e with a replay after inspecting the initial failures. The M1 also ran other development work during part of the study.
+
+| Mac | Source → reply | Complete before → after | Median before → after |
+| --- | --- | --- | --- |
+| M1 | English → English | 7 → 8 of 12 | 3.39 → 3.31 s |
+| M1 | Other → English | 7 → 7 of 12 | 4.01 → 3.98 s |
+| M1 | Other → matching language | 6 → 6 of 12 | 3.64 → 3.95 s |
+| M5 | English → English | 7 → 7 of 12 | 1.61 → 1.65 s |
+| M5 | Other → English | 4 → 4 of 12 | 1.90 → 1.94 s |
+| M5 | Other → matching language | 3 → 5 of 12 | 2.00 → 2.12 s |
+
+Combined search and answer times are observations, including failed requests. The M1 strict score changed from 20 to 21 of 36 with median time 3.55 → 3.58 seconds. The M5 moved from 14 to 16 with a median of 1.90 seconds in both runs. Missing replies fell from two to zero on M1 and three to one on M5. One Japanese M5 answer still failed validation. Materially misleading replies stayed at nine and fifteen respectively. Even a correctly addressed quote can support a different policy. A separate forced format-error diagnostic with real local responses in each of the five languages on both machines is excluded from the scores.
+
+**Retrieval.** Both devices selected 31 of 36 required passages with 18 additional passages across the 24 distinct questions. In a separate M1 diagnostic, adding the missing passage while keeping the other matches restored the complete response in four of seven affected requests. Both versions of a berth question still missed a conflict. An answer about web maps still included the offline zoom setting without flagging the missing web setting.
+
+**Citations.** Replayed two English M1 failures. The answer about the tournament final now keeps a leading citation through transcript recording. Both conflicting berth limits have their own clickable references. The second answer still falls short of a full score because it leaves the disagreement implicit. Controlled checks include labeled quantities attributed to the wrong passage, combined IDs, literal identifiers, UTF-16 offsets, stale sources, incomplete structures, distinct gaps and reordered JSON fields. A separate live M1 AppKit selection check in English and German returned the 30-second setting with both original passages.
+
+**Latency.** Two Chinese M5 questions previously failed after 177.3 and 163.3 seconds. With automatic recovery the answer correctly contrasts the upload limits and the rename answer preserves both field rules. The guided attempts took 177.24 and 163.97 seconds before recovery. The recovery and recording added 1.86 and 2.07 seconds. Each request used 555 input tokens in an 8,192-token context. Detecting nested responses and comparing typed fields did not reduce these waits. Capture first snapshot and first invalid field timings before attributing the delay to a particular part of the framework. Two earlier Chinese regression questions also recovered in 166.1 and 166.3 seconds on M5. No device, language or example name controls recovery.
+
+**Checks.** Final coverage run on M1 Max counted 1,701 tests with 24 skipped and no failures. Changed-line Swift formatting, workflow, the standalone 50-question fixture check, direct app, archive verification, launch and sandbox packaging checks passed. M5 exercised the XCTest pipeline over SSH. Interactive M5 window and VoiceOver checks remain open, as does live cancellation during an actual recovery. Cancellation between attempts was exercised with a controlled failure.
+
 ## Language pairs and file commands
 
 27 December 2026 · MD-CONNECTED-REVIEW, MD-TOOLBAR-READING, MD-WRITE. Both Macs ran macOS 27.2.1, Swift 6.4.4 and SDK 27.3. The M1 Max reported AFM 3 Core with a 4,096-token context and the M5 Pro reported AFM 3 Core Advanced with 8,192. The model and hardware changed together.

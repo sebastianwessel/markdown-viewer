@@ -812,6 +812,8 @@ For a focused review, choose **Add context (+) → Check clarity and consistency
 4. **Start an analysis.** Leave the question box empty and click the review action beside it. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
    Analysis starts without a second Send. Confirm sharing if asked. Choose **Recheck** after editing to run a fresh analysis.
 
+When Apple Intelligence can’t finish formatting a passage answer, it can try once more on this Mac with the same passages. You can stop either attempt. Select a source number in the answer to check the original wording, especially when two documents give different instructions.
+
 **Stop or retry a request.** Assistant and Explore show progress beside the question. Choose **Stop** to end the wait. You can revise the question without losing previous answers or your place in the conversation. If you switch to Outline or Notes with the overview open, choose **Stop** beside the progress message there. Choose **Conversation** on a notice to return to the question. Stopping cannot recall a message already sent.
 
 If the discussion or a document changes while you’re revising a reply, you can still select and copy your words in that chat. Copy them before reopening the discussion. Sending stays off until you work from the current sources.
