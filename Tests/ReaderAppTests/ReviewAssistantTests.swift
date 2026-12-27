@@ -1163,6 +1163,47 @@ final class ReviewAssistantTests: XCTestCase {
             }
         }
 
+        func testQuestionSentBeforeARecipientIsShownWaitsForSendAgain() async throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set("codex", forKey: AssistantModel.defaultKey)
+            AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
+            let chat = try XCTUnwrap(
+                ReviewAssistant(
+                    document: document, markdown: nil, diff: "-old\n+new", selection: "Only this passage",
+                    current: "New document", previous: "Old document"))
+            chat.services.defaults = defaults
+            chat.services.availability = { .unsupported }
+            chat.services.discover = { [codex] in [codex] }
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                return "Reply"
+            }
+            let parent = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            parent.isReleasedWhenClosed = false
+            chat.present(in: parent)
+            addTeardownBlock { @MainActor in
+                chat.close()
+                parent.close()
+            }
+            // Send does not name Codex yet, so the reader has not chosen it.
+            XCTAssertFalse(chat.panel.ready)
+            type("Early question", in: chat)
+            chat.panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            try await wait { chat.panel.ready }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, "Codex")
+            XCTAssertEqual(requests, 0)
+            XCTAssertEqual(chat.panel.question.string, "Early question")
+            try press(chat.panel.submit)
+            try await wait { requests == 1 }
+        }
+
         func testWideningAccessKeepsAnAnswerInFlightButNeverAllowStopsIt() async throws {
             for blocked in [false, true] {
                 let chat = try await makeChat([codex])
