@@ -209,6 +209,19 @@ final class WritingNotesTests: XCTestCase {
         XCTAssertEqual(notes.entries.first?.range, moved)
         notes.show(note.id)
         XCTAssertEqual(editor.selectedRange(), moved)
+        // Typing elsewhere leaves the painted highlight alone.
+        let probe = NSAttributedString.Key.backgroundColor
+        editor.layoutManager?.addTemporaryAttribute(probe, value: NSColor.red, forCharacterRange: moved)
+        func color(_ index: Int) -> NSColor? {
+            editor.layoutManager?.temporaryAttribute(probe, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        }
+        editor.breakUndoCoalescing()
+        editor.insertText("x", replacementRange: NSRange(location: 3, length: 0))
+        await Task.yield()
+        XCTAssertEqual(color(moved.location + 1), .red)
+        editor.insertText("", replacementRange: NSRange(location: 3, length: 1))
+        await Task.yield()
+        XCTAssertEqual(notes.entries.first?.range, moved)
         notes.visible = false
         XCTAssertNil(
             editor.layoutManager?.temporaryAttribute(
