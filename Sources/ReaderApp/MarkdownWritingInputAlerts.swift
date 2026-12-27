@@ -10,7 +10,7 @@ extension MarkdownWritingInput {
 
     private static let quotePrefix = try! NSRegularExpression(pattern: #"^ {0,3}>[ \t]?"#)
     private static let quotedFence = try! NSRegularExpression(
-        pattern: #"(?m)^ {0,3}>[ \t]? {0,3}(\x60{3,}|~{3,})([^\r\n]*)"#)
+        pattern: #"(?m)^ {0,3}>[ \t]? {0,3}"# + MarkdownFence.pattern)
     private static let unsafeLine = try! NSRegularExpression(
         pattern: #"(?m)^ {0,3}(?:\t|>|~{3,}|\x60{3,}| {4})"#)
 

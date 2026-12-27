@@ -70,7 +70,8 @@ extension MarkdownWritingTextView {
         stillCurrent: @escaping () -> Bool
     ) {
         let input = MarkdownWritingInput(source: string, selection: selectedRange())
-        let range = trigger ?? input.trimmed(input.enclosingObject(kind) ?? input.selection)
+        let existing = trigger == nil ? input.enclosingObject(kind) : nil
+        let range = trigger ?? input.trimmed(existing ?? input.selection)
         let text = string as NSString
         let selection = trigger == nil ? text.substring(with: range) : ""
         MarkdownInsertController.present(kind, in: window, url: documentURL, selection: selection) {
@@ -82,15 +83,11 @@ extension MarkdownWritingTextView {
             var start = range.location
             switch kind {
             case .table, .mermaid:
-                if range.location > 0, text.character(at: range.location - 1) != 10 {
-                    markdown = "\n\n" + markdown
-                    start += 2
-                }
-                if range.upperBound < text.length {
-                    if text.character(at: range.upperBound) != 10 { markdown += "\n\n" }
-                } else if selection.isEmpty {
-                    markdown += "\n"
-                }
+                guard existing == nil else { break }
+                let gaps = input.blockGaps(around: range)
+                markdown = gaps.before + markdown + gaps.after
+                start += gaps.before.utf16.count
+                if range.upperBound == text.length, selection.isEmpty { markdown += "\n" }
             default: break
             }
             window.makeFirstResponder(self)

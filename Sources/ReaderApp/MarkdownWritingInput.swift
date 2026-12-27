@@ -1,4 +1,5 @@
 import Foundation
+import ReaderRendering
 
 /// All offsets are UTF-16, matching NSTextView and the saved source selections.
 final class MarkdownWritingInput {
@@ -222,9 +223,10 @@ final class MarkdownWritingInput {
             content.deleteCharacters(
                 in: NSRange(location: selection.location - range.location, length: selection.length))
         }
-        let result = NSMutableString()
+        var rows: [(indent: String, old: String, prefix: String, text: Substring, end: String, applied: Bool)] = []
         var offset = 0
         var number = 1
+        let blank = (content as String).allSatisfy(\.isWhitespace)
         repeat {
             var end = 0
             var stop = 0
@@ -241,7 +243,7 @@ final class MarkdownWritingInput {
                 }
             } else if format == .quote {
                 prefix = "> "
-                if text.hasPrefix("> ") { old = prefix }
+                if text.hasPrefix("> ") || text == ">" { old = String(text.prefix(2)) }
             } else {
                 if let match = Self.list.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) {
                     old = (text as NSString).substring(with: match.range)
@@ -252,12 +254,22 @@ final class MarkdownWritingInput {
                 default: prefix = "- "
                 }
             }
-            if old == prefix || (format == .task && old.lowercased() == "- [x] ") { prefix = "" }
-            result.append(indent + prefix + text.dropFirst(old.count))
-            result.append(content.substring(with: NSRange(location: stop, length: end - stop)))
+            let applied = old == prefix || old == ">" || (format == .task && old.lowercased() == "- [x] ")
+            // A blank line separates items, but it continues a quote.
+            let skipped = text.isEmpty && !blank
+            if skipped, format != .quote { prefix = "" }
+            let ending = content.substring(with: NSRange(location: stop, length: end - stop))
+            rows.append((indent, old, prefix, text.dropFirst(old.count), ending, applied || skipped))
             offset = end
-            number += 1
+            if !skipped { number += 1 }
         } while offset < content.length
+        // One line without the format means that the selection doesn't have it yet.
+        let removing = rows.allSatisfy(\.applied)
+        let result = NSMutableString()
+        for row in rows {
+            let prefix = removing ? "" : row.applied && !row.old.isEmpty ? row.old : row.prefix
+            result.append(row.indent + prefix + row.text + row.end)
+        }
 
         let caret = max(range.location, selection.location + result.length - content.length)
         let selected =
@@ -267,10 +279,8 @@ final class MarkdownWritingInput {
         return Edit(range: range, text: result as String, selection: selected)
     }
 
-    static let fence = try! NSRegularExpression(pattern: #"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)"#)
-
     var insideFence: Bool {
-        insideFence(Self.fence, in: NSRange(0..<lines.location))
+        insideFence(MarkdownFence.opening, in: NSRange(0..<lines.location))
     }
 
     func insideFence(_ pattern: NSRegularExpression, in range: NSRange) -> Bool {
@@ -296,7 +306,7 @@ final class MarkdownWritingInput {
         let relative = selection.location - range.location
         if let edit = continueQuote(line, relative: relative) { return edit }
         if relative == range.length,
-            let fence = Self.fence.firstMatch(in: line, range: NSRange(location: 0, length: range.length)),
+            let fence = MarkdownFence.opening.firstMatch(in: line, range: NSRange(location: 0, length: range.length)),
             !insideFence, NSMaxRange(range) == ns.length
         {
             let marker = (line as NSString).substring(with: fence.range(at: 1))

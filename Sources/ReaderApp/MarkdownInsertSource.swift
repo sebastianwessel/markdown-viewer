@@ -40,12 +40,15 @@ struct MarkdownInsertTable {
             }
         }
         let markers = rows.remove(at: 1)
-        guard (1...maxColumns).contains(markers.count), rows.allSatisfy({ $0.count == markers.count }),
+        guard (1...maxColumns).contains(markers.count), rows[0].count == markers.count,
+            rows.allSatisfy({ (1...markers.count).contains($0.count) }),
             markers.allSatisfy({ $0.range(of: "^:?-+:?$", options: .regularExpression) != nil })
         else { return nil }
         let alignment = markers.map { value in
             value.hasPrefix(":") ? (value.hasSuffix(":") ? 2 : 1) : (value.hasSuffix(":") ? 3 : 0)
         }
+        // Markdown allows rows to omit trailing cells.
+        rows = rows.map { $0 + Array(repeating: "", count: markers.count - $0.count) }
         return Self(cells: rows, alignment: alignment)
     }
 

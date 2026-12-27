@@ -76,12 +76,23 @@ struct MarkdownSourceLines {
     }
 }
 
+package enum MarkdownFence {
+    /// The marker run and info string of a line that can open a code block. An
+    /// info string with a backtick makes the line inline code instead.
+    package static let pattern = #"(\x60{3,}(?=[^\x60\r\n]*$)|~{3,})([^\r\n]*)"#
+    package static let opening = try! NSRegularExpression(pattern: "(?m)^ {0,3}" + pattern)
+}
+
 struct FootnoteSection {
     struct Definition {
         let lines: [Substring]
         var source: String { lines.joined(separator: "\n") }
     }
 
+    static let htmlPairs = [
+        ("<!--", "-->"), ("<script", "</script>"), ("<pre", "</pre>"), ("<style", "</style>"),
+        ("<textarea", "</textarea>"),
+    ]
     static let reference = try! NSRegularExpression(pattern: #"\[\^([^\]\s\[]+)\]"#)
     private static let definition = try! NSRegularExpression(pattern: #"^ {0,3}\[\^([^\]\s\[]+)\]:[ \t]*"#)
     private(set) var definitions: [String: Definition] = [:]
@@ -114,13 +125,15 @@ struct FootnoteSection {
                 continue
             }
             if raw.count - trimmed.count <= 3 {
-                if let first = trimmed.first, first == "`" || first == "~" {
-                    let width = trimmed.prefix(while: { $0 == first }).count
-                    if width >= 3 { fence = (first, width); index += 1; continue }
+                if let first = trimmed.first, first == "`" || first == "~",
+                    let match = MarkdownFence.opening.firstMatch(in: raw, range: NSRange(0..<raw.utf16.count))
+                {
+                    fence = (first, match.range(at: 1).length)
+                    index += 1
+                    continue
                 }
                 let lower = trimmed.lowercased()
-                let htmlPairs = [("<!--", "-->"), ("<script", "</script>"), ("<pre", "</pre>"), ("<style", "</style>"), ("<textarea", "</textarea>")]
-                if let (_, end) = htmlPairs.first(where: { lower.hasPrefix($0.0) }) {
+                if let (_, end) = Self.htmlPairs.first(where: { lower.hasPrefix($0.0) }) {
                     if !lower.contains(end) { htmlEnd = end }
                     index += 1
                     continue

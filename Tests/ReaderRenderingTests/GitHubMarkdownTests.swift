@@ -119,6 +119,14 @@ final class GitHubMarkdownTests: XCTestCase {
     }
 
     @MainActor
+    func testInlineCodeWithThreeBackticksDoesNotHideFootnotes() throws {
+        let doc = try MarkdownDocument(
+            source: "```foo```\n\nText[^1]\n\n[^1]: Note", directory: FileManager.default.temporaryDirectory)
+        XCTAssertFalse(doc.text.string.contains("[^1]"), doc.text.string)
+        XCTAssertNotNil(doc.destinations["footnote:1"])
+    }
+
+    @MainActor
     func testFootnoteDefinitionsAfterBodyWithReferenceOrderFormattingAndBacklinks() throws {
         let source = #"""
         # Start 🦊

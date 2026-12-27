@@ -1,4 +1,5 @@
 import Foundation
+import ReaderRendering
 
 extension MarkdownWritingInput {
     /// Validate menus and slash suggestions without building a replacement or numbering notes.
@@ -18,7 +19,7 @@ extension MarkdownWritingInput {
         switch format {
         case .footnote:
             // The definition will be appended at the end of the document.
-            guard !insideFence(Self.fence, in: NSRange(0..<ns.length)) else { return false }
+            guard !insideFence(MarkdownFence.opening, in: NSRange(0..<ns.length)) else { return false }
             return replacingCommand || selection.length == 0 || validEnd(at: trimmed(selection).upperBound)
         case .details:
             guard !replacingCommand, selection.length > 0 else { return true }
@@ -62,18 +63,25 @@ extension MarkdownWritingInput {
         }
     }
 
-    /// Keep a blank line on each side so adjacent Markdown paragraphs stay outside the HTML or rule.
-    private func blockEdit(at range: NSRange, opening: String, focus: String, closing: String) -> Edit {
+    /// Keep a blank line on each side so adjacent Markdown paragraphs stay outside an inserted block.
+    func blockGaps(around range: NSRange) -> (before: String, after: String) {
         let before = ns.substring(to: range.location)
         let after = ns.substring(from: range.upperBound)
         let gap = newline + newline
-        let left = before.isEmpty || before.hasSuffix(gap) ? "" : before.hasSuffix(newline) ? newline : gap
-        let right = after.isEmpty || after.hasPrefix(gap) ? "" : after.hasPrefix(newline) ? newline : gap
+        return (
+            before.isEmpty || before.hasSuffix(gap) ? "" : before.hasSuffix(newline) ? newline : gap,
+            after.isEmpty || after.hasPrefix(gap) ? "" : after.hasPrefix(newline) ? newline : gap
+        )
+    }
+
+    private func blockEdit(at range: NSRange, opening: String, focus: String, closing: String) -> Edit {
+        let (left, right) = blockGaps(around: range)
         let start = left + opening
         if closing.isEmpty {
+            let gap = newline + newline
             // Leave an insertion point below the rule, before any following paragraph.
             return Edit(
-                range: range, text: start + (after.isEmpty ? gap : right),
+                range: range, text: start + (range.upperBound == ns.length ? gap : right),
                 selection: NSRange(location: range.location + start.utf16.count + gap.utf16.count, length: 0))
         }
         return Edit(

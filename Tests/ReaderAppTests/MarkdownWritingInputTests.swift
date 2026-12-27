@@ -58,6 +58,26 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertEqual(list.string, "One\r\nTwo\r\nThree")
     }
 
+    func testBlockFormatsApplyToAMixedSelectionBeforeRemovingFromAll() {
+        for (format, source, applied, removed) in [
+            (.bullet, "- one\ntwo\n\nthree", "- one\n- two\n\n- three", "one\ntwo\n\nthree"),
+            (.numbered, "one\n\n2. two", "1. one\n\n2. two", "one\n\ntwo"),
+            (.task, "- [x] one\n- two", "- [x] one\n- [ ] two", "one\ntwo"),
+            (.heading(2), "## one\n# two\nthree", "## one\n## two\n## three", "one\ntwo\nthree"),
+            (.quote, "> one\n\ntwo", "> one\n> \n> two", "one\n\ntwo"),
+            (.quote, "> one\n>\n> two", "one\n\ntwo", "> one\n> \n> two"),
+        ] as [(MarkdownWritingTextView.Format, String, String, String)] {
+            let view = view(source, selecting: source)
+            view.format(format)
+            XCTAssertEqual(view.string, applied)
+            view.format(format)
+            XCTAssertEqual(view.string, removed)
+        }
+        let blank = view("One\n\n")
+        blank.format(.bullet)
+        XCTAssertEqual(blank.string, "One\n\n- ")
+    }
+
     func testSurroundingSpacesStayOutsideSelectedEmphasis() {
         let view = view("See  🚲 café  here", selecting: "  🚲 café  ")
         view.format(.bold)
@@ -96,6 +116,13 @@ final class MarkdownWritingInputTests: XCTestCase {
             code.insertNewline(nil)
             XCTAssertEqual(code.string, text + "\n")
         }
+        // A backtick after the run makes the line inline code.
+        let inline = self.view("```foo```\n- item")
+        inline.insertNewline(nil)
+        XCTAssertEqual(inline.string, "```foo```\n- item\n- ")
+        let ending = self.view("```foo```")
+        ending.insertNewline(nil)
+        XCTAssertEqual(ending.string, "```foo```\n")
     }
 
     func testCommandsOnlyAtBoundariesAndOutsideCode() throws {
@@ -106,6 +133,7 @@ final class MarkdownWritingInputTests: XCTestCase {
         for source in ["https://foo", "a/b", "` /task", "`` /task", "~~~\n/task", "data /task "] {
             XCTAssertNil(command(source))
         }
+        XCTAssertNotNil(command("```foo```\n/task"))
         XCTAssertNotNil(command("\\` /task"))
         XCTAssertNotNil(command("``one ` two`` /task"))
         let source = "🐈 /bold"

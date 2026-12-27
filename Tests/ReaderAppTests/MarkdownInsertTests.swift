@@ -49,6 +49,13 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(grid.source.markdown, text)
     }
 
+    func testShortTableRowReopensAndLongRowDoesNot() throws {
+        let table = try XCTUnwrap(MarkdownInsertTable.selected("| A | B |\n| - | - |\n| 1 |\n| 2 | 3 |"))
+        XCTAssertEqual(table.cells, [["A", "B"], ["1", ""], ["2", "3"]])
+        XCTAssertNil(MarkdownInsertTable.selected("| A | B |\n| - | - |\n| 1 | 2 | 3 |"))
+        XCTAssertNil(MarkdownInsertTable.selected("| A |\n| - | - |\n| 1 | 2 |"))
+    }
+
     func testTableReflectsAlignmentInExistingAndAddedCells() throws {
         _ = NSApplication.shared
         let text = "| Name | Score |\n| :---: | ---: |\n| A | 8 |"

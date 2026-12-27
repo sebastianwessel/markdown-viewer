@@ -177,6 +177,40 @@ final class MarkdownWritingTableTests: XCTestCase {
         XCTAssertEqual(editor.string, intro)
     }
 
+    func testInsertedTableStaysSeparateFromAdjacentText() throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+        _ = NSApplication.shared
+        let table = "|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"
+        let existing = "Above\n| A | B |\n| --- | --- |\n| 1 | 2 |"
+        for (source, caret, expected) in [
+            ("Above\n\nHello", 6, "Above\n\n\(table)\n\nHello"),
+            ("\nHello", 0, table + "\n\nHello"), ("Above\n\n\n\nHello", 7, "Above\n\n\(table)\n\nHello"),
+            (existing, 8, existing),
+        ] {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let editor = MarkdownWritingTextView(frame: window.frame)
+            window.contentView = editor
+            editor.string = source
+            editor.setSelectedRange(NSRange(location: caret, length: 0))
+            window.orderFront(nil)
+            editor.presentInsert(.table, in: window, replacing: nil) { true }
+            let panel = try XCTUnwrap(window.attachedSheet)
+            func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+            let buttons = views(try XCTUnwrap(panel.contentView)).compactMap { $0 as? NSButton }
+            let titles = [insertString("Insert"), insertString("Apply")]
+            try XCTUnwrap(buttons.first { titles.contains($0.title) }).performClick(nil)
+            for _ in 0..<100 where window.attachedSheet != nil {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            XCTAssertEqual(editor.string, expected)
+        }
+    }
+
     func testCompactEmptyTableHonorsFencesAndCRLF() throws {
         _ = NSApplication.shared
         let editor = MarkdownWritingTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
