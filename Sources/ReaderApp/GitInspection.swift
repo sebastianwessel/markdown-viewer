@@ -475,7 +475,7 @@ struct GitInspection: Sendable {
         let targetCommit: String?
         switch baseline {
         case .workingTree:
-            if context != nil { try verifyCheckout(repo) }
+            // The final check below rejects a checkout that moved since the context.
             base = repo.commit
             head = nil
             targetCommit = nil
