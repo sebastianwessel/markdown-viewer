@@ -427,7 +427,7 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertFalse(check.isEnabled)
     }
 
-    func testPrimaryCommandSendsOnlyTheExcerptUsedByLocalAnalysis() async throws {
+    func testLocalAnalysisUsesAnExcerptOnlyAfterTheFullRequestDoesNotFit() async throws {
         let chat = try await localChat(markdown: "Here. " + String(repeating: "abc", count: 3000) + "Outside.")
         defer { chat.close() }
         let panel = chat.panel
@@ -437,17 +437,36 @@ final class ReviewAssistantTests: XCTestCase {
         var requests = [String]()
         chat.services.localAnalysis = { text in
             requests.append(text)
+            if text.contains("Outside.") { throw AppleAssistant.Failure.context }
             return "[fact] First line [[cite:Here.]]"
         }
         try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
         try await wait { panel.ready }
-        XCTAssertEqual(requests.count, 1)
-        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(try XCTUnwrap(requests.first).contains("Outside."))
+        let request = try XCTUnwrap(requests.last)
         XCTAssertTrue(request.contains(AssistantConversation.Scope.excerpt.summaryQuestion))
         XCTAssertFalse(request.contains("Outside."))
         XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document excerpt"))
         XCTAssertTrue(chat.analysis.findings.partial)
         XCTAssertTrue(panel.question.string.isEmpty)
+    }
+
+    func testLocalAnalysisKeepsLongDocumentsThatFit() async throws {
+        let chat = try await localChat(
+            markdown: String(repeating: "Public instruction.\n", count: 500) + "Final point.")
+        defer { chat.close() }
+        chat.services.localAnalysis = { text in
+            XCTAssertTrue(text.contains("Final point."))
+            return "[fact] End [[cite:Final point.]]"
+        }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document"))
+        XCTAssertFalse(chat.analysis.findings.partial)
     }
 
     func testGroupReviewPreservesUnicodeAndSkipsUnchangedGaps() throws {
@@ -1249,8 +1268,8 @@ final class ReviewAssistantTests: XCTestCase {
             defer { reader.close() }
             let parent = try XCTUnwrap(reader.window)
             parent.setContentSize(NSSize(width: 710, height: 460))
-            let item = try XCTUnwrap(parent.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
-            XCTAssertTrue(reader.validateToolbarItem(item))
+            let item = try assistantCommand(reader)
+            XCTAssertTrue(reader.validateMenuItem(item))
             let action = try XCTUnwrap(item.action)
             XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
             let panel = try XCTUnwrap(parent.childWindows?.compactMap { $0 as? AssistantPanel }.first)
@@ -1474,7 +1493,7 @@ final class ReviewAssistantTests: XCTestCase {
             let host = try XCTUnwrap(reader.window)
             host.setContentSize(NSSize(width: 1160, height: 700))
             host.contentView?.layoutSubtreeIfNeeded()
-            let item = try XCTUnwrap(host.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            let item = try assistantCommand(reader)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let chat = try XCTUnwrap(reader.activeAssistant)
             let panel = chat.panel

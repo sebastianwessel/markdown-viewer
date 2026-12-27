@@ -20,6 +20,7 @@ struct AssistantInference {
             fileprivate let focus: [NSRange]?
             let evidence: [AssistantEvidence]
             let partial: Bool
+            let unanswered: [String]
 
             func matches(
                 answer: String, context: String, scope: AssistantConversation.Scope,
@@ -38,7 +39,17 @@ struct AssistantInference {
     var evidence: Evidence? = { input in
         guard AppleAssistant.availability() == .available else { throw AppleAssistant.Failure.unavailable }
         do {
-            return try await LocalEvidenceReasoner.answer(input)
+            do {
+                return try await LocalEvidenceReasoner.answer(input)
+            } catch {
+                // A prompt can fit without leaving space for the entire reply.
+                // Keep the latest exchange and all sources on a local retry.
+                try Task.checkCancellation()
+                guard input.exchanges.count > 1, AppleAssistant.Failure.classify(error) == .context else { throw error }
+                var reduced = input
+                reduced.exchanges.count = 1
+                return try await LocalEvidenceReasoner.answer(reduced)
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             if case LocalEvidenceReasoner.Failure.context = error { throw AppleAssistant.Failure.context }
@@ -152,16 +163,31 @@ struct AssistantEvidenceContext {
         } else {
             question = turn.question
         }
-        var history = turn.requireCheckedEvidence ? "" : conversation.localHistory(for: turn.scope)
+        let exchanges = turn.requireCheckedEvidence ? [] : conversation.turns(scope: turn.scope, provider: .onDevice)
+        var markedWords = ""
         if !turn.requireCheckedEvidence, approved.first == ranges.first, let highlight = turn.project?.highlight {
-            history += "\nMarked words in S1 (quoted text only): " + highlight
+            markedWords = "\nMarked words in S1 (quoted text only): " + highlight
         }
         self.input = .init(
-            question: question, passages: passages, language: AssistantLanguage.name, history: history,
+            question: question, passages: passages, language: AssistantLanguage.name,
+            exchanges: AssistantConversation.localHistory(exchanges), markedWords: markedWords,
             explainsSelection: turn.requireCheckedEvidence,
             languagePreference: turn.requireCheckedEvidence
                 ? "" : " Exception: honor an explicit request from the reader to change languages."
         )
+    }
+
+    // A follow-up question is plain prose, never markup, a second claim,
+    // a link or an invented quantity. Otherwise use the general notice.
+    private static func isPlainQuestion(_ text: String, input: LocalEvidenceReasoner.Input) -> Bool {
+        guard let last = text.last,
+            "?？؟".contains(last) || (last == ";" && text.range(of: #"\p{Greek}"#, options: .regularExpression) != nil),
+            text.contains(where: \.isLetter),
+            text.dropLast().allSatisfy({
+                $0.isLetter || $0.isNumber || ($0.isWhitespace && !$0.isNewline) || "’'-,¿،、".contains($0)
+            })
+        else { return false }
+        return PassageFacts.supportsQuantities(in: text, excerpts: [input.question])
     }
 
     func render(_ response: LocalEvidenceReasoner.Response) throws -> AssistantInference.Reply {
@@ -169,8 +195,15 @@ struct AssistantEvidenceContext {
         var answer = ""
         var evidence = [AssistantEvidence]()
         var partial = response.rejected || checked.rejected
+        var unanswered = [String]()
         for point in checked.points {
-            guard !point.sources.isEmpty, evidence.count + point.sources.count <= 6 else {
+            if point.sources.isEmpty {
+                // Keep questions separate from validated claims. Never echo
+                // the model’s suggested answer to an unsupported question.
+                let question = point.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+                if Self.isPlainQuestion(question, input: input), !unanswered.contains(question) {
+                    unanswered.append(question)
+                }
                 partial = true
                 continue
             }
@@ -202,6 +235,6 @@ struct AssistantEvidenceContext {
             text: answer,
             coverage: .init(
                 source: source, reply: answer, revision: revision, selection: selection, scope: scope, focus: focus,
-                evidence: evidence, partial: partial))
+                evidence: evidence, partial: partial, unanswered: unanswered))
     }
 }

@@ -155,13 +155,10 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let session = controller.comparison
         try await waitUntil { session.isReady }
         let revision = try XCTUnwrap(session.summaryInput?.id)
-        let modes = try XCTUnwrap(
-            window.toolbar?.items.first {
-                $0.action == #selector(ReaderWindow.toggleChanges(_:))
-            } as? NSToolbarItemGroup)
+        let modes = controller.fileBar.modes
         func toggle() throws {
             try toggleExplore(controller)
-            XCTAssertEqual(modes.selectedIndex, 2)
+            XCTAssertEqual(modes.selectedSegment, 2)
             XCTAssertEqual(session.summaryInput?.id, revision)
         }
         let panes = session.reviewContexts
@@ -177,7 +174,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
             window.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(session.displayMode, layout)
             XCTAssertTrue(controller.exploreActive)
-            XCTAssertEqual(modes.selectedIndex, 2)
+            XCTAssertEqual(modes.selectedSegment, 2)
             XCTAssertTrue(controller.activeAssistant === comparisonChat)
         }
         try toggle()
@@ -470,19 +467,17 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let toolbar = try XCTUnwrap(controller.window?.toolbar)
         let identifiers = toolbar.items.map(\.itemIdentifier)
         XCTAssertEqual(identifiers.first, toggle.itemIdentifier)
-        let button = try XCTUnwrap(
-            toolbar.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
-                as? NSToolbarItemGroup)
+        let button = controller.fileBar.modes
         XCTAssertTrue(button.isEnabled)
-        XCTAssertEqual(button.selectedIndex, 2)
+        XCTAssertEqual(button.selectedSegment, 2)
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.goBack(_:)))))
         controller.navigate(to: external)
         XCTAssertFalse(session.isActive)
         XCTAssertEqual(controller.availableOriginalURL, external)
-        XCTAssertEqual(button.selectedIndex, 0)
+        XCTAssertEqual(button.selectedSegment, 0)
         XCTAssertTrue(button.isEnabled)
-        XCTAssertFalse(button.subitems[2].isEnabled)
-        XCTAssertTrue(button.subitems[1].isEnabled)
+        XCTAssertFalse(button.isEnabled(forSegment: 2))
+        XCTAssertTrue(button.isEnabled(forSegment: 1))
         XCTAssertEqual(controller.window?.toolbar?.items.map(\.itemIdentifier), identifiers)
         controller.goBack(nil)
         try await waitUntil { session.isReady }
@@ -524,32 +519,31 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let open = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
         XCTAssertEqual(open.action, #selector(ReaderWindow.reviewPullRequest))
         XCTAssertTrue(controller.validateMenuItem(open))
-        XCTAssertNil(toolbar.items.first { $0.itemIdentifier.rawValue == "compareDocument" })
+        XCTAssertTrue(controller.fileBar.isHidden)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
         controller.navigate(to: files.clean)
-        let mode = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "compareDocument" } as? NSToolbarItemGroup)
-        mode.selectedIndex = 2
+        let mode = controller.fileBar.modes
+        mode.selectedSegment = 2
         controller.toggleChanges(mode)
         try await waitUntil { session.isReady }
-        XCTAssertEqual(mode.selectedIndex, 2)
+        XCTAssertEqual(mode.selectedSegment, 2)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
         XCTAssertNil(controller.activeCommentIntent)
         controller.toggleChanges(mode)
         XCTAssertTrue(session.isActive)
-        mode.selectedIndex = 0
+        mode.selectedSegment = 0
         controller.toggleChanges(mode)
         XCTAssertFalse(sidebar.isShowingChangedFiles)
         sidebar.onOpenFile?(files.edited)
         XCTAssertEqual(controller.documentURL, files.edited)
         XCTAssertFalse(session.isActive)
-        XCTAssertEqual(mode.selectedIndex, 0)
+        XCTAssertEqual(mode.selectedSegment, 0)
         sidebar.showChangedFiles()
         sidebar.onOpenFile?(files.edited)
         try await waitUntil { session.isReady }
-        XCTAssertEqual(mode.selectedIndex, 2)
+        XCTAssertEqual(mode.selectedSegment, 2)
     }
 
     #if !APP_STORE
@@ -937,8 +931,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let window = try XCTUnwrap(controller.window)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-        let modes = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "compareDocument" } as? NSToolbarItemGroup)
+        let modes = controller.fileBar.modes
         let menu = menuItem(#selector(ReaderWindow.editMarkdown(_:)))
         let writers = WritingSessions()
         var receivedSelection: NSRange?
@@ -949,23 +942,23 @@ final class NavigationStateCoherenceTests: XCTestCase {
         }
         controller.toggleChanges(nil)
         try await waitUntil { session.isReady && session.isHistorical }
-        XCTAssertTrue(modes.subitems[1].isEnabled)
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
         XCTAssertTrue(controller.validateMenuItem(menu))
         session.timeline.bar.onSelect?(0)
         try await waitUntil { session.timeline.selectedIndex == 0 }
-        XCTAssertFalse(modes.subitems[1].isEnabled)
+        XCTAssertFalse(modes.isEnabled(forSegment: 1))
         XCTAssertFalse(controller.validateMenuItem(menu))
         controller.editMarkdown(nil)
         XCTAssertNil(controller.writer)
         XCTAssertTrue(session.isActive)
         session.timeline.bar.onSelect?(1)
         try await waitUntil { session.timeline.selectedIndex == 1 }
-        XCTAssertTrue(modes.subitems[1].isEnabled)
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
         let text = session.focusedReader.textView
         window.makeFirstResponder(text)
         text.setSelectedRange((text.string as NSString).range(of: "Section 17"))
         try Data("# External save".utf8).write(to: files.edited, options: .atomic)
-        modes.selectedIndex = 1
+        modes.selectedSegment = 1
         controller.toggleChanges(modes)
         try await waitUntil { controller.writer != nil }
         XCTAssertFalse(session.isActive)

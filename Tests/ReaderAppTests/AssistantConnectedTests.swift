@@ -49,7 +49,7 @@ final class AssistantConnectedTests: XCTestCase {
 
     func testJudgmentFollowsVerifiedEvidenceOnlyAndReopensChangedDependency() throws {
         func turn(_ text: String, _ body: String) -> AssistantConversation.Turn {
-            let parsed = AssistantEvidence.parse(body, in: text, analysis: true)
+            let parsed = AssistantEvidence.parse(body, in: text)
             return .init(question: "Review", answer: parsed.answer, evidence: parsed.evidence)
         }
         let source = "# Policy\n\nAbove 2%.\n\n# Drill\n\nMove at 09:07.\n\n# Notes\n\nRetain counters.\n\nLast note."

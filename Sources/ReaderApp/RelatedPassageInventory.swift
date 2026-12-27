@@ -115,7 +115,7 @@ struct RelatedPassageInventory: Sendable {
         let cache = Dictionary(previous.map { ($0.file, $0) }, uniquingKeysWith: { first, _ in first })
         var coverage = KnowledgeCoverage()
         coverage.earlierFiles = review?.earlier.count ?? 0
-        let capacity = review?.capacity ?? min(512, limit)
+        let capacity = review?.capacity ?? limit
         var candidates = [Document]()
         var skipped = [String]()
         var entries = Set<String>()

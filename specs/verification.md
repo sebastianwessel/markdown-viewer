@@ -1,5 +1,30 @@
 # Verification
 
+## Language pairs and file commands
+
+27 December 2026 · MD-CONNECTED-REVIEW, MD-TOOLBAR-READING, MD-WRITE. Both Macs ran macOS 27.2.1, Swift 6.4.4 and SDK 27.3. The M1 Max reported AFM 3 Core with a 4,096-token context and the M5 Pro reported AFM 3 Core Advanced with 8,192. The model and hardware changed together.
+
+**Method.** The frozen study in `Tests/KnowledgeEvaluation/paired-grading.md` puts the same 12 situations in English and in German, French, Japanese or Simplified Chinese across 68 new fictional Markdown files. Each non-English language has only three tasks. We exercised local folder search, suggested passages, model generation, evidence checks and recording the answer. A grader scored unique responses without device and method labels. Complete requires the requested language, all required details, appropriate uncertainty, correct supporting passages and no misleading advice. Errors count as misses.
+
+Each Mac recorded 24 baseline answers at b882d1e, 56 with the first revision and 56 on replay after inspecting the misses. The M1 ran the first revision before the baseline, the M5 ran the baseline first. The replay is a regression check on seen examples. Each question used a fresh session. System caches were warm and other work continued. Medians include search, generation and recording, excluding window presentation.
+
+| Source → response | M1 baseline → first → replay | M5 baseline → first → replay | Replay median M1 / M5 |
+| --- | --- | --- | --- |
+| English → English | 7 → 8 → 9 of 12 | 7 → 8 → 9 of 12 | 3.54 / 1.69 s |
+| Other → English | 3 → 6 → 7 of 12 | 4 → 5 → 7 of 12 | 3.93 / 1.93 s |
+| Other → same language | — → 5 → 8 of 12 | — → 1 → 4 of 12 | 3.85 / 1.91 s |
+| Earlier Horizons → English | — → 7 → 7 of 20 | — → 8 → 8 of 20 | 4.17 / 1.99 s |
+
+**Where it failed.** The paired search went from 32/36 required passages with 16 extra passages to 36/36 with 17 extras. Horizons reached 31/31 with 10 extras, yet the M1 gave seven misleading answers and the M5 ten. Both models mistranslated a balcony cloakroom and confused rules for picking up and dropping off a bicycle. A German instruction reserved handover to the reception supervisor. One English answer broadened that permission to reception staff. A matching quote does not establish that the generated claim is true. Other local regression packs gave 39/39 required passages in Portfolios with 34 extras, 15/19 in Dispatches and 27/27 in Briefings. There is no release threshold.
+
+**Capacity.** Paired preflight including instructions and schema peaked at 546 tokens. The previous 512-token answer budget was an application choice. Local generation now uses the model's available capacity. A separate M1 test with 929 input tokens retained 16 distinct instructions. Its validated result encoded to 667 tokens when measured again. This is not a measurement of generated tokens. All three initial Simplified Chinese M5 runs exhausted their context after about 165–166 seconds. Two failed on replay and one returned an answer. A separate diagnostic overlapped the last replay and showed repeated JSON fences inside answers. Only the first three diagnostic cases were captured, so the effect of alternate language labels is unknown.
+
+After grading, generation gained early rejection of malformed or repeated structured output and handling of declared source markers in translated answers. A separate M1 rerun returned three Chinese answers with citations, including both conflicting retention periods. The change has not been timed on the M5. Later M1 retrieval checks after correcting a German compound regression still found 36/36 and 31/31 with the same extra counts. Real mounted M1 selection tests in English and German both explained a request timeout using the original instruction and the separate unit definition. End-to-end test times including window setup were 7.16 and 7.04 seconds. No external model received the fixtures.
+
+**Final checks.** On the M1 the final 44 English-output rechecks matched all previous answers, citations, selected paths and errors except for one French refund deadline. That question now returned the seven-day and ten-day rules with both references. The earlier grades above stay frozen. The full coverage run reported 1,687 tests across four bundles with 23 skips and zero failures. Direct packaging, ZIP verification, launching Field Notes, the sandbox build and Store boundary checks passed. The direct executable targets macOS 26 with SDK 27.3. The 50-question standalone harness passed preflight. Older standalone experiments that intentionally reproduce a stalled pilot are separate from app defaults.
+
+**Controls.** Hover and keyboard tests passed individually in all nine app languages. Inspected localized file-bar captures in English, German, Japanese and right-to-left Arabic, plus narrow editing in dark appearance. AppKit tests exercised segment and Save labels, stable hit regions, focus preservation, narrow command menus, tab switches and dirty drafts. Manual VoiceOver, Reduce Motion and physical pointer checks remain open. The M5 tests exercised the pipeline without a mounted UI.
+
 ## Structured local answers
 
 27 December 2026 · MD-CONNECTED-REVIEW · macOS 27.2.1, SDK 27.3, Swift 6.4.4. Both Macs had 64 GB of unified memory. The default Foundation Models sessions identified themselves as AFM 3 Core (M1 Max, 4,096 tokens) and AFM 3 Core Advanced (M5 Pro, 8,192).

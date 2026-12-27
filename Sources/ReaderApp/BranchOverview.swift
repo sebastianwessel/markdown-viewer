@@ -36,8 +36,8 @@ final class BranchOverview: ObservableObject {
     @Published private(set) var failure: String?
     private var work: Task<Void, Never>?
     private var generation = UUID()
+    // Bound a single approval, never the number of files in the review.
     private static let batchSize = 5
-    private static let maximumAnswers = 100
 
     deinit { work?.cancel() }
 
@@ -75,7 +75,7 @@ final class BranchOverview: ObservableObject {
     }
 
     var nextCount: Int {
-        min(Self.batchSize, min(Self.maximumAnswers, files.count) - answers.count)
+        min(Self.batchSize, files.count - answers.count)
     }
 
     func setIncluded(_ included: Bool, path: String) {
@@ -92,7 +92,7 @@ final class BranchOverview: ObservableObject {
     var summarizedCount: Int { answers.values.count { $0.generated } }
 
     var canSwitchBatch: Bool {
-        !running && !preview.isEmpty && min(Self.maximumAnswers, files.count) - answers.count > preview.count
+        !running && !preview.isEmpty && files.count - answers.count > preview.count
     }
 
     /// Leave unchecked files available for a later batch. A skipped patch
@@ -115,7 +115,7 @@ final class BranchOverview: ObservableObject {
         guard let revision, !running, nextCount > 0, preview.isEmpty || (next && canSwitchBatch) else { return }
         // An unchecked file may precede a completed one. Never repeat an
         // earlier answer or silently treat an unchecked file as reviewed.
-        let remaining = files.prefix(Self.maximumAnswers).filter { answers[$0.path] == nil }
+        let remaining = files.filter { answers[$0.path] == nil }
         let last = remaining.lastIndex { $0.path == preview.last?.path }
         let start = last.map { ($0 + 1) % remaining.count } ?? 0
         let pending = remaining.dropFirst(start).prefix(nextCount)
@@ -130,7 +130,7 @@ final class BranchOverview: ObservableObject {
                 guard !Task.isCancelled, self?.generation == token else { return }
                 let patch = try? await git.branchPatch(file, base: revision.base, head: revision.head)
                 let prompt: String? = patch.flatMap { value in
-                    guard !value.isEmpty, value.utf8.count <= 6_000 else { return nil }
+                    guard !value.isEmpty else { return nil }
                     return summaryString("overviewPrompt") + "\n\n" + AssistantLanguage.instruction + "\n\n" + value
                 }
                 prepared.append(
@@ -171,7 +171,7 @@ final class BranchOverview: ObservableObject {
                     if let prompt = file.prompt {
                         let text = try await answer(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
                         result =
-                            text.isEmpty || text.count > 600
+                            text.isEmpty
                             ? Result(text: file.fallback, generated: false)
                             : Result(text: text, generated: true)
                     } else {
@@ -239,8 +239,6 @@ struct BranchOverviewPane: View {
                     ? summaryString("oneFile")
                     : String(format: summaryString("batch"), overview.nextCount)
             ) { overview.prepare() }
-        } else if overview.files.count > overview.answers.count {
-            Text(summaryString("limit")).font(.callout).foregroundStyle(.secondary)
         }
     }
 

@@ -6,8 +6,8 @@ import NaturalLanguage
 struct Evidence {
     @Guide(
         description:
-            "One to three key entities in B. Copy each phrase exactly from B. Keep the original spelling, units and symbols.",
-        .maximumCount(3))
+            "Key entities in B. Copy each phrase exactly from B. Keep the original spelling, units and symbols."
+    )
     var entities: [String]
     @Guide(
         description:
@@ -118,7 +118,7 @@ struct Spike {
                 do {
                     let result = try await session.respond(
                         to: prompt, generating: Evidence.self,
-                        options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)
+                        options: GenerationOptions(samplingMode: .greedy)
                     ).content
                     let elapsed = t.duration(to: .now)
                     func exact(_ s: String) -> Bool {

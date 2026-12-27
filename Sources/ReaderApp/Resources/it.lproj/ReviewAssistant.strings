@@ -65,7 +65,7 @@
 "Show source" = "Mostra fonte";
 "No matching passage in this view." = "Nessun passaggio corrispondente in questa vista.";
 "No answer could be verified. Try asking about a specific passage." = "Impossibile verificare la risposta. Prova a chiedere informazioni su un passaggio specifico.";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "Dopo ogni affermazione documentata aggiungi [[cite:estratto esatto]] con un breve passaggio univoco e letterale del testo fornito, inclusa la punteggiatura Markdown. Usa al massimo sei citazioni. Ometti le citazioni per le affermazioni prive di riscontro.";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "Dopo ogni affermazione documentata aggiungi [[cite:estratto esatto]] con un breve passaggio univoco e letterale del testo fornito, inclusa la punteggiatura Markdown. Ometti le citazioni per le affermazioni prive di riscontro.";
 "Sharing" = "Condivisione";
 "All documents" = "Tutti i documenti";
 "Sending blocked. Use the lock to change sharing." = "Invio bloccato. Usa il lucchetto per modificare la condivisione.";
@@ -117,7 +117,7 @@
 "PR Comments…" = "Commenti sulla PR…";
 "Review PR Changes…" = "Rivedi modifiche della PR…";
 "Create Pull Request…" = "Crea pull request…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "Scegli fino a 12 file Markdown salvati (512 KB in totale).";
+"Choose saved Markdown files (512 KB total)." = "Scegli file Markdown salvati (512 KB in totale).";
 "Checkpoint saved in memory." = "Punto di controllo salvato in memoria.";
 "Reopen the comparison to refresh it." = "Riapri il confronto per aggiornarlo.";
 "No changes or content available." = "Nessuna modifica o contenuto disponibile.";
@@ -131,7 +131,7 @@
 "Apply Edit" = "Applica modifica";
 "Back to Assistant" = "Torna all’Assistente";
 "analysis.language" = "Esamina il significato in tutte le lingue presenti, anche nei passaggi misti. Scrivi i risultati in italiano. Cita alla lettera e modifica nella lingua originale di ogni passaggio. Le traduzioni equivalenti concordano. Poni una domanda chiara per ogni decisione in sospeso o lacuna, anche implicita. Escludi esempi di richieste, domande retoriche e domande con risposta. Titoli e punteggiatura da soli non dimostrano nulla. Segnala le lingue che non puoi valutare.";
-"local.analysis" = "Fornisci una panoramica in una frase e fino a dodici risultati con estratti esatti. Dai priorità a rischi rilevanti, conflitti, limiti cambiati, decisioni e attività aperte. Se manca un riscontro, fornisci solo la panoramica. Per ogni modifica indica il parametro, il valore precedente, il nuovo valore e l’unità se documentata. Non limitarti a due numeri. Poni una domanda per risultato. Separa le decisioni indipendenti.";
+"local.analysis" = "Fornisci una panoramica in una frase e documenta ogni risultato con un estratto testuale. Dai priorità a rischi rilevanti, conflitti, limiti cambiati, decisioni e attività aperte. Se manca un riscontro, fornisci solo la panoramica. Per ogni modifica indica il parametro, il valore precedente, il nuovo valore e l’unità se documentata. Non limitarti a due numeri. Poni una domanda per risultato. Separa le decisioni indipendenti.";
 "Edit applied. Review Since Checkpoint to recheck." = "Modifica applicata. Usa Rivedi dal punto di controllo per verificare.";
 "Last approved edit in this draft:" = "Ultima modifica approvata in questa bozza:";
 "Current file" = "File attuale";
@@ -157,7 +157,7 @@
 "source.unavailable" = "La fonte è cambiata. Scegli un’altra fonte per continuare.";
 "No assistant available." = "Nessun assistente disponibile.";
 "Preferred assistant unavailable." = "L’assistente preferito non è disponibile.";
-"analysis.citations" = "Per ogni risultato aggiungi sulla stessa riga [[cite:estratto esatto]]. Usa brevi citazioni univoche e letterali, inclusa la punteggiatura Markdown. Usa al massimo 24 citazioni. Ometti le affermazioni prive di riscontro.";
+"analysis.citations" = "Per ogni risultato aggiungi sulla stessa riga [[cite:estratto esatto]]. Usa brevi citazioni univoche e letterali, inclusa la punteggiatura Markdown. Ometti le affermazioni prive di riscontro.";
 "model.name" = "Modello";
 "model.options" = "Modello e ragionamento";
 "model.default" = "Predefinito del fornitore";

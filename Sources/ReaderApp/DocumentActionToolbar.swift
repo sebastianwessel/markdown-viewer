@@ -54,6 +54,38 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         menu.autoenablesItems = false
         guard let reader else { return }
+        if reader.exploreActive || reader.exploreAvailable {
+            let resume = reader.relatedPassages.hasWorkspace && !reader.exploreActive
+            let title = passageString(reader.exploreInspectorVisible ? "close" : resume ? "resume" : "related")
+            let explore = menu.addItem(
+                withTitle: title, action: #selector(ReaderWindow.toggleExploreInspector(_:)), keyEquivalent: "")
+            explore.image = NSImage(systemSymbolName: "safari", accessibilityDescription: title)
+            explore.target = reader
+            explore.isHidden = false
+            menu.addItem(.separator())
+        }
+        sharingPicker = nil
+        if reader.writer == nil {
+            appendSavedFileActions(to: menu, reader: reader)
+            menu.addItem(.separator())
+        }
+        let choices = ReadingPreferences.shared.makeAppearanceMenu()
+        let appearance = menu.addItem(withTitle: choices.title, action: nil, keyEquivalent: "")
+        appearance.isHidden = false
+        appearance.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: nil)
+        appearance.submenu = choices
+
+        guard reader.writer == nil else { return }
+        let info = menu.addItem(
+            withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
+            keyEquivalent: "")
+        info.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
+        info.target = reader
+        info.isEnabled = reader.validateMenuItem(info)
+        if !info.isEnabled { info.toolTip = localized("properties.unavailable") }
+    }
+
+    private func appendSavedFileActions(to menu: NSMenu, reader: ReaderWindow) {
         let original = reader.availableOriginalURL
         let edit = Self.editorItem()
         menu.addItem(edit)
@@ -69,19 +101,5 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
 
         sharingPicker = original.map { NSSharingServicePicker(items: [$0]) }
         menu.addItem(Self.shareItem(using: sharingPicker))
-
-        menu.addItem(.separator())
-        let choices = ReadingPreferences.shared.makeAppearanceMenu()
-        let appearance = menu.addItem(withTitle: choices.title, action: nil, keyEquivalent: "")
-        appearance.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: nil)
-        appearance.submenu = choices
-
-        let info = menu.addItem(
-            withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
-            keyEquivalent: "")
-        info.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
-        info.target = reader
-        info.isEnabled = reader.validateMenuItem(info)
-        if !info.isEnabled { info.toolTip = localized("properties.unavailable") }
     }
 }

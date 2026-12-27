@@ -273,7 +273,7 @@ extension GitSnapshotConsistencyTests {
         try await waitForOverview(overview)
         let approved = overview.preview.compactMap(\.prompt)
         XCTAssertEqual(overview.preview.count, 3)
-        XCTAssertEqual(approved.count, 2)
+        XCTAssertEqual(approved.count, overview.preview.count)
         XCTAssertTrue(overview.answers.isEmpty)
         overview.stop()
         XCTAssertTrue(overview.preview.isEmpty)
@@ -284,6 +284,12 @@ extension GitSnapshotConsistencyTests {
             XCTAssertTrue(approved.contains(prompt))
             XCTAssertFalse(prompt.contains("Never put this"))
             XCTAssertFalse(prompt.contains("Private code"))
+            if prompt.contains("Large.md") {
+                XCTAssertTrue(prompt.contains(String(repeating: "large ", count: 1200)))
+                XCTAssertFalse(prompt.contains("Plan.md"))
+                XCTAssertFalse(prompt.contains("Steps.md"))
+                throw AppleAssistant.Failure.context
+            }
             XCTAssertFalse(prompt.contains("large large"))
             if prompt.contains("Plan.md") {
                 XCTAssertTrue(prompt.contains("-Wait 30 seconds."))

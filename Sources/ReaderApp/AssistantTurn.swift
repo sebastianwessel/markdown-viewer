@@ -45,6 +45,21 @@ struct AssistantTurn {
         }
     }
 
+    /// Validate potentially large answers away from AppKit. Publish the
+    /// completed exchange only after the owner rechecks its active request.
+    @concurrent
+    func verified(
+        _ reply: AssistantInference.Reply, in snapshot: AssistantConversation
+    ) async throws -> (Result, AssistantConversation.Turn)? {
+        try Task.checkCancellation()
+        var copy = snapshot
+        guard let result = try record(reply.text, in: &copy, coverage: reply.coverage),
+            let exchange = copy.turns(scope: scope, provider: provider).last
+        else { return nil }
+        try Task.checkCancellation()
+        return (result, exchange)
+    }
+
     /// Keep model callbacks outside the mutation of the transcript.
     func record(
         _ answer: String, in conversation: inout AssistantConversation,
@@ -57,7 +72,7 @@ struct AssistantTurn {
             // An empty proposal list is a valid request for a human decision.
             // Rejected edits instead need a visible recovery path.
             if result.partial && result.turn.proposals.isEmpty { throw AssistantReply.Failure.unverified }
-            conversation.append(result.turn, scope: scope, provider: provider)
+            guard conversation.append(result.turn, scope: scope, provider: provider) else { return nil }
             if result.turn.proposals.isEmpty {
                 return .clarification(replying.asking(result.turn.answer, after: question))
             }

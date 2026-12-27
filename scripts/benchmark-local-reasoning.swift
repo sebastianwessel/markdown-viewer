@@ -14,8 +14,8 @@ extension LocalEvidenceReasoner {
     struct Questions {
         @Guide(
             description:
-                "The questions the reader actually asked. One short question per requested detail, naming the exact subject. Do not invent extra questions.",
-            .maximumCount(6))
+                "The questions the reader actually asked. One short question per requested detail, naming the exact subject. Do not invent extra questions."
+        )
         var questions: [String]
     }
 

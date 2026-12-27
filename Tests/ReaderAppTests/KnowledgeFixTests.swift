@@ -122,7 +122,7 @@ final class KnowledgeFixTests: XCTestCase {
             old: fix.source.bytes, new: fix.source.bytes, diff: diff)
         func question(_ quote: String, _ body: String = "Welche Einheit gilt hier?") throws -> AssistantFindings.Item {
             let parsed = AssistantEvidence.parse(
-                "[question] " + body + " [[cite:" + quote + "]]", in: diff, analysis: true)
+                "[question] " + body + " [[cite:" + quote + "]]", in: diff)
             let turn = AssistantConversation.Turn(question: "Review", answer: parsed.answer, evidence: parsed.evidence)
             return try XCTUnwrap(AssistantFindings.analysis(turn, source: diff).items.first)
         }

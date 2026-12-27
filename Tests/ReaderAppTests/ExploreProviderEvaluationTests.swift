@@ -465,11 +465,9 @@
             }
             defer { owner.onEditMarkdown = nil }
             func select(_ index: Int) throws {
-                let modes = try XCTUnwrap(
-                    window.toolbar?.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
-                        as? NSToolbarItemGroup)
-                XCTAssertTrue(modes.subitems[index].isEnabled)
-                modes.selectedIndex = index
+                let modes = owner.fileBar.modes
+                XCTAssertTrue(modes.isEnabled(forSegment: index))
+                modes.selectedSegment = index
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(modes.action), to: modes.target, from: modes))
                 window.contentView?.layoutSubtreeIfNeeded()
                 XCTAssertNil(window.attachedSheet)

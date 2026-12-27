@@ -67,6 +67,36 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertFalse(first.current)
     }
 
+    func testLocalFocusStaysWholeAndExternalCheckStopsBeforeAnIncompleteSentence() throws {
+        let context = try sample()
+        let sentence = "The publishing team owns the handbook."
+        let focus = sentence + " " + String(repeating: "確認事項 ", count: 160) + "Local ending."
+        let search = try AssistantProjectSearch.scan(context, focus: focus)
+        let file = try XCTUnwrap(search.matches.first)
+        let local = try AssistantProjectSearch.Check(search, local: true, selection: [file.id])
+        let external = try AssistantProjectSearch.Check(search, local: false, selection: [file.id])
+        XCTAssertTrue(local.prompt.contains(focus))
+        XCTAssertTrue(external.prompt.contains(sentence))
+        XCTAssertFalse(external.prompt.contains("確認事項"))
+        XCTAssertFalse(external.prompt.contains("Local ending"))
+        for check in [local, external] {
+            XCTAssertTrue(check.prompt.contains(file.excerpt))
+            XCTAssertFalse(check.prompt.contains(context.root.path))
+        }
+    }
+
+    func testLongModelResponseRetainsValidReasonsWithoutTrustingExtraIDsOrControlCharacters() throws {
+        let search = try AssistantProjectSearch.scan(sample(), focus: "ATLAS_TIMEOUT")
+        let file = try XCTUnwrap(search.matches.first)
+        let check = try AssistantProjectSearch.Check(search, local: true, selection: [file.id])
+        let detail = String(repeating: "この規則も確認してください。", count: 40)
+        var reasons = (2...40).map { AssistantProjectSearch.Check.Suggestion(id: $0, reason: detail) }
+        reasons.append(.init(id: 1, reason: "Hidden\u{0007}control"))
+        reasons.append(.init(id: 1, reason: detail))
+        let response = String(decoding: try JSONEncoder().encode(reasons), as: UTF8.self)
+        XCTAssertEqual(try check.suggestions(response), [file.id: detail])
+    }
+
     #if !APP_STORE
         func testManualInclusionRechecksGitAndKeepsIgnoredFilesOutOfChat() async throws {
             _ = NSApplication.shared
@@ -514,12 +544,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertNil(chat.project)
         XCTAssertTrue(sheet.selection.isEmpty)
         let file = try XCTUnwrap(sheet.reasons?.keys.first)
-        let available = AssistantProject.maxItems - context.included.count
-        sheet.selection = Set((0..<available).map { context.root.appendingPathComponent("page-\($0).md") })
-        XCTAssertFalse(sheet.canToggle(file))
-        let chosen = try XCTUnwrap(sheet.selection.first)
-        XCTAssertTrue(sheet.canToggle(chosen))
-        sheet.selection.remove(chosen)
+        XCTAssertFalse(sheet.canToggle(context.root.appendingPathComponent("unknown.md")))
         XCTAssertTrue(sheet.canToggle(file))
         sheet.selection = [file]
         try await captureExploreWindow(sheet.window, named: "related-search")

@@ -1,8 +1,8 @@
 "related" = "Explorer";
 "exploreSelection" = "Explorer la sélection";
-"selectionHelp" = "Interrogez l’assistant sur la sélection et jusqu’à 11 passages associés. Utilisez la boussole pour examiner les sources au préalable.";
+"selectionHelp" = "Interrogez l’assistant sur la sélection et les passages associés. Pour vérifier d’abord les sources, choisissez « Plus (…) → Explorer ».";
 "selectionOnlyHelp" = "Demandez à votre assistant d’expliquer uniquement le texte sélectionné. Les autres fichiers ne seront pas consultés.";
-"choosePassage" = "Sélectionnez du texte et choisissez « Explorer » à côté pour demander une explication. Pour vérifier d’abord les sources, utilisez la boussole de la barre d’outils.";
+"choosePassage" = "Sélectionnez du texte et choisissez « Explorer » à côté pour demander une explication. Pour vérifier d’abord les sources, choisissez « Plus (…) → Explorer ».";
 "impact" = "Examiner les répercussions";
 "linked" = "Lien dans ce fichier";
 "backlink" = "Lien vers cette page";
@@ -19,7 +19,7 @@
 "attach" = "Ajouter à l’Assistant";
 "excerpt" = "Passage d’origine";
 "localImpact" = "Vérifiez les passages associés avant de modifier le texte.";
-"capacity" = "Choisissez jusqu’à 12 passages. La taille totale des fichiers ne doit pas dépasser 512 Ko.";
+"capacity" = "La taille totale des fichiers ne doit pas dépasser 512 Ko.";
 "map" = "Carte des liens";
 "showMap" = "Afficher la carte des liens";
 "showList" = "Afficher la liste des passages";

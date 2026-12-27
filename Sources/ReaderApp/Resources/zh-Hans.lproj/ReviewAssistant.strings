@@ -65,7 +65,7 @@
 "Show source" = "显示来源";
 "No matching passage in this view." = "当前视图中没有匹配的段落。";
 "No answer could be verified. Try asking about a specific passage." = "无法验证回答。请尝试针对具体段落提问。";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "每项有依据的陈述后都添加 [[cite:exact excerpt]]，从所给文本中逐字引用简短且唯一的段落，包括 Markdown 标点。最多引用 6 处。没有依据的陈述不加引用。";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "每项有依据的陈述后都添加 [[cite:exact excerpt]]，从所给文本中逐字引用简短且唯一的段落，包括 Markdown 标点。没有依据的陈述不加引用。";
 "Sharing" = "共享";
 "All documents" = "所有文稿";
 "Sending blocked. Use the lock to change sharing." = "已阻止发送。使用锁形按钮更改共享设置。";
@@ -117,7 +117,7 @@
 "PR Comments…" = "拉取请求评论…";
 "Review PR Changes…" = "审查拉取请求更改…";
 "Create Pull Request…" = "创建拉取请求…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "最多选择 12 个已存储的 Markdown 文件（共 512 KB）。";
+"Choose saved Markdown files (512 KB total)." = "选择已存储的 Markdown 文件（合计不超过 512 KB）。";
 "Checkpoint saved in memory." = "检查点已存入内存。";
 "Reopen the comparison to refresh it." = "请重新打开比较以刷新。";
 "No changes or content available." = "没有可用的更改或内容。";
@@ -131,7 +131,7 @@
 "Apply Edit" = "应用编辑";
 "Back to Assistant" = "返回助理";
 "analysis.language" = "审查所有提供语言的含义，包括混合语言的段落。用简体中文撰写发现。按各段的原始语言精确引用并编辑。等义翻译视为一致。每项未决事项或缺失信息都要提出一个明确的问题，即使是隐含的也不例外。排除示例提示词、反问句和已有答案的问题。不能仅凭标题或标点下结论。披露无法评估的语言。";
-"local.analysis" = "用一句话概述，并列出至多 12 项附有精确摘录的发现。优先列出重大风险、冲突、变更的限制、决定和未完成的任务。若没有依据，仅给出概述。每处更改都要说明设置名称、旧值、新值及有依据的单位。切勿只给出一对数字。每项发现只提一个问题。独立的决定分开列出。";
+"local.analysis" = "用一句话概述，并为每项发现附上准确的原文摘录。优先列出重大风险、冲突、变更的限制、决定和未完成的任务。若没有依据，仅给出概述。每处更改都要说明设置名称、旧值、新值及有依据的单位。切勿只给出一对数字。每项发现只提一个问题。独立的决定分开列出。";
 "Edit applied. Review Since Checkpoint to recheck." = "已应用编辑。选择“审查检查点后的更改”以重新检查。";
 "Last approved edit in this draft:" = "此草稿中上次批准的编辑：";
 "Current file" = "当前文件";
@@ -157,7 +157,7 @@
 "source.unavailable" = "此来源已更改。请选择其他来源以继续。";
 "No assistant available." = "没有可用的助理。";
 "Preferred assistant unavailable." = "首选助理不可用。";
-"analysis.citations" = "每项发现须在同一行使用 [[cite:exact excerpt]] 提供依据。逐字引用含 Markdown 标点的简短、唯一的原文。最多引用 24 处。省略没有依据的陈述。";
+"analysis.citations" = "每项发现须在同一行使用 [[cite:exact excerpt]] 提供依据。逐字引用含 Markdown 标点的简短、唯一的原文。省略没有依据的陈述。";
 "model.name" = "模型";
 "model.options" = "模型和推理";
 "model.default" = "提供商默认设置";

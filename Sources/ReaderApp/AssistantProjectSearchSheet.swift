@@ -27,7 +27,11 @@ final class AssistantProjectSearchSheet: ObservableObject {
     var needsRefresh: Bool { problem == .filesChanged || problem == .failed }
     private var usable: Bool { operation == nil && !needsRefresh && problem != .sourceChanged }
     @Published private var droppedSelection = false
-    @Published var selection = Set<URL>()
+    private var sizes = [URL: Int]()
+    private var selectedBytes = 0
+    @Published var selection = Set<URL>() {
+        didSet { selectedBytes = selection.reduce(0) { $0 + (sizes[$1] ?? 0) } }
+    }
     @Published var filter = ""
     private var focus: String?
 
@@ -74,6 +78,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                 let (result, retained) = try await Self.scan(
                     context, focus: focus, previous: previous, choices: choices)
                 try Task.checkCancellation()
+                sizes = Dictionary(result.matches.map { ($0.id, $0.bytes.count) }, uniquingKeysWith: max)
                 if previous != nil {
                     selection = retained
                     droppedSelection = selection.count < choices.count
@@ -95,9 +100,8 @@ final class AssistantProjectSearchSheet: ObservableObject {
         let result = try Search.scan(context, focus: focus)
         if let previous, result.checkout != previous.checkout { throw Problem.sourceChanged }
         // A matching path alone cannot carry permission to use changed text.
-        let retained = result.matches.filter { match in
-            choices.contains { $0.id == match.id && $0.bytes == match.bytes }
-        }
+        let prior = Dictionary(choices.map { ($0.id, $0.bytes) }, uniquingKeysWith: { first, _ in first })
+        let retained = result.matches.filter { prior[$0.id] == $0.bytes }
         if !retained.isEmpty {
             try await Search.validate(retained, checkout: result.checkout, in: context)
         }
@@ -205,7 +209,8 @@ final class AssistantProjectSearchSheet: ObservableObject {
     var includedCount: Int { selection.count + context.included.count }
 
     func canToggle(_ id: URL) -> Bool {
-        usable && (selection.contains(id) || includedCount < AssistantProject.maxItems)
+        guard usable, let search, let size = sizes[id] else { return false }
+        return selection.contains(id) || size <= search.availableBytes - selectedBytes
     }
 
     func add() {
@@ -349,9 +354,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                         }
                     }
                     HStack {
-                        if model.usable
-                            && (!model.selection.isEmpty || model.includedCount >= AssistantProject.maxItems)
-                        {
+                        if model.usable && !model.selection.isEmpty {
                             Text(relatedString("limit", model.includedCount)).font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -364,7 +367,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                         } else if model.usable, let search = model.search, !search.matches.isEmpty {
                             Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(model.selection.isEmpty || model.includedCount > AssistantProject.maxItems)
+                                .disabled(model.selection.isEmpty || model.selectedBytes > search.availableBytes)
                                 .keyboardShortcut(.defaultAction)
                         }
                     }

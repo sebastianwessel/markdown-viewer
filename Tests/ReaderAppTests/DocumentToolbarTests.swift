@@ -58,7 +58,6 @@ final class DocumentToolbarTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Field-Notes.md")
         let owner = try ReaderWindow(url: url)
         defer { owner.close() }
-        let window = try XCTUnwrap(owner.window)
         app.updateDocumentMenus(for: owner)
         XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
         XCTAssertEqual(save.keyEquivalent, "s")
@@ -76,15 +75,14 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertFalse(save.isHidden || source.isHidden || format.isHidden)
         XCTAssertTrue(save.target === writer)
         XCTAssertTrue(source.target === writer)
-        let mode = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "writingStyle" } as? NSToolbarItemGroup)
+        let mode = owner.fileBar.style
         for live in [true, false, true] {
             if live != writer.live {
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(source.action), to: source.target, from: source))
             }
             XCTAssertTrue(writer.validateMenuItem(source))
             XCTAssertEqual(source.title, writingString(live ? "sourceMode" : "liveMode"))
-            XCTAssertEqual(mode.selectedIndex, live ? 0 : 1)
+            XCTAssertEqual(mode.selectedSegment, live ? 0 : 1)
         }
         let go = try XCTUnwrap(menu.item(withTitle: localized("Go"))?.submenu)
         let comments = try XCTUnwrap(go.item(withTitle: ReaderWorkspaceDestination.comments.title))
@@ -606,30 +604,25 @@ final class DocumentToolbarTests: XCTestCase {
         let toolbar = try XCTUnwrap(reader.window?.toolbar)
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
         XCTAssertFalse(ids.contains("openPullRequest"))
-        let modes = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.compareID } as? NSToolbarItemGroup)
-        XCTAssertEqual(ids.prefix(4), ["filesSidebar", "history", "documentPath", "compareDocument"])
-        XCTAssertTrue(modes.subitems.allSatisfy { $0.image != nil && !$0.label.isEmpty })
-        XCTAssertEqual(modes.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
-        XCTAssertEqual(modes.selectedIndex, 0)
+        let modes = reader.fileBar.modes
+        XCTAssertEqual(ids.prefix(3), ["filesSidebar", "history", "documentPath"])
+        XCTAssertTrue(Set(ids).isDisjoint(with: ["compareDocument", "askAssistant", "addComment", "explorePassage"]))
+        XCTAssertFalse(modes.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(modes.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.selectedSegment, 0)
         let destinations = try XCTUnwrap(
             toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
         XCTAssertEqual(
             destinations.subitems.map(\.label),
             [ReaderWorkspaceDestination.work.title, ReaderWorkspaceDestination.comments.title])
         XCTAssertTrue(toolbar.centeredItemIdentifiers.contains(destinations.itemIdentifier))
-        XCTAssertFalse(toolbar.centeredItemIdentifiers.contains(modes.itemIdentifier))
         XCTAssertEqual(destinations.selectedIndex, 0)
-        XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
         XCTAssertTrue(DocumentActionToolbar.moreItem(in: try XCTUnwrap(reader.window)) === more)
         XCTAssertFalse(more.showsIndicator)
         XCTAssertNotNil(more.image)
         XCTAssertEqual(more.label, localized("More"))
-        let comment = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "addComment" }?.image)
-        let chat = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" }?.image)
-        XCTAssertNotEqual(chat.tiffRepresentation, comment.tiffRepresentation)
         XCTAssertEqual(more.menu.numberOfItems, 5)
         let overflow = try XCTUnwrap(more.menuFormRepresentation?.submenu)
         func check(_ menu: NSMenu, original: Bool, properties: Bool) throws {

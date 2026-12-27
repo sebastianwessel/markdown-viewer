@@ -35,6 +35,61 @@ final class AssistantReplyTests: XCTestCase {
         Change(file: file, before: before ?? line, after: after ?? fix, reason: "Make the duration explicit.")
     }
 
+    func testReviewAndPreviewPreserveAllApprovedEditsAndTheirCompleteConditions() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "What changed?", anchor: line, canEdit: true))
+        let summary = String(repeating: "各作業の注意事項を確認してください。", count: 25) + "本文のみ変更する。"
+        let reason = String(repeating: "Preserve the previous version for reference. ", count: 15) + "Leave the index."
+        let paragraph = String(repeating: "Grüße aus der Bibliothek. ", count: 350)
+        let changes = (1...30).map { number in
+            Change(
+                file: 1, before: "Rule (\(number))", after: number == 1 ? paragraph : "Regel (\(number))",
+                reason: number == 1 ? reason : "Translate the wording.")
+        }
+        let source = changes.map(\.before).joined(separator: "\n")
+        let response = AssistantReply.Response(summary: summary, changes: changes)
+        let output = String(decoding: try JSONEncoder().encode(response), as: UTF8.self)
+        let preview = AssistantPreview.edits(output, names: ["Guide.md"])
+        XCTAssertTrue(preview.hasPrefix(summary))
+        XCTAssertTrue(preview.contains(reason))
+        XCTAssertTrue(preview.contains(paragraph))
+        XCTAssertTrue(preview.hasSuffix("Regel (30)"))
+        let result = try reply.review(output, answer: answer, source: source, project: nil)
+        XCTAssertFalse(result.partial)
+        XCTAssertTrue(result.turn.answer.hasPrefix(summary))
+        XCTAssertTrue(result.turn.answer.contains(reason))
+        XCTAssertEqual(result.turn.evidence.map(\.quote), changes.map(\.before))
+        let findings = AssistantFindings.analysis(result.turn, source: source)
+        XCTAssertEqual(findings.items.compactMap(\.replacement), changes.map(\.after))
+        let edits = zip(result.turn.evidence, changes.map(\.after))
+        let verified = try XCTUnwrap(
+            AssistantFileEdit(
+                edits: Array(edits), source: source, number: 1, markerRange: .init(location: 0, length: 0)))
+        XCTAssertEqual(verified.replacement, changes.map(\.after).joined(separator: "\n"))
+    }
+
+    func testStoppedPreviewDoesNotCutOffTheCompletedResponse() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "Which version?", anchor: line, canEdit: true))
+        let text = String(repeating: "資料", count: AssistantStream.previewByteBudget / 6 + 1)
+        let output = try json([change(1, after: text)])
+        XCTAssertTrue(AssistantPreview.edits(output, names: ["Guide.md"]).isEmpty)
+        let result = try reply.review(output, answer: answer, source: line, project: nil)
+        XCTAssertFalse(result.partial)
+        XCTAssertEqual(result.turn.proposals[1], text)
+    }
+
+    func testRevisingOneProposalKeepsEveryUnrelatedSuggestionFromEarlierAnswers() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "Translate?", anchor: line, canEdit: true))
+        let edits = (1...300).map { change(1, before: "Item (\($0))", after: "Artikel (\($0))") }
+        let source = edits.map(\.before).joined(separator: "\n")
+        let model = AssistantOverview()
+        for batch in [edits, [change(1, before: "Item (1)", after: "Eintrag (1)")]] {
+            let result = try reply.review(json(batch), answer: answer, source: source, project: nil)
+            model.reviewProposals(result.turn, source: source, project: nil, partial: result.partial)
+        }
+        XCTAssertFalse(model.findings.partial)
+        XCTAssertEqual(model.findings.items.compactMap(\.replacement), ["Eintrag (1)"] + edits.dropFirst().map(\.after))
+    }
+
     func testReplyResolvesIdenticalLinesWithinTheChosenFileAndRejectsUnsafeSuggestions() throws {
         let urls = try fixtures()
         let project = try XCTUnwrap(AssistantProject([urls.first, urls.other]))

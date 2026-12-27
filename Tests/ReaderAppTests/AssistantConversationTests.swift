@@ -72,7 +72,7 @@ final class AssistantConversationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let urls = try (1...AssistantProject.maxItems).map { index in
+        let urls = try (1...17).map { index in
             let url = root.appendingPathComponent("Leitfaden-\(index).md")
             try "若者を支援する。".write(to: url, atomically: true, encoding: .utf8)
             return url
@@ -146,14 +146,14 @@ final class AssistantConversationTests: XCTestCase {
         XCTAssertTrue(fresh.turns(scope: .diff, provider: .external(.claude)).isEmpty)
     }
 
-    func testOnlySixNewestTurnsAreSentInChronologicalOrderWhileTranscriptRemainsLonger() {
+    func testLongTranscriptPreservesTheExternalDisclosureBoundary() {
         var chat = AssistantConversation(markdown: "Document body", diff: nil, selection: nil)
         for index in 1...62 {
             chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .external(.codex))
         }
         let visible = chat.turns(scope: .document, provider: .external(.codex))
-        XCTAssertEqual(visible.count, 60)
-        XCTAssertEqual(visible.first?.question, "q[3]")
+        XCTAssertEqual(visible.count, 62)
+        XCTAssertEqual(visible.first?.question, "q[1]")
         let prompt = chat.prompt("Next?", scope: .document, provider: .external(.codex))
         XCTAssertFalse(prompt.contains("q[56]"))
         XCTAssertFalse(prompt.contains("a[56]"))

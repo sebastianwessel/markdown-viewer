@@ -65,7 +65,7 @@
 "Show source" = "إظهار المصدر";
 "No matching passage in this view." = "لا يوجد مقطع مطابق في هذا العرض.";
 "No answer could be verified. Try asking about a specific passage." = "تعذّر التحقق من أي إجابة. حاول السؤال عن مقطع محدد.";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "أضف بعد كل ادعاء مدعوم [[cite:exact excerpt]] مع مقطع قصير وفريد منقول حرفيًا من النص المقدّم، بما في ذلك علامات Markdown. استخدم ستة استشهادات على الأكثر. لا تضف استشهادات للادعاءات غير المدعومة.";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "أضف بعد كل ادعاء مدعوم [[cite:exact excerpt]] مع مقطع قصير وفريد منقول حرفيًا من النص المقدّم، بما في ذلك علامات Markdown. لا تضف استشهادات للادعاءات غير المدعومة.";
 "Sharing" = "المشاركة";
 "All documents" = "كل المستندات";
 "Sending blocked. Use the lock to change sharing." = "الإرسال محظور. استخدم رمز القفل لتغيير إعداد المشاركة.";
@@ -117,7 +117,7 @@
 "PR Comments…" = "تعليقات طلب السحب…";
 "Review PR Changes…" = "مراجعة تغييرات طلب السحب…";
 "Create Pull Request…" = "إنشاء طلب سحب…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "اختر حتى 12 ملف Markdown محفوظًا (512 كيلوبايت إجمالًا).";
+"Choose saved Markdown files (512 KB total)." = "اختر ملفات Markdown محفوظة (512 كيلوبايت إجمالًا).";
 "Checkpoint saved in memory." = "حُفظت نقطة التحقق في الذاكرة.";
 "Reopen the comparison to refresh it." = "أعد فتح المقارنة لتحديثها.";
 "No changes or content available." = "لا توجد تغييرات أو محتوى متاح.";
@@ -131,7 +131,7 @@
 "Apply Edit" = "تطبيق التعديل";
 "Back to Assistant" = "العودة إلى المساعد";
 "analysis.language" = "راجع المعنى في جميع اللغات المقدّمة، بما فيها المقاطع المختلطة. اكتب النتائج بالعربية. اقتبس حرفيًا وعدّل كل مقطع بلغته الأصلية. الترجمات المتكافئة متّفقة. اطرح سؤالًا واضحًا لكل قرار معلّق أو نقص ولو كان ضمنيًا. استبعد أمثلة الطلبات والأسئلة البلاغية والمجاب عنها. العناوين وعلامات الترقيم وحدها لا تثبت شيئًا. اذكر أي لغة لا تستطيع تقييمها.";
-"local.analysis" = "قدّم نظرة عامة في جملة واحدة وما يصل إلى اثنتي عشرة نتيجة مع مقاطع حرفية. أعطِ الأولوية للمخاطر الجوهرية والتعارضات والحدود المتغيّرة والقرارات والمهام المفتوحة. اكتفِ بالنظرة العامة إن لم يثبت أي منها. اذكر اسم الإعداد وقيمته السابقة والجديدة وأي وحدة مثبتة لكل تغيير. لا تكتفِ برقمين مجردين. اطرح سؤالًا واحدًا لكل نتيجة. افصل القرارات المستقلة.";
+"local.analysis" = "قدّم نظرة عامة في جملة واحدة وادعم كل نتيجة باقتباس حرفي. أعطِ الأولوية للمخاطر الجوهرية والتعارضات والحدود المتغيّرة والقرارات والمهام المفتوحة. اكتفِ بالنظرة العامة إن لم يثبت أي منها. اذكر اسم الإعداد وقيمته السابقة والجديدة وأي وحدة مثبتة لكل تغيير. لا تكتفِ برقمين مجردين. اطرح سؤالًا واحدًا لكل نتيجة. افصل القرارات المستقلة.";
 "Edit applied. Review Since Checkpoint to recheck." = "طُبّق التعديل. اختر «مراجعة ما بعد نقطة التحقق» لإعادة الفحص.";
 "Last approved edit in this draft:" = "آخر تعديل معتمد في هذه المسودة:";
 "Current file" = "الملف الحالي";
@@ -157,7 +157,7 @@
 "source.unavailable" = "تغيّر هذا المصدر. اختر مصدرًا آخر للمتابعة.";
 "No assistant available." = "لا يوجد مساعد متاح.";
 "Preferred assistant unavailable." = "المساعد المفضّل غير متاح.";
-"analysis.citations" = "ادعم كل نتيجة في السطر نفسه باستخدام [[cite:exact excerpt]]. استخدم اقتباسات حرفية قصيرة وفريدة تشمل علامات Markdown. استخدم 24 استشهادًا على الأكثر. احذف الادعاءات غير المدعومة.";
+"analysis.citations" = "ادعم كل نتيجة في السطر نفسه باستخدام [[cite:exact excerpt]]. استخدم اقتباسات حرفية قصيرة وفريدة تشمل علامات Markdown. احذف الادعاءات غير المدعومة.";
 "model.name" = "النموذج";
 "model.options" = "النموذج والاستدلال";
 "model.default" = "الإعداد الافتراضي للمزوّد";

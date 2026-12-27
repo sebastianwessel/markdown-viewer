@@ -1043,7 +1043,6 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     private func fits(_ chosen: Set<Int>) -> Bool {
         let scope = pinned && !rows.isEmpty ? chosen.union([0]) : chosen
-        guard scope.count <= AssistantProject.maxItems else { return false }
         var seen = Set<URL>()
         return scope.reduce(0) { $0 + (seen.insert(rows[$1].url).inserted ? rows[$1].bytes.count : 0) }
             <= AssistantProject.maxBytes

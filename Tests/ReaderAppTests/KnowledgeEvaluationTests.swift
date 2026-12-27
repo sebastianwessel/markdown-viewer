@@ -159,10 +159,9 @@ final class KnowledgeEvaluationTests: XCTestCase {
             XCTAssertEqual(repeatedChoices, selected)
             XCTAssertEqual(RelatedPassageIndex.exploreRows(in: repeated), automatic)
             XCTAssertTrue(automatic.isSuperset(of: selected))
-            XCTAssertLessThan(automatic.count, AssistantProject.maxItems)
+            XCTAssertTrue(automatic.allSatisfy(rows.indices.contains))
             XCTAssertFalse(automatic.contains(0))
             XCTAssertEqual(try evidenceID(pin), test.location)
-            XCTAssertLessThanOrEqual(selected.count, 3)
             let identifiers = try rows.map(evidenceID)
             XCTAssertTrue(selected.allSatisfy { rows.indices.contains($0) && $0 != 0 })
             let checked = Set(

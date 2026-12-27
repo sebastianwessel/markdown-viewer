@@ -18,7 +18,7 @@ final class DocumentReviewSession: NSViewController {
         reviewSurface.setAccessibilityHidden(covered)
     }
 
-    func installAccessories(on pane: NSSplitViewItem) {
+    func installAccessories(on pane: NSSplitViewItem, fileBar: DocumentFileBar) {
         let top = NSSplitViewItemAccessoryViewController()
         let bottom = NSSplitViewItemAccessoryViewController()
         for accessory in [top, bottom] {
@@ -32,6 +32,7 @@ final class DocumentReviewSession: NSViewController {
             bottom.preferredScrollEdgeEffectStyle = .soft
         }
         accessories = (top.view, bottom.view)
+        header.installFileBar(fileBar)
         pane.addTopAlignedAccessoryViewController(top)
         pane.addBottomAlignedAccessoryViewController(bottom)
     }

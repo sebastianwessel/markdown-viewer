@@ -6,45 +6,63 @@ extension RelatedPassageIndex {
     /// (for example “timeout”) is insufficient to widen the scope.
     static func exploreRows(in rows: [RelatedPassage]) -> Set<Int> {
         guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return [] }
-        let shortlist = strongestRows(in: rows)
-        var chosen = shortlist.selected
-        var files = Set<URL>()
-        var remaining = AssistantProject.maxBytes - pin.bytes.count
-        for index in chosen where files.insert(rows[index].url).inserted {
-            remaining -= rows[index].bytes.count
-        }
+        var shortlist = strongestRows(in: rows, pin: pin)
         let focus = PassageQuery.Words(String(decoding: pin.quote.utf8.prefix(8192), as: UTF8.self))
             .terms.filter { $0.contains(where: \.isLetter) }
-        var seen = Set(chosen.map { normalized(rows[$0].quote) })
-        seen.insert(normalized(pin.quote))
         for index in rows.indices.dropFirst() {
-            if chosen.count + 1 >= AssistantProject.maxItems { break }
             let item = rows[index]
             // Do not fill spare space with historical rules. A strong match
             // can still be useful, and the full local list remains available.
-            guard index != shortlist.excluded, !chosen.contains(index), !item.isRetired, item.scopeEvidence != .manual,
+            guard index != shortlist.excluded, !shortlist.selected.contains(index), !item.isRetired,
+                item.scopeEvidence != .manual,
                 item.reason != .selection,
                 item.reason != .ambiguous,
                 item.url != pin.url, item.score > 0, item.range.length > 0, item.isBodyEvidence,
-                !item.quote.contains("]("), !item.quote.contains("[["),
-                files.contains(item.url) || item.bytes.count <= remaining
+                !item.quote.contains("]("), !item.quote.contains("[[")
             else { continue }
             if item.scopeEvidence == .standard {
                 guard item.supportsTask else { continue }
                 let shared = focus.intersection(PassageQuery.Words(item.quote).terms)
                 guard shared.count >= 2 || (item.reason == .semantic && item.score >= 9) else { continue }
             }
-            guard
-                chosen.allSatisfy({
-                    let other = rows[$0]
-                    return item.url != other.url
-                        || (item.bytes == other.bytes && NSIntersectionRange(item.range, other.range).length == 0)
-                }), seen.insert(normalized(item.quote)).inserted
-            else { continue }
-            if files.insert(item.url).inserted { remaining -= item.bytes.count }
-            chosen.insert(index)
+            shortlist.include(item, at: index)
         }
-        return chosen
+        return shortlist.selected
+    }
+
+    /// The budget belongs to saved snapshots, not to the number of excerpts.
+    /// Track ranges per file so unrelated files never need pairwise checks.
+    private struct Shortlist {
+        var selected = Set<Int>()
+        var excluded: Int?
+        var remaining: Int
+        var texts: Set<String>
+        var snapshots = [URL: Data]()
+        var ranges = [URL: IndexSet]()
+
+        init(pin: RelatedPassage) {
+            remaining = AssistantProject.maxBytes - pin.bytes.count
+            texts = [normalized(pin.quote)]
+        }
+
+        mutating func include(_ item: RelatedPassage, at index: Int) {
+            guard item.range.location >= 0, item.range.length > 0,
+                item.range.length <= item.bytes.count - item.range.location
+            else { return }
+            let range = item.range.location..<NSMaxRange(item.range)
+            if let bytes = snapshots[item.url] {
+                guard bytes == item.bytes, ranges[item.url]?.intersects(integersIn: range) != true else { return }
+            } else if item.bytes.count > remaining {
+                return
+            }
+            guard texts.insert(normalized(item.quote)).inserted else { return }
+            if snapshots[item.url] == nil {
+                snapshots[item.url] = item.bytes
+                remaining -= item.bytes.count
+            }
+            ranges[item.url, default: []].insert(integersIn: range)
+            selected.insert(index)
+        }
     }
 
     private static func normalized(_ text: String) -> String {
@@ -54,13 +72,12 @@ extension RelatedPassageIndex {
     /// Return indices only. Ranking never extends the pinned quote, checks a
     /// box, reads a file or sends a request. Manual selection stays independent.
     static func suggestedRows(in rows: [RelatedPassage]) -> Set<Int> {
-        strongestRows(in: rows).selected
+        guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return [] }
+        return strongestRows(in: rows, pin: pin).selected
     }
 
-    private static func strongestRows(in rows: [RelatedPassage]) -> (selected: Set<Int>, excluded: Int?) {
-        guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return ([], nil) }
-        var remaining = AssistantProject.maxBytes - pin.bytes.count
-        guard remaining > 0 else { return ([], nil) }
+    private static func strongestRows(in rows: [RelatedPassage], pin: RelatedPassage) -> Shortlist {
+        var result = Shortlist(pin: pin)
         // The list can hold hundreds of candidates. Tokenize the bounded
         // focus at most once and only when a shared measurement needs a check.
         let focus = String(decoding: pin.quote.utf8.prefix(8192), as: UTF8.self)
@@ -82,15 +99,11 @@ extension RelatedPassageIndex {
             let shared = terms.intersection(PassageQuery.Words(item.quote).terms)
             return shared.contains { $0.contains(where: \.isLetter) && !evidence.lowercased().contains($0) }
         }
-        var seen = Set([normalized(pin.quote)])
-        var documents = Set<URL>()
-        var chosen = Set<Int>()
         let ranked = rows.indices.dropFirst().sorted {
             rows[$0].score == rows[$1].score ? $0 < $1 : rows[$0].score > rows[$1].score
         }
         let links = ranked.filter { rows[$0].reason == .linked }
         var fallback: Int?
-        var additional = [Int]()
         for i in ranked {
             let item = rows[i]
             guard item.url != pin.url, item.range.length > 0, item.score > 0 else { continue }
@@ -107,48 +120,25 @@ extension RelatedPassageIndex {
             case .possible: guard item.score >= 10 else { continue }
             case .semantic: guard item.score >= 9 else { continue }
             }
-            if documents.contains(item.url) {
-                additional.append(i)
-                continue
-            }
-            guard item.bytes.count <= remaining, supportsSelection(item),
-                seen.insert(normalized(item.quote)).inserted
-            else { continue }
-            documents.insert(item.url)
-            remaining -= item.bytes.count
-            chosen.insert(i)
-            if chosen.count == 3 { return (chosen, nil) }
+            if supportsSelection(item) { result.include(item, at: i) }
         }
-        if chosen.isEmpty, let fallback {
-            let item = rows[fallback]
-            if item.bytes.count <= remaining, supportsSelection(item), !seen.contains(normalized(item.quote)) {
-                chosen.insert(fallback)
-            }
+        if result.selected.isEmpty, let fallback, supportsSelection(rows[fallback]) {
+            result.include(rows[fallback], at: fallback)
         }
-        for i in additional {
-            let item = rows[i]
-            guard
-                chosen.allSatisfy({ index in
-                    let other = rows[index]
-                    return other.url != item.url
-                        || (other.bytes == item.bytes && NSIntersectionRange(other.range, item.range).length == 0)
-                }), supportsSelection(item), seen.insert(normalized(item.quote)).inserted
-            else { continue }
-            chosen.insert(i)
-            if chosen.count == 3 { break }
-        }
-        // Only a second passage from the same document can be displaced.
-        // Compare the final shortlist symmetrically, regardless of score order.
-        if chosen.count == 3, documents.count == 2 {
-            let groups = Dictionary(grouping: chosen) { rows[$0].url }
+
+        // Disambiguate only when one source can settle a competing pair.
+        // Conflicting guidance across multiple independent sources stays visible.
+        if result.snapshots.count == 2, result.selected.count == 3 {
+            let groups = Dictionary(grouping: result.selected) { rows[$0].url }
             if let pair = groups.values.first(where: { $0.count == 2 }),
-                let context = chosen.subtracting(pair).first,
+                let context = result.selected.subtracting(pair).first,
                 let weaker = competingRule(pair, in: rows, context: rows[context], focus: terms)
             {
-                return (chosen.subtracting([weaker]), weaker)
+                result.selected.remove(weaker)
+                result.excluded = weaker
             }
         }
-        return (chosen, nil)
+        return result
     }
 
     /// A first source can name the subject of a second question. If two

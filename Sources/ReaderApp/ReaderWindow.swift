@@ -34,9 +34,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         toolbarController.refreshWorkspace()
         writingChanged?()
     }
-    private lazy var toolbarController = ReaderToolbar(
-        reader: self, files: contents, find: find, ask: #selector(askAssistant),
-        comment: { [weak self] in self?.review?.makeCommentItem(identifier: $0) })
+    let fileBar = DocumentFileBar()
+    private lazy var toolbarController = ReaderToolbar(reader: self, files: contents, find: find)
     private let properties = DocumentPropertiesToolbar()
     private lazy var find = DocumentFindToolbar { [weak self] in self?.findTarget }
     // Explore keeps its underlying reader, draft or comparison alive.
@@ -268,7 +267,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         reader.showsInlineDocumentProperties = false
         split.addSplitViewItem(contents)
         let documentPane = NSSplitViewItem(viewController: comparison)
-        comparison.installAccessories(on: documentPane)
+        comparison.installAccessories(on: documentPane, fileBar: fileBar)
         inspector = ReaderInspector(split: split, document: documentPane, files: contents)
         documentPane.minimumThickness = 310
         documentPane.holdingPriority = .defaultLow
@@ -817,8 +816,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private func updateModeToolbar() {
-        toolbarController.switchMode(
-            canGoBack: history.canGoBack || backTab != nil, canGoForward: history.canGoForward || forwardTab != nil)
+        toolbarController.switchMode()
         updateReturnTitle()
         writer?.updateWritingToolbar()
         updatePullToolbar()
@@ -1408,8 +1406,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func refreshModePicker() {
-        toolbarController.refreshModes(
-            canEdit: canEditMarkdown, updatePull: updatePullToolbar)
+        fileBar.update(for: self, canEdit: canEditMarkdown)
+        toolbarController.refreshModes()
     }
 
     private func updateFolderReviewAction() {
@@ -1475,8 +1473,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     @objc func toggleChanges(_ sender: Any?) {
         defer { refreshModePicker() }
-        if let group = sender as? NSToolbarItemGroup {
-            guard let choice = toolbarController.choice(in: group) else { return }
+        if let group = sender as? NSSegmentedControl {
+            guard workspaceDestination == .work, let choice = fileBar.choice(in: group) else { return }
             guard choice != mode else { return }
             if writer != nil { return showDraftMode(choice) }
             if choice == .edit { return editMarkdown(nil) }
@@ -1642,7 +1640,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let current = documentURL ?? treeRoot
         toolbarController.updatePath(
             current, root: treeRoot, canGoBack: history.canGoBack || backTab != nil,
-            canGoForward: history.canGoForward || forwardTab != nil, savedUntitled: updateModeToolbar)
+            canGoForward: history.canGoForward || forwardTab != nil)
     }
 
     @objc func goBack(_ sender: Any?) {
@@ -3103,10 +3101,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var sidebarTitle: String { toolbarController.sidebarTitle }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        if item.itemIdentifier == ReaderToolbar.assistantID { return canAsk }
-        if item.itemIdentifier == ReaderToolbar.compareID {
-            return window?.attachedSheet == nil && (documentURL != nil || writer != nil)
-        }
         if item.itemIdentifier == ReaderToolbar.sidebarID, item.label != sidebarTitle {
             item.label = sidebarTitle
             item.toolTip = sidebarTitle
@@ -3226,8 +3220,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func windowDidEndSheet(_ notification: Notification) {
-        guard pendingBranchRefresh != nil || pendingSaveRefresh != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.refreshSavedDocument() }
+        // AppKit still reports the closing sheet during this notification.
+        // Re-enable document controls only once that sheet has detached.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if pendingBranchRefresh != nil || pendingSaveRefresh != nil { refreshSavedDocument() }
+            refreshModePicker()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -65,7 +65,7 @@
 "Show source" = "Quelle anzeigen";
 "No matching passage in this view." = "Keine passende Stelle in dieser Ansicht.";
 "No answer could be verified. Try asking about a specific passage." = "Keine Antwort überprüfbar. Frage nach einer bestimmten Textstelle.";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "Ergänze nach jeder belegten Aussage [[cite:exakter Auszug]] mit einer kurzen, eindeutigen, wörtlichen Passage aus dem bereitgestellten Text einschließlich Markdown-Zeichen. Verwende höchstens sechs Belege. Lasse Belege bei unbelegten Aussagen weg.";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "Ergänze nach jeder belegten Aussage [[cite:exakter Auszug]] mit einer kurzen, eindeutigen, wörtlichen Passage aus dem bereitgestellten Text einschließlich Markdown-Zeichen. Lasse Belege bei unbelegten Aussagen weg.";
 "Sharing" = "Freigabe";
 "All documents" = "Alle Dokumente";
 "Sending blocked. Use the lock to change sharing." = "Senden blockiert. Freigabe über das Schloss ändern.";
@@ -117,7 +117,7 @@
 "PR Comments…" = "PR-Kommentare…";
 "Review PR Changes…" = "PR-Änderungen prüfen…";
 "Create Pull Request…" = "Pull Request erstellen…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "Wähle bis zu 12 gespeicherte Markdown-Dateien (insgesamt 512 KB).";
+"Choose saved Markdown files (512 KB total)." = "Wähle gespeicherte Markdown-Dateien (insgesamt 512 KB).";
 "Checkpoint saved in memory." = "Prüfpunkt für diese Sitzung gesetzt.";
 "Reopen the comparison to refresh it." = "Öffne den Vergleich zum Aktualisieren erneut.";
 "No changes or content available." = "Keine Änderungen oder Inhalte verfügbar.";
@@ -131,7 +131,7 @@
 "Apply Edit" = "Änderung anwenden";
 "Back to Assistant" = "Zurück zum Assistenten";
 "analysis.language" = "Prüfe die Bedeutung in allen vorliegenden Sprachen, auch bei Sprachwechseln. Formuliere Befunde auf Deutsch. Zitiere wörtlich und ändere jede Passage in ihrer Originalsprache. Gleichwertige Übersetzungen stimmen überein. Stelle zu jeder offenen Entscheidung oder Lücke eine konkrete Frage, auch wenn sie nur angedeutet ist. Lass Beispielfragen, rhetorische und bereits beantwortete Fragen aus. Überschriften und Satzzeichen allein sind kein Beleg. Benenne Sprachen, die du nicht beurteilen kannst.";
-"local.analysis" = "Gib einen Satz als Überblick und bis zu zwölf Befunde mit genauen Textstellen aus. Priorisiere relevante Risiken, Widersprüche, geänderte Grenzwerte, Entscheidungen und offene Aufgaben. Fehlen belegbare Befunde, gib nur den Überblick aus. Benenne bei jeder Änderung die Einstellung, den alten und den neuen Wert und belegte Einheiten. Keine isolierten Zahlenpaare. Stelle jede offene Frage einzeln. Trenne unterschiedliche Entscheidungen.";
+"local.analysis" = "Gib einen Überblick in einem Satz und belege jeden Befund mit einer wörtlichen Textstelle. Priorisiere relevante Risiken, Widersprüche, geänderte Grenzwerte, Entscheidungen und offene Aufgaben. Fehlen belegbare Befunde, gib nur den Überblick aus. Benenne bei jeder Änderung die Einstellung, den alten und den neuen Wert und belegte Einheiten. Keine isolierten Zahlenpaare. Stelle jede offene Frage einzeln. Trenne unterschiedliche Entscheidungen.";
 "Edit applied. Review Since Checkpoint to recheck." = "Änderung übernommen. Wähle „Seit Prüfpunkt prüfen“.";
 "Last approved edit in this draft:" = "Letzte bestätigte Änderung in diesem Entwurf:";
 "Current file" = "Aktuelle Datei";
@@ -157,7 +157,7 @@
 "source.unavailable" = "Diese Quelle hat sich geändert. Wähle eine andere Quelle aus.";
 "No assistant available." = "Kein Assistent verfügbar.";
 "Preferred assistant unavailable." = "Gewählter Assistent nicht verfügbar.";
-"analysis.citations" = "Belege jede Aussage in derselben Zeile mit [[cite:exakter Auszug]]. Verwende kurze eindeutige wörtliche Zitate einschließlich Markdown. Höchstens 24 Belege. Lasse unbelegte Aussagen weg.";
+"analysis.citations" = "Belege jede Aussage in derselben Zeile mit [[cite:exakter Auszug]]. Verwende kurze eindeutige wörtliche Zitate einschließlich Markdown. Lasse unbelegte Aussagen weg.";
 "model.name" = "Modell";
 "model.options" = "Modell und Denkaufwand";
 "model.default" = "Anbieterstandard";

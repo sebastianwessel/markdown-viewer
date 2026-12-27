@@ -168,12 +168,12 @@ final class AssistantOverviewTests: XCTestCase {
         XCTAssertTrue(model.findings.items.allSatisfy { $0.evidence.isEmpty && $0.replacement == nil })
     }
 
-    func testLargeContentAndAnswersAreBoundedAndDiscloseSkippedContent() {
+    func testEveryFindingRemainsReachableInALargeReview() {
         let huge = String(repeating: "- [ ] Input\n", count: 100_000)
         let turn = answer(String(repeating: "[task] Check\n", count: 1000), in: huge)
         let analysis = AssistantFindings.analysis(turn, source: huge)
-        XCTAssertTrue(analysis.partial)
-        XCTAssertEqual(analysis.items.count, 256)
+        XCTAssertFalse(analysis.partial)
+        XCTAssertEqual(analysis.items.count, 1000)
     }
 
     func testFeedbackWithMixedNewlinesKeepsOffsetsAndInertLinks() throws {

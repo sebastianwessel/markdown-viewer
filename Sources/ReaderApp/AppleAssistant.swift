@@ -6,10 +6,14 @@ import FoundationModels
 enum AssistantStream {
     @TaskLocal static var onPartial: (@MainActor @Sendable (String) -> Void)?
 
+    // Bound transient UI work only. The final response is independently
+    // collected and validated even after incremental updates pause.
+    static let previewByteBudget = 256 * 1024
+
     @MainActor
     static func publish(_ text: String) throws {
         try Task.checkCancellation()
-        guard !text.isEmpty, text.utf8.count <= 256 * 1024 else { return }
+        guard !text.isEmpty, text.utf8.count <= previewByteBudget else { return }
         onPartial?(text)
     }
 
@@ -102,15 +106,15 @@ nonisolated enum AppleAssistant {
     struct Overview {
         @Guide(
             description:
-                "Highest priority gaps. Ask only about missing units, times without zones, incomplete steps, undefined conditions or explicitly missing details. Empty when none.",
-            .maximumCount(4))
+                "Highest priority gaps. Ask only about missing units, times without zones, incomplete steps, undefined conditions or explicitly missing details. Empty when none."
+        )
         var questions: [Clarification]
         @Guide(description: "One sentence in the requested language about the purpose of the supplied text.")
         var overview: String
         @Guide(
             description:
-                "Other supported findings in order of impact. Do not repeat clarification questions. May be empty.",
-            .maximumCount(8))
+                "Other supported findings in order of impact. Do not repeat clarification questions. May be empty."
+        )
         var findings: [Finding]
 
         static func supported(_ kind: String, claim: String, excerpts: [String], input: String?) -> Bool {
@@ -189,8 +193,8 @@ nonisolated enum AppleAssistant {
     struct Part {
         @Guide(
             description:
-                "Copy one or two exact source lines supporting this point. Never translate them. Preserve Markdown, punctuation, numbers and units. Omit filenames and labels. Empty if unsupported.",
-            .maximumCount(2))
+                "Copy the exact source lines supporting this point. Never translate them. Preserve Markdown, punctuation, numbers and units. Omit filenames and labels. Empty if unsupported."
+        )
         var quotes: [String]
         @Guide(
             description:
@@ -211,8 +215,8 @@ nonisolated enum AppleAssistant {
 
         @Guide(
             description:
-                "Answer each question in order. Use one part per question. For a comparison give one conclusion supported by evidence from both sources.",
-            .maximumCount(6))
+                "Answer each question in order. Use one part per question. For a comparison give one conclusion supported by evidence from both sources."
+        )
         var parts: [Part]
 
         static func supported(_ body: String, quotes: [String]) -> Bool {
@@ -225,7 +229,7 @@ nonisolated enum AppleAssistant {
         /// while citing only the number. Do not publish that inference.
         /// Show the two original lines for inspection, never a new value.
         private static func separateEvidence(_ body: String, quotes: [String]) -> [String]? {
-            guard let source = AppleAssistant.projectSource, source.utf8.count <= 65536,
+            guard let source = AppleAssistant.projectSource,
                 quotes.count == 1, let value = quotes.first, value.contains(where: \.isNumber),
                 PassageFacts.units(in: value).isEmpty,
                 PassageFacts.units(in: body).count == 1,
@@ -249,7 +253,7 @@ nonisolated enum AppleAssistant {
             guard related.count == 1, let unit = related.first,
                 PassageFacts.units(in: unit) == PassageFacts.units(in: body),
                 [value, unit].allSatisfy({ line in
-                    line.utf8.count <= 360 && !line.contains(where: { "[]<>`".contains($0) }) && !line.contains("://")
+                    !line.contains(where: { "[]<>`".contains($0) }) && !line.contains("://")
                 })
             else { return nil }
             return [value, unit]
@@ -264,12 +268,12 @@ nonisolated enum AppleAssistant {
                 // Pasted history markers are not evidence. Discard bare trailing
                 // reference numbers in prose, leaving code and Markdown links intact.
                 let body = part.text.replacingOccurrences(
-                    of: #"(?m)(?<=[.!?。！？؟])(?:[ \t]+\[[0-9]{1,2}\])+[ \t]*$"#,
+                    of: #"(?m)(?<=[.!?。！？؟])(?:[ \t]+\[[0-9]+\])+[ \t]*$"#,
                     with: "", options: .regularExpression
                 ).trimmingCharacters(in: .newlines)
                 guard body.contains(where: { !$0.isWhitespace }) else { return nil }
                 guard Self.supported(body, quotes: part.quotes) else {
-                    if cited.count <= 4, let evidence = Self.separateEvidence(body, quotes: part.quotes),
+                    if let evidence = Self.separateEvidence(body, quotes: part.quotes),
                         cited.isDisjoint(with: evidence)
                     {
                         cited.formUnion(evidence)
@@ -283,7 +287,7 @@ nonisolated enum AppleAssistant {
                 }
                 let markers = part.quotes.compactMap { raw -> String? in
                     let quote = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard cited.count < 6, !quote.isEmpty, quote.utf8.count <= 1024,
+                    guard !quote.isEmpty,
                         !quote.contains(where: \.isNewline), !quote.contains("[["), !quote.contains("]]"),
                         !quote.hasPrefix("```"), !quote.hasPrefix("~~~"), cited.insert(quote).inserted
                     else { return nil }

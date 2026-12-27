@@ -87,7 +87,6 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     var reviewRoot: URL?
     var reportError: (Error, NSWindow?) -> Void = { ProblemReporter.shared.present($0, during: .notes, in: $1) }
     private var composer: CommentSheet?
-    private weak var commentItem: NSToolbarItem?
     private(set) var notes: [ReviewNote] = []
     private var store: ReviewStore?
     private var documentGeneration = UUID()
@@ -272,20 +271,6 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         if !comparisonContexts.isEmpty { comparisonContexts = [] }
     }
 
-    func makeCommentItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        let title = reviewString("Add Comment")
-        item.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: title)
-        item.label = title
-        item.paletteLabel = title
-        item.target = self
-        item.action = #selector(addComment)
-        item.autovalidates = false
-        commentItem = item
-        updateCommentAction()
-        return item
-    }
-
     private var contexts: [ReviewCaptureContext] {
         if isHistoryPreview { return [] }
         if isComparisonActive { return comparisonContexts }
@@ -326,20 +311,6 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         sidebar?.enableEditing(canEditNotes)
         let enabled = canEditNotes && passage != nil
         sidebar?.enableAttaching(enabled)
-        let tip: String
-        if store == nil {
-            tip = reviewString("Notes require an available document.")
-        } else if enabled {
-            tip = reviewString("Comment on the selected passage") + " (⇧⌘M)"
-        } else if contexts.contains(where: { $0.reader.textView.selectedRanges.count > 1 }) {
-            tip = guidanceString("Select one continuous passage to comment.")
-        } else if isComparisonActive {
-            tip = reviewString("Select a passage in one revision. Use Side by Side for removed text.")
-        } else {
-            tip = reviewString("Select a passage to add a comment")
-        }
-        commentItem?.isEnabled = enabled
-        commentItem?.toolTip = tip
         onStateChange?()
     }
 
@@ -394,15 +365,35 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         }
     }
 
+    private func commentHelp(enabled: Bool) -> String {
+        let tip: String
+        if store == nil {
+            tip = reviewString("Notes require an available document.")
+        } else if enabled {
+            tip = reviewString("Comment on the selected passage") + " (⇧⌘M)"
+        } else if contexts.contains(where: { $0.reader.textView.selectedRanges.count > 1 }) {
+            tip = guidanceString("Select one continuous passage to comment.")
+        } else if isComparisonActive {
+            tip = reviewString("Select a passage in one revision. Use Side by Side for removed text.")
+        } else {
+            tip = reviewString("Select a passage to add a comment")
+        }
+        return tip
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(prepare) { return canPresent && prepareReview != nil }
         if item.action == #selector(check) {
             return hasReviewHistory && !isWaiting && canPresent && checkChanges != nil
         }
+        if item.action == #selector(addComment) {
+            let enabled = canEditNotes && passage != nil
+            item.toolTip = commentHelp(enabled: enabled)
+            return enabled
+        }
         guard canEditNotes else { return false }
         let note = sidebar?.selectedNote
         switch item.action {
-        case #selector(addComment): return passage != nil
         case #selector(reattach): return passage != nil && detachedSelection != nil
         case #selector(chooseRelatedRequest): return reviewRoot != nil && note.map(ReviewDraft.shareable) == true
         case #selector(unlinkRequest): return note?.relatedID != nil

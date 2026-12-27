@@ -18,7 +18,7 @@ final class AssistantClarityTests: XCTestCase {
             [conflict] Same claim [[cite:Retry range TBD]] [[cite:range TBD]]
             [conflict] Limits differ [[cite:three attempts]] [[cite:two attempts]]
             """
-        let parsed = AssistantEvidence.parse(answer, in: source, analysis: true)
+        let parsed = AssistantEvidence.parse(answer, in: source)
         let result = AssistantFindings.analysis(
             .init(question: "Review", answer: parsed.answer, evidence: parsed.evidence), source: source)
         XCTAssertEqual(result.items.map(\.kind), [.question, .question, .conflict])
@@ -126,16 +126,55 @@ final class AssistantClarityTests: XCTestCase {
         XCTAssertTrue(AssistantClarity.scan(controls).issues.allSatisfy { $0.replacement == nil })
     }
 
-    func testBoundedChecksAndNoSyntheticContentOutsideApprovedProject() throws {
-        let huge = String(repeating: "Request timeout: 30 s\n", count: 100_000)
-        XCTAssertTrue(AssistantClarity.scan(huge).partial)
-        let invalid = String(repeating: "A", count: 5000) + "\n" + instruction
-        let result = AssistantClarity.scan(invalid)
-        XCTAssertTrue(result.partial)
-        XCTAssertEqual(result.issues.first?.evidence.first?.quote, instruction)
-        let source = (1...150).map { "Notify team \($0) if necessary." }.joined(separator: "\n")
-        let capped = AssistantClarity.scan(source)
-        XCTAssertTrue(capped.partial)
-        XCTAssertEqual(capped.issues.count, 128)
+    func testLateDefinitionAndConflictBothParticipateInReview() {
+        let padding = String(repeating: "A row of background information.\n", count: 9_000)
+        let values = String(repeating: "Export timeout: 1 second.\n", count: 600)
+        let proof = "The request timeout is measured in seconds."
+        let source = instruction + "\n" + padding + values + proof + "\nExport timeout: 5 seconds."
+        let result = AssistantClarity.scan(source)
+        XCTAssertFalse(result.partial)
+        XCTAssertEqual(result.issues.map(\.kind), [.conflict, .unit])
+        XCTAssertEqual(result.issues.last?.replacement, "Set the request timeout to 30 seconds.")
+        XCTAssertEqual(result.issues.last?.evidence.last?.sourceRange, (source as NSString).range(of: proof))
+    }
+
+    func testLongLinesAndEveryDistinctFindingKeepTheirSourceOffsets() throws {
+        let notices = (1...600).map { "Notify team \($0) if necessary." }
+        let long = String(repeating: "Équipe ", count: 500) + "if necessary."
+        let source = ([long] + notices + [notices[0]]).joined(separator: "\r\n")
+        let result = AssistantClarity.scan(source)
+        XCTAssertFalse(result.partial)
+        XCTAssertEqual(result.issues.compactMap { $0.evidence.first?.quote }, [long] + notices)
+        let last = try XCTUnwrap(notices.last)
+        XCTAssertEqual(result.issues.last?.evidence.first?.sourceRange, (source as NSString).range(of: last))
+    }
+
+    func testLongSettingNamesAndExactNumbersDoNotCollapseToTheirPrefixes() {
+        let key = String(repeating: "service_", count: 10) + "timeout_ms"
+        let source = """
+            ```yaml
+            \(key): 12345678901
+            \(key): 12345678902
+            retry_delay_ms: 0.0000001
+            retry_delay_ms: 0.0000002
+            ```
+            """
+        XCTAssertEqual(AssistantClarity.scan(source).issues.map(\.kind), [.conflict, .conflict])
+    }
+
+    func testDenseConfigurationChecksLateFieldsWithoutBorrowingOtherUnits() {
+        let fields = (1...300).map { "worker_\($0)_timeout_ms: 50" }.joined(separator: ", ")
+        let source = """
+            \(instruction)
+            ```json
+            {\(fields), "request_timeout": 30, "export_timeout": {"unit": "seconds"}}
+            worker_300_timeout_ms: 75
+            ```
+            """
+        let result = AssistantClarity.scan(source)
+        XCTAssertFalse(result.partial)
+        XCTAssertTrue(result.issues.contains { $0.kind == .conflict })
+        XCTAssertTrue(result.issues.contains { $0.kind == .unit && $0.evidence.first?.quote == instruction })
+        XCTAssertTrue(result.issues.allSatisfy { $0.replacement == nil })
     }
 }

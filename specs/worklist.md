@@ -9,6 +9,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 - [x] [Compare Apple Intelligence with and without a separate evidence selector](verification.md#apple-evidence-roles), including language adherence and installed translation.
 - [x] [Compare the M5 Pro with the M1 Max](verification.md#m5-pro-replay) on the same passages and inspect invented gaps, language adherence and incorrect references.
 - [x] [Compare structured local answers on both Apple models](verification.md#structured-local-answers) with explicit evidence per detail, partial questions and wrong-audience alternatives.
+- [x] [Compare matched language pairs and move file commands below the tabs](verification.md#language-pairs-and-file-commands). Separate retrieval from answer quality and record actual model capacity.
+- [ ] Recheck malformed generation on the M5 Pro with the early rejection change. Verify pointer transitions, VoiceOver and Reduce Motion on the file bar.
 - [ ] Reduce wrong-audience transfers and missed conditions on new documents. Check meaning against the source separately from citation validity. Test automatic selection and generation together on both variants.
 - [ ] Verify a paid OpenCode Console request with a compatible account and explicit permission, including cancellation and disconnect during generation.
 

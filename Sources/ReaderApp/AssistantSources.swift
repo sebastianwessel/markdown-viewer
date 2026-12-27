@@ -12,8 +12,8 @@ struct AssistantPassage: Sendable {
 /// Ranges come from concatenation here, never from a model-supplied filename.
 struct AssistantProject: Sendable {
     // Shared by the file picker, dropped files, Explore and final validation.
-    // Repeated excerpts count separately but share the same saved bytes.
-    static let maxItems = 12
+    // All excerpts in one file share a validated snapshot. The model
+    // budgets tokens separately, after the reader has chosen the sources.
     static let maxBytes = 512 * 1024
 
     struct File: Sendable {
@@ -37,12 +37,15 @@ struct AssistantProject: Sendable {
     /// navigation and citations to the same approved files, excerpts and bytes.
     private static func revision(of files: [File], source: String) -> SHA256.Digest {
         var digest = SHA256()
+        var hashes = [URL: SHA256.Digest]()
         for file in files {
             digest.update(data: Data(file.url.absoluteString.utf8))
             digest.update(data: Data([0]))
             if let excerpt = file.excerpt {
                 digest.update(data: Data("\(excerpt.location):\(excerpt.length)".utf8))
-                digest.update(data: Data(SHA256.hash(data: file.bytes)))
+                let hash = hashes[file.url] ?? SHA256.hash(data: file.bytes)
+                hashes[file.url] = hash
+                digest.update(data: Data(hash))
             }
             digest.update(data: Data([0]))
         }
@@ -55,32 +58,45 @@ struct AssistantProject: Sendable {
     var editable: Bool { !files.contains { $0.snapshot || ReaderMedia.isMermaidFile($0.url) } }
 
     init?(passages: [AssistantPassage], highlight: String? = nil, pinnedRevision: String? = nil) {
-        guard (1...Self.maxItems).contains(passages.count) else { return nil }
+        guard !passages.isEmpty else { return nil }
         var result = ""
         var list: [File] = []
         var budget = Self.maxBytes
+        var texts = [URL: String]()
+        // Validate once per URL. Sorting within each file detects overlaps
+        // without comparing every pair. Keep the approved order below.
+        for (url, group) in Dictionary(grouping: passages, by: \.url) {
+            let snapshot = pinnedRevision != nil && url == passages.first?.url
+            guard let first = group.first, !snapshot || group.count == 1, url.isFileURL,
+                ProjectDocumentIndex.isDocument(url), first.bytes.count <= budget,
+                let text = String(data: first.bytes, encoding: .utf8), !text.contains("\0"),
+                snapshot || ReaderFileData.matchesSingleLink(url, bytes: first.bytes)
+            else { return nil }
+            let length = text.utf16.count
+            var end = 0
+            for item in group.sorted(by: { $0.range.location < $1.range.location }) {
+                guard item.bytes == first.bytes, item.range.location >= end, item.range.length > 0,
+                    item.range.length <= length - item.range.location
+                else { return nil }
+                end = NSMaxRange(item.range)
+            }
+            budget -= first.bytes.count
+            texts[url] = text
+        }
+        var offset = 0
         for passage in passages {
             let url = passage.url
-            let snapshot = list.isEmpty && pinnedRevision != nil
-            let previous = list.filter { $0.url == url }
-            guard
-                previous.allSatisfy({ file in
-                    !file.snapshot && file.bytes == passage.bytes
-                        && file.excerpt.map { NSIntersectionRange($0, passage.range).length == 0 } == true
-                }), url.isFileURL, ProjectDocumentIndex.isDocument(url),
-                !previous.isEmpty || passage.bytes.count <= budget,
-                let text = String(data: passage.bytes, encoding: .utf8), !text.contains("\0"),
-                passage.range.length > 0, let span = Range(passage.range, in: text),
-                snapshot || !previous.isEmpty || ReaderFileData.matchesSingleLink(url, bytes: passage.bytes)
-            else { return nil }
-            if previous.isEmpty { budget -= passage.bytes.count }
-            let revision = snapshot ? " · " + (pinnedRevision ?? "") : ""
-            result += "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            guard let text = texts[url], let span = Range(passage.range, in: text) else { return nil }
+            let revision = list.isEmpty ? pinnedRevision.map { " · " + $0 } ?? "" : ""
+            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            result += label
+            offset += label.utf16.count
             list.append(
                 File(
-                    url: url, range: NSRange(location: result.utf16.count, length: passage.range.length),
+                    url: url, range: NSRange(location: offset, length: passage.range.length),
                     bytes: passage.bytes, excerpt: passage.range, revisionLabel: revision))
             result += text[span]
+            offset += passage.range.length
         }
         source = result
         files = list
@@ -93,12 +109,13 @@ struct AssistantProject: Sendable {
     }
 
     init?(_ urls: [URL]) {
-        guard (1...Self.maxItems).contains(urls.count), Set(urls.map(MarkdownDraft.key)).count == urls.count else {
+        guard !urls.isEmpty, Set(urls.map(MarkdownDraft.key)).count == urls.count else {
             return nil
         }
         var result = ""
         var list: [File] = []
         var budget = Self.maxBytes
+        var offset = 0
         for url in urls {
             guard url.isFileURL, ["md", "markdown", "mdown", "mkd"].contains(url.pathExtension.lowercased()),
                 let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
@@ -108,10 +125,12 @@ struct AssistantProject: Sendable {
                 let text = String(data: data, encoding: .utf8), !text.contains("\0")
             else { return nil }
             budget -= data.count
-            result += "\n\n## \(list.count + 1) · \(url.lastPathComponent)\n\n"
-            list.append(
-                File(url: url, range: NSRange(location: result.utf16.count, length: text.utf16.count), bytes: data))
+            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\n\n"
+            result += label
+            offset += label.utf16.count
+            list.append(File(url: url, range: NSRange(location: offset, length: text.utf16.count), bytes: data))
             result += text
+            offset += text.utf16.count
         }
         source = result
         files = list

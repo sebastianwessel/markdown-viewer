@@ -13,8 +13,8 @@ import FoundationModels
 }
 @Generable struct Facts {
     @Guide(
-        description: "Copy the time setting from each source sentence in order. Never supply missing values.",
-        .maximumCount(3)) var facts: [Fact]
+        description: "Copy the time setting from each source sentence in order. Never supply missing values."
+    ) var facts: [Fact]
 }
 @main struct TimeoutProbe {
     static func main() async {
@@ -42,7 +42,7 @@ import FoundationModels
                 let output = try await session.respond(
                     to:
                         "Is the request timeout unambiguous in the passage? Check the unit and whether the same setting has conflicting values. Quote the relevant instructions, answer in one sentence, and ask for clarification if needed.\n\n"
-                        + text, options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160))
+                        + text, options: GenerationOptions(samplingMode: .greedy))
                 print(key, output.content)
             } catch { print(key, "answer failed", error) }
             do {
@@ -51,7 +51,7 @@ import FoundationModels
                     to:
                         "Copy each parameter, number and unit exactly. Use an empty string if no unit or number is printed in the same sentence.\n"
                         + text, generating: Facts.self,
-                    options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160))
+                    options: GenerationOptions(samplingMode: .greedy))
                 print(key, output.content)
             } catch { print(key, "extraction failed", error) }
 

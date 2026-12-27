@@ -685,7 +685,9 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
             XCTAssertEqual(scope.title, passageString("selectionOnly"))
             let initial = list.selected
-            XCTAssertEqual(initial.count, AssistantProject.maxItems - 1)
+            XCTAssertEqual(
+                Set(initial.map { list.rows[$0].quote }),
+                Set((1...14).map { "The monthly choir rehearsal requires key number \($0)." } + [evidence]))
             XCTAssertFalse(initial.contains(0))
             XCTAssertEqual(controller.chat?.assistant.project?.files.count, initial.count + 1)
             let window = try XCTUnwrap(owner.window)

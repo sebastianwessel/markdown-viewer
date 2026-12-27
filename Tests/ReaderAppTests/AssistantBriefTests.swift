@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class AssistantBriefTests: XCTestCase {
     private func turn(_ answer: String, source: String) -> AssistantConversation.Turn {
-        let reply = AssistantEvidence.parse(answer, in: source, analysis: true)
+        let reply = AssistantEvidence.parse(answer, in: source)
         return .init(question: "Review", answer: reply.answer, evidence: reply.evidence)
     }
 

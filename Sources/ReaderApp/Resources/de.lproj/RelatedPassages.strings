@@ -1,8 +1,8 @@
 "related" = "Erkunden";
 "exploreSelection" = "Auswahl erkunden";
-"selectionHelp" = "Der Assistent erklärt die Auswahl anhand von bis zu 11 weiteren Textstellen. Mit dem Kompass kannst du die Quellen zuerst prüfen.";
+"selectionHelp" = "Der Assistent erklärt die Auswahl anhand weiterer passender Textstellen. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "selectionOnlyHelp" = "Lass dir nur den markierten Text erklären. Andere Dateien werden nicht durchsucht.";
-"choosePassage" = "Markiere Text und wähle daneben „Erkunden“, um eine Erklärung anzufordern. Mit dem Kompass in der Symbolleiste kannst du zuerst die Quellen prüfen.";
+"choosePassage" = "Markiere Text und wähle daneben „Erkunden“, um eine Erklärung anzufordern. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "impact" = "Auswirkungen prüfen";
 "linked" = "In dieser Datei verlinkt";
 "backlink" = "Verweist hierher";
@@ -19,7 +19,7 @@
 "attach" = "Zum Assistenten hinzufügen";
 "excerpt" = "Textstelle im Original";
 "localImpact" = "Verwandte Formulierungen vor dem Bearbeiten prüfen.";
-"capacity" = "Wähle bis zu 12 Textstellen. Die Dateien dürfen zusammen höchstens 512 KB groß sein.";
+"capacity" = "Die Dateien dürfen zusammen höchstens 512 KB groß sein.";
 "map" = "Verknüpfungen";
 "showMap" = "Verknüpfungen anzeigen";
 "showList" = "Textstellen als Liste anzeigen";

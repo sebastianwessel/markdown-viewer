@@ -977,9 +977,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                                     && row.bytes == list.rows[index].bytes && row.reason != .ambiguous
                             }
                         }
-                        let prepared = workspace.retainedScope ? retained : Array(retained.prefix(3))
-                        list.suggest(Set(prepared))
-                        if workspace.retainedScope && prepared.count != workspace.evidence.count {
+                        list.suggest(Set(retained))
+                        if workspace.retainedScope && retained.count != workspace.evidence.count {
                             list.notice(passageString("changed"))
                             return
                         }

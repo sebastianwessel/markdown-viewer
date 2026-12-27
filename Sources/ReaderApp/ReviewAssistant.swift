@@ -276,7 +276,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             case .related:
                 item.isHidden =
                     !canExtendContext || provider == nil || relatedRoot?() == nil
-                    || (panel.related.context?.included.count ?? AssistantProject.maxItems) >= AssistantProject.maxItems
+                    || panel.related.context == nil
             case .clarity: item.isEnabled = canCheckClarity
             case .comments: item.isHidden = feedback?.available() != true
             case .publish:
@@ -435,7 +435,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         picker.allowsMultipleSelection = true
         picker.allowedContentTypes = ["md", "markdown", "mdown", "mkd"].compactMap { UTType(filenameExtension: $0) }
         picker.directoryURL = sourceURL.deletingLastPathComponent()
-        let limit = assistantString("Choose up to 12 saved Markdown files (512 KB total).")
+        let limit = assistantString("Choose saved Markdown files (512 KB total).")
         picker.message = forReply ? replyString("filesTitle") + " " + limit : limit
         let original = memoryKey
         picker.beginSheetModal(for: host) { [weak self] result in
@@ -483,7 +483,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func findRelated() {
         guard canExtendContext, request == nil, let provider, searchSheet == nil,
             let host = panel.question.window, host.attachedSheet == nil, isCurrent,
-            let context = panel.related.context, context.included.count < AssistantProject.maxItems,
+            let context = panel.related.context,
             context.root == relatedRoot?()
         else { return }
         let reply = replying ?? relatedReply
@@ -586,7 +586,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let existing = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
         let selected = existing + urls.filter { !existing.contains($0) }
         guard let collection = AssistantProject(selected) else {
-            composer.notice = assistantString("Choose up to 12 saved Markdown files (512 KB total).")
+            composer.notice = assistantString("Choose saved Markdown files (512 KB total).")
             updateControls()
             return false
         }
@@ -1229,14 +1229,28 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private var draft: String { composer.draft }
     private var openFindings: String {
-        return analysis.openInterpretations.prefix(4).map { String($0.prefix(220)) }.joined(separator: "\n")
+        return analysis.openInterpretations.joined(separator: "\n")
     }
 
-    private var analysisScope: Scope {
-        guard provider == .onDevice else { return scope }
-        if scope == .diff, conversation.scopes.contains(.diffExcerpts) { return .diffExcerpts }
-        if scope == .document, conversation.scopes.contains(.excerpt) { return .excerpt }
-        return scope
+    /// Try the complete review first. Only the local model can tell us that
+    /// its window is exhausted. An excerpt owns a separate, visible thread.
+    private func retryWithExcerpt(_ turn: AssistantTurn) -> Bool {
+        guard runningCommand, turn.provider == .onDevice, provider == .onDevice, turn.analyzing,
+            turn.scope == scope, !closed, !stale, isCurrent, isShowingChat, draft.isEmpty
+        else { return false }
+        let excerpt: Scope
+        switch scope {
+        case .document: excerpt = .excerpt
+        case .diff: excerpt = .diffExcerpts
+        default: return false
+        }
+        guard let index = conversation.scopes.firstIndex(of: excerpt) else { return false }
+        request = nil
+        panel.source.selectItem(at: index)
+        changeSource()
+        analyzing = true
+        prepareQuestion(excerpt.summaryQuestion)
+        return true
     }
 
     var sharedContent: String { makeRequest(contentOnly: true, focused: focusedRequest) }
@@ -1352,12 +1366,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             explainExploration()
             return
         }
-        if analysisScope == .diffExcerpts && scope == .diff {
-            focusDiff(.diffExcerpts)
-        } else if analysisScope == .excerpt && scope == .document {
-            panel.source.selectItem(withTitle: assistantString(Scope.excerpt.rawValue))
-            changeSource()
-        }
         analyzing = true
         prepareQuestion(assistantString(actionTitle))
     }
@@ -1429,7 +1437,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard isShowingChat, !closed, request == nil,
             scope == .diff, draft == scope.summaryQuestion, !editingDraft
         else { return }
-        if analysisScope == .diffExcerpts { focusDiff(.diffExcerpts) }
         prepareQuestion(scope.summaryQuestion)
     }
 
@@ -1546,13 +1553,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             root: relatedRoot?(), included: included, enabled: request == nil && !stale && provider != nil,
             offerReply: canExtend && relatedReply != nil,
             analysis: suggest ? analysis.revision : nil,
-            evidence: suggest ? analysis.findings.items.prefix(12).flatMap { $0.evidence.map(\.quote) } : [])
+            evidence: suggest ? analysis.findings.items.flatMap { $0.evidence.map(\.quote) } : [])
     }
 
     private var canFocusQuestion: Bool {
         guard scope == .document, !isWriter, !stale, !closed, !analyzing, !runningCommand,
             !editingDraft, !copyOnly, request == nil, replying == nil, canRunCommand,
-            !oversized, !draft.isEmpty, (2049...524288).contains(selectedSource.utf8.count)
+            !oversized, !draft.isEmpty, !selectedSource.isEmpty, selectedSource.utf8.count <= AssistantProject.maxBytes
         else { return false }
         // A follow-up may depend on the previous answer. Never silently omit it.
         return conversation.turns(scope: scope, provider: provider).isEmpty
@@ -1560,7 +1567,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private var matchingContext: AssistantDocumentContext? {
         guard canFocusQuestion else { return nil }
-        return matching.result(for: draft, source: selectedSource)
+        return matching.result(for: draft, source: selectedSource, onDevice: provider == .onDevice)
     }
 
     private func updateControls() {
@@ -1572,7 +1579,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let tooLong = oversized
         let hasQuestion = tooLong || !draft.isEmpty
         if canFocusQuestion {
-            matching.prepare(question: draft, source: selectedSource) { [weak self] in self?.updateControls() }
+            matching.prepare(question: draft, source: selectedSource, onDevice: provider == .onDevice) {
+                [weak self] in self?.updateControls()
+            }
         } else {
             matching.clear()
         }
@@ -2010,6 +2019,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             try Task.checkCancellation()
             guard request === operation else { return }
             operation.finishStreaming()
+            let verified = try await turn.verified(answer, in: conversation)
+            guard request === operation, !closed, !Task.isCancelled else { return }
             // Local comment batches may have changed during generation.
             // Remote threads are checked on approval, without an extra fetch.
             if decisionDraft?.check.requiresPull == false {
@@ -2020,10 +2031,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 invalidate()
                 return
             }
-            guard let result = try turn.record(answer.text, in: &conversation, coverage: answer.coverage) else {
+            guard let (result, exchange) = verified else {
                 finish(nil, failure: AssistantFailure(nil, turn: turn, command: runningCommand))
                 return
             }
+            conversation.append(exchange, scope: turn.scope, provider: turn.provider)
             let previousRevision = analysis.revision
             var hasDecisionEdits = false
             if result.present(on: analysis, source: fullSource, project: turn.project) {
@@ -2056,7 +2068,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 reviewProposals(at: 0)
             }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard request === operation, !Task.isCancelled else { return }
+            if error as? AppleAssistant.Failure == .context, retryWithExcerpt(turn) { return }
             finish(nil, failure: AssistantFailure(error, turn: turn, command: runningCommand))
         }
     }

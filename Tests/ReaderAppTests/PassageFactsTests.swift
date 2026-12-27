@@ -19,6 +19,8 @@ final class PassageFactsTests: XCTestCase {
     }
 
     func testTranslatedDurationsStillRequireTheSameUnitOnTheSameValue() {
+        XCTAssertTrue(PassageFacts.supportsQuantities(in: "5天", excerpts: ["5 days"]))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "5天", excerpts: ["5 hours"]))
         for source in ["11 godzin", "11 heures", "11 Stunden", "11 horas", "11時間", "11小时", "11 ore", "11 uur"] {
             XCTAssertTrue(PassageFacts.supportsQuantities(in: "11 hours", excerpts: [source]), source)
             XCTAssertFalse(PassageFacts.supportsQuantities(in: "11 minutes", excerpts: [source, "12 minutes"]))
@@ -45,9 +47,11 @@ final class PassageFactsTests: XCTestCase {
         XCTAssertEqual(PassageFacts.extract("The quick brown fox."), [])
     }
 
-    func testBoundedExtractionDoesNotPromoteTruncatedTokens() {
+    func testExtractionKeepsLateFactsAndWholeIdentifiers() {
         let input = (1...120).map { "ADR-\($0)" }
-        XCTAssertEqual(PassageFacts.extract(input.joined(separator: " ")), Array(input.prefix(32)))
-        XCTAssertEqual(PassageFacts.extract(String(repeating: "A", count: 1000) + "_TIMEOUT"), [])
+        XCTAssertEqual(PassageFacts.extract(input.joined(separator: " ")), input)
+        let identifier = String(repeating: "A", count: 1000) + "_TIMEOUT"
+        let prose = String(repeating: "🍂 ", count: 5000)
+        XCTAssertEqual(PassageFacts.extract(prose + identifier), [identifier])
     }
 }

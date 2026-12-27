@@ -142,7 +142,7 @@ final class AssistantEvidenceTests: XCTestCase {
             status: draft]]
             [question] Which step is missing? [[cite:\(quote)]]
             """
-        let parsed = AssistantEvidence.parse(reply, in: source, analysis: true)
+        let parsed = AssistantEvidence.parse(reply, in: source)
         XCTAssertEqual(parsed.answer, "Pilot draft. [1]\n[question] Which step is missing? [2]")
         XCTAssertEqual(parsed.evidence.last?.quote, quote)
         XCTAssertEqual(parsed.evidence.last?.sourceRange, (source as NSString).range(of: quote))
@@ -180,22 +180,22 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertEqual(parsed.evidence.first?.markerRange.location, example.utf16.count + "\nClaim. ".utf16.count)
     }
 
-    func testAnalysisCanCiteBothSidesOfTwelveFindings() {
+    func testAnalysisKeepsEvidenceForEveryFinding() {
         let quotes = (1...25).map { "value-\($0)." }
         let answer = quotes.map { "[fact] Reading [[cite:\($0)]]" }.joined(separator: "\n")
-        let parsed = AssistantEvidence.parse(answer, in: quotes.joined(separator: "\n"), analysis: true)
-        XCTAssertEqual(parsed.evidence.map(\.quote), Array(quotes.prefix(24)))
+        let parsed = AssistantEvidence.parse(answer, in: quotes.joined(separator: "\n"))
+        XCTAssertEqual(parsed.evidence.map(\.quote), quotes)
         XCTAssertFalse(parsed.answer.contains("[[cite:"))
     }
 
-    func testCitationCountAndQuoteBytesAreBounded() {
-        let long = String(repeating: "é", count: 513)
+    func testLongMultilingualQuoteAndLaterCitationsKeepTheirTargets() {
+        let long = String(repeating: "é", count: 2048)
         let lines = (1...7).map { "Claim. [[cite:part\($0)]]" }
         let context = long + (1...7).map { " part\($0)" }.joined()
         let parsed = AssistantEvidence.parse("Start. [[cite:\(long)]] " + lines.joined(separator: " "), in: context)
-        XCTAssertEqual(parsed.evidence.map(\.quote), (1...6).map { "part\($0)" })
+        XCTAssertEqual(parsed.evidence.map(\.quote), [long] + (1...7).map { "part\($0)" })
         XCTAssertFalse(parsed.answer.contains("[["))
-        XCTAssertTrue(parsed.answer.hasSuffix("Claim. [6] Claim."))
+        XCTAssertTrue(parsed.answer.hasSuffix("Claim. [7] Claim. [8]"))
     }
 
     func testAReferenceThatExceedsTheHistoryLimitOmitsTheWholeExchange() {

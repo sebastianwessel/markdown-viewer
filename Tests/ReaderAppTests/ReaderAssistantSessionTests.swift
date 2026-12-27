@@ -44,7 +44,7 @@ final class ReaderAssistantSessionTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
 
         let toolbar = try XCTUnwrap(window.toolbar)
-        let item = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == ReaderToolbar.assistantID })
+        let item = try assistantCommand(owner)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         let original = try XCTUnwrap(owner.activeAssistant)
         XCTAssertTrue(original.isDocked)

@@ -44,7 +44,7 @@
         func testLongProjectScopeKeepsEveryPathInspectableAndActionsOnScreen() async throws {
             _ = NSApplication.shared
             let grant = AssistantPermission(provider: .claude, defaults: .standard)
-            let files = (1...AssistantProject.maxItems).map {
+            let files = (1...20).map {
                 "\($0) · Archive/Regional operations/Annex \($0)/Safety checks and inspections.md"
             }.joined(separator: "\n")
             let context = assistantString("Selected files") + "\n" + AssistantModelPicker.description(for: .init())

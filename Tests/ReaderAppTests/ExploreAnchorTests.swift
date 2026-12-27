@@ -55,8 +55,8 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(first.matches.count, 2)
         XCTAssertEqual(expanded.matches.prefix(2).map(\.url), first.matches.map(\.url))
         let quotes = expanded.matches.filter { $0.url.lastPathComponent == "orchard.md" }
-        XCTAssertEqual(quotes.count, 3)
-        XCTAssertEqual(Set(quotes.map(\.quote)).count, 3)
+        let rules = Set(details.split(separator: "\n").map(String.init).filter { $0.contains(subject) })
+        XCTAssertEqual(quotes.map(\.quote).sorted(), rules.sorted())
         for passage in quotes {
             XCTAssertTrue(passage.quote.contains(subject))
             XCTAssertEqual((details as NSString).substring(with: passage.range), passage.quote)

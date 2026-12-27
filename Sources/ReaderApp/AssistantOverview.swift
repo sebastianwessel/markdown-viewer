@@ -330,21 +330,21 @@ final class AssistantOverview: ObservableObject {
         guard !stale, !turn.proposals.isEmpty else { return }
         var next = AssistantFindings.analysis(turn, source: source, project: project)
         guard !next.items.isEmpty else { return }
-        let replacements = next.items.compactMap { $0.evidence.first?.sourceRange }
+        var replacements = IndexSet()
+        for item in next.items {
+            guard let span = item.evidence.first?.sourceRange else { continue }
+            replacements.insert(integersIn: span.location..<NSMaxRange(span))
+        }
         var retained = [Int: Status]()
-        var count = replacements.count
         next.partial = next.partial || partial || findings.partial
         if !findings.summary.isEmpty, findings.items.contains(where: { !$0.isProposal }) {
             next.summary = findings.summary
         }
         for (index, item) in findings.items.enumerated() {
-            if item.isProposal, let range = item.evidence.first?.sourceRange {
-                if replacements.contains(where: { NSIntersectionRange($0, range).length > 0 }) { continue }
-                guard count < 256 else {
-                    next.partial = true
-                    continue
-                }
-                count += 1
+            if item.isProposal, let range = item.evidence.first?.sourceRange,
+                replacements.intersects(integersIn: range.location..<NSMaxRange(range))
+            {
+                continue
             }
             retained[next.items.count] = status[index]
             next.append(item, from: findings)
@@ -902,7 +902,7 @@ extension AssistantFindings.Item {
 
     /// Keep code and emphasis. Only our controls may open a location.
     static func formatted(_ text: String) -> AttributedString {
-        guard text.utf8.count <= 4096,
+        guard
             var parsed = try? AttributedString(
                 markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return AttributedString(text) }

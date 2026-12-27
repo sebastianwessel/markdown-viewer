@@ -1,8 +1,8 @@
 "related" = "Explore";
 "exploreSelection" = "Explore Selection";
-"selectionHelp" = "Ask your assistant about the selection and up to 11 related passages. Use the compass to review sources first.";
+"selectionHelp" = "Ask your assistant about the selection and related passages. To check sources first, choose More (…) → Explore.";
 "selectionOnlyHelp" = "Ask your assistant to explain just the selected text. Explore won’t search other files.";
-"choosePassage" = "Select text and choose Explore beside it to ask for an explanation. Use the toolbar compass to check sources first.";
+"choosePassage" = "Select text and choose Explore beside it to ask for an explanation. To check sources first, choose More (…) → Explore.";
 "impact" = "Review Impact";
 "linked" = "Linked from this file";
 "backlink" = "Links back here";
@@ -19,7 +19,7 @@
 "attach" = "Add to Assistant";
 "excerpt" = "Source passage";
 "localImpact" = "Check related wording before editing.";
-"capacity" = "Choose up to 12 passages. The files must total 512 KB or less.";
+"capacity" = "The files must total 512 KB or less.";
 "map" = "Relationship map";
 "showMap" = "Show relationship map";
 "showList" = "Show passage list";

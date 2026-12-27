@@ -97,7 +97,7 @@ struct PullDecisionScope: Sendable {
         var suggested: Set<URL> = [primary]
         var total = sizes[primary] ?? 0
         for file in files.dropFirst() where inPull.contains(file) && recommended.contains(file) {
-            guard suggested.count < AssistantProject.maxItems, let size = sizes[file],
+            guard let size = sizes[file],
                 size <= AssistantProject.maxBytes - total
             else {
                 partial = true
@@ -127,7 +127,7 @@ struct PullDecisionScope: Sendable {
     }
 
     func canSelect(_ selected: Set<URL>) -> Bool {
-        guard let primary = files.first, selected.contains(primary), selected.count <= AssistantProject.maxItems else {
+        guard let primary = files.first, selected.contains(primary) else {
             return false
         }
         var remaining = AssistantProject.maxBytes

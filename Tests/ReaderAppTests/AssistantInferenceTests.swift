@@ -30,6 +30,19 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertEqual(result.points, [supported])
     }
 
+    func testRemovesOnlyDeclaredSourceLabelsAndRejectsNestedOutput() throws {
+        let sources = ["Garden access lasts 5 days.", "Platform (S2) opens at noon."]
+        let result = LocalEvidenceReasoner.validate(
+            [
+                Point(detail: "Term", sources: [1], answer: "有效期为5天（S1）。"),
+                Point(detail: "Gate", sources: [2], answer: "Platform (S2) opens at noon."),
+                Point(detail: "Wrong ID", sources: [1], answer: "5 days (S99)"),
+                Point(detail: "Invalid envelope", sources: [1], answer: "5 days.}]}```json"),
+            ], passages: sources)
+        XCTAssertTrue(result.rejected)
+        XCTAssertEqual(result.points.map(\.answer), ["有效期为5天。", sources[1]])
+    }
+
     func testQuestionIsNeverItsOwnSourceAndDoesNotTriggerAnEmptyModelCall() async throws {
         var (conversation, turn) = selection("What do I need?")
         var engine = AssistantInference()
@@ -79,6 +92,26 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertTrue(saved.evidence.isEmpty)
     }
 
+    func testWholeLocalExchangesFitTheActualWindowWithoutLosingEvidence() async throws {
+        let turns = (1...10).map { AssistantConversation.Turn(question: "Turn #\($0)?", answer: "Answer \($0).") }
+        let body = "\nMarked words: test\nEvidence: document\nReader's question: why?"
+        let history = AssistantConversation.localHistory(turns)
+        let expected = history.recent(8) + body
+        let fitted = try await LocalEvidenceReasoner.fittingHistory(
+            history, prompt: body, available: expected.count + 1
+        ) {
+            $0.count
+        }
+        XCTAssertEqual(fitted.prompt, expected)
+        XCTAssertEqual(fitted.tokens, expected.count)
+        do {
+            _ = try await LocalEvidenceReasoner.fittingHistory(history, prompt: body, available: body.count + 1) {
+                $0.count
+            }
+            XCTFail("No room for the exchange the follow-up refers to")
+        } catch LocalEvidenceReasoner.Failure.context {}
+    }
+
     func testShowsVerifiedPortionOnlyAndRetainsScopedHistory() throws {
         var (conversation, turn) = selection("Room 18 opens on Friday.")
         conversation.append(
@@ -98,6 +131,29 @@ final class AssistantInferenceTests: XCTestCase {
         let later = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
         XCTAssertTrue(later.input.history.contains("Use room 18."))
         XCTAssertFalse(later.input.history.contains("Secret"))
+    }
+
+    func testPartialAnswerNamesTheOpenQuestionWithoutTurningGuessesIntoClaims() throws {
+        var (conversation, turn) = selection("Check the blue door.")
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        let open = "Who can open it?"
+        let french = "Qui ouvre la porte ?"
+        let greek = "Πότε ανοίγει;"
+        let attempts = [
+            open, open, french, greek, "Invalid;", "First\nSecond?", "[2]?", "Room 913?", "Enter now. Are you sure?",
+            "[link](file:///)?",
+        ]
+        let reply = try context.render(
+            .init(
+                points: [Point(detail: "Door", sources: [1], answer: "Check the blue door.")]
+                    + attempts.map { Point(detail: $0, sources: [], answer: "Everyone") }))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        let saved = try XCTUnwrap(conversation.turns(scope: .selection, provider: .onDevice).last)
+        XCTAssertEqual(
+            saved.answer,
+            "Check the blue door. [1]\n\n" + assistantString("evidence.partial") + "\n"
+                + [open, french, greek].joined(separator: "\n"))
+        XCTAssertEqual(saved.evidence.map(\.quote), ["Check the blue door."])
     }
 
     func testKeepsLiteralWikiLinksLongLinesAndOriginalOffsetsWithoutReparsingProse() async throws {

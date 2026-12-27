@@ -13,20 +13,20 @@ struct AssistantEvidence: Equatable, Sendable {
     let markerRange: NSRange
     var projectRevision: SHA256.Digest?
 
-    // Codex can quote consecutive source lines. Consume a closed, bounded
+    // Codex can quote consecutive source lines. Consume a closed
     // quote as one token, stopping before a nested marker or a code fence.
     // Recover unclosed markers on their own line. Tolerate spacing,
     // upper case and omitted closing brackets without exposing control text.
     // The local model also returns [[excerpt:quote]] or [cite:quote]. Exclude Markdown link labels.
     private static let tokens = try? NSRegularExpression(
         pattern:
-            #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*(?:cite|excerpt)\h*:\h*((?:(?!\[\[|\]\](?!\])|^ {0,3}(?:```|~~~))[\s\S]){0,1024}(?=\]\](?!\]))|[^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))|(?<!\[)\[\h*cite\h*:\h*([^\]\r\n]*)\](?![\](\[])"#
+            #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*(?:cite|excerpt)\h*:\h*((?:(?!\[\[|\]\](?!\])|^ {0,3}(?:```|~~~))[\s\S])*+(?=\]\](?!\]))|[^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))|(?<!\[)\[\h*cite\h*:\h*([^\]\r\n]*)\](?![\](\[])"#
     )
 
     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,:;!?"))
 
     static func parse(
-        _ reply: String, in context: String, originalPatch: String? = nil, analysis: Bool = false,
+        _ reply: String, in context: String, originalPatch: String? = nil,
         allowedRanges: [NSRange]? = nil, requireAllCitations: Bool = false, project: AssistantProject? = nil
     ) -> (
         answer: String, evidence: [Self]
@@ -45,11 +45,23 @@ struct AssistantEvidence: Equatable, Sendable {
         var cursor = 0
         var fence: String?
         var attempts = 0
-        // A combined recheck needs room to cite each approved document.
-        let limit = analysis || project?.excerptsOnly == false ? 24 : 6
+        // Cache by literal UTF-8 bytes. Canonically equivalent strings can
+        // refer to different source ranges. A miss is safe to cache too.
+        var resolved = [Data: NSRange]()
+        func resolve(_ excerpt: String) -> NSRange? {
+            let key = Data(excerpt.utf8)
+            if let range = resolved[key] { return range.location == NSNotFound ? nil : range }
+            let range = citationRange(excerpt, in: source, context: originalPatch ?? context, project: project)
+            resolved[key] = range ?? NSRange(location: NSNotFound, length: 0)
+            return range
+        }
 
         // Stream tokens to bound temporary storage even for multi-megabyte replies.
-        tokens.enumerateMatches(in: reply, range: NSRange(location: 0, length: text.length)) { match, _, _ in
+        tokens.enumerateMatches(in: reply, range: NSRange(location: 0, length: text.length)) { match, _, stop in
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
             guard let match else { return }
             if match.range(at: 1).location != NSNotFound {
                 let delimiter = text.substring(with: match.range(at: 1))
@@ -66,10 +78,8 @@ struct AssistantEvidence: Equatable, Sendable {
             let prefix = NSRange(location: cursor, length: match.range.location - cursor)
             cursor = NSMaxRange(match.range)
             attempts += 1
-            guard evidence.count < limit, attempts <= limit * 2, quote.length <= 1024,
-                NSMaxRange(quote) + (single ? 1 : 2) == cursor,
-                let range = citationRange(
-                    text.substring(with: quote), in: source, context: originalPatch ?? context, project: project),
+            guard NSMaxRange(quote) + (single ? 1 : 2) == cursor,
+                let range = resolve(text.substring(with: quote)),
                 allowedRanges?.contains(where: { NSIntersectionRange($0, range) == range }) != false,
                 originalPatch == nil || context.range(of: source.substring(with: range), options: .literal) != nil
             else {
@@ -109,13 +119,18 @@ struct AssistantEvidence: Equatable, Sendable {
     /// Validate each visible point against its own excerpts. This checks
     /// addresses and literal quantities, not the model's interpretation.
     static func groundedLines(_ answer: String, evidence: [Self], passages: [NSRange] = []) -> Bool {
-        guard !evidence.isEmpty, answer.utf8.count <= 16_384 else { return false }
+        guard !evidence.isEmpty else { return false }
+        var remaining = evidence[...]
         let text = answer as NSString
         var start = 0
         var hasClaim = false
         while start < text.length {
             let line = text.lineRange(for: NSRange(location: start, length: 0))
-            let references = evidence.filter { NSLocationInRange($0.markerRange.location, line) }
+            let references = remaining.prefix { $0.markerRange.location < NSMaxRange(line) }
+            remaining = remaining.dropFirst(references.count)
+            guard references.allSatisfy({ NSIntersectionRange($0.markerRange, line) == $0.markerRange }) else {
+                return false
+            }
             let body = NSMutableString(string: text.substring(with: line))
             for item in references.reversed() {
                 let offset = item.markerRange.location - start
@@ -135,7 +150,7 @@ struct AssistantEvidence: Equatable, Sendable {
             guard let last = references.last, claim.contains(where: { $0.isLetter || $0.isNumber }),
                 !claim.contains(#/\[\s*\d+\s*\]/#),
                 PassageFacts.supportsQuantities(in: claim, excerpts: references.map(\.quote))
-                    || supportsDefinedDuration(claim, references: references, passages: passages)
+                    || supportsDefinedDuration(claim, references: Array(references), passages: passages)
             else { return false }
             // A valid marker earlier on the same line cannot vouch for a
             // subsequent, uncited sentence. Allow punctuation after it.
@@ -144,7 +159,7 @@ struct AssistantEvidence: Equatable, Sendable {
             guard !tail.contains(where: { $0.isLetter || $0.isNumber }) else { return false }
             hasClaim = true
         }
-        return hasClaim
+        return hasClaim && remaining.isEmpty
     }
 
     /// Keep a definition and a value together only when both passages were
@@ -179,7 +194,7 @@ struct AssistantEvidence: Equatable, Sendable {
         guard let number = Int(marker.1), number > 0, number <= project.files.count else { return nil }
         let scope = project.files[number - 1].range
         let quote = excerpt[marker.range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard quote.utf8.count <= 1024, quote.rangeOfCharacter(from: .alphanumerics) != nil else { return nil }
+        guard quote.rangeOfCharacter(from: .alphanumerics) != nil else { return nil }
         let match = source.range(of: quote, options: .literal, range: scope)
         guard match.location != NSNotFound,
             match == source.range(of: quote, options: [.literal, .backwards], range: scope),
@@ -189,7 +204,6 @@ struct AssistantEvidence: Equatable, Sendable {
     }
 
     private static func uniqueRange(of excerpt: String, in source: NSString, context: String) -> NSRange? {
-        guard excerpt.utf8.count <= 1024 else { return nil }
         let quote = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !quote.isEmpty, quote.rangeOfCharacter(from: .alphanumerics) != nil else { return nil }
         if let range = source.uniqueRange(of: quote), Range(range, in: context) != nil { return range }

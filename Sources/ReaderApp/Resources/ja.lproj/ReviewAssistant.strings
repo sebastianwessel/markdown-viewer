@@ -65,7 +65,7 @@
 "Show source" = "出典を表示";
 "No matching passage in this view." = "この表示には一致する箇所がありません。";
 "No answer could be verified. Try asking about a specific passage." = "回答を検証できません。具体的な箇所について質問してください。";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "根拠のある主張の直後に [[cite:exact excerpt]] を付ける。提供テキスト内で一意に特定できる短い箇所をMarkdown記号を含めてそのまま引用する。引用は最大6件。根拠のない主張には引用を付けない。";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "根拠のある主張の直後に [[cite:exact excerpt]] を付ける。提供テキスト内で一意に特定できる短い箇所をMarkdown記号を含めてそのまま引用する。根拠のない主張には引用を付けない。";
 "Sharing" = "共有";
 "All documents" = "すべての書類";
 "Sending blocked. Use the lock to change sharing." = "送信はブロックされています。鍵のボタンで共有設定を変更してください。";
@@ -117,7 +117,7 @@
 "PR Comments…" = "PRのコメント…";
 "Review PR Changes…" = "PRの変更をレビュー…";
 "Create Pull Request…" = "プルリクエストを作成…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "保存済みMarkdownファイルを最大12個（合計512 KB）選択してください。";
+"Choose saved Markdown files (512 KB total)." = "保存済みMarkdownファイル（合計512 KB以下）を選択してください。";
 "Checkpoint saved in memory." = "チェックポイントをメモリに保存しました。";
 "Reopen the comparison to refresh it." = "比較を開き直すと更新されます。";
 "No changes or content available." = "利用できる変更や内容はありません。";
@@ -131,7 +131,7 @@
 "Apply Edit" = "編集を適用";
 "Back to Assistant" = "アシスタントに戻る";
 "analysis.language" = "提供されたすべての言語で、混在する箇所も含めて意味を確認する。指摘は日本語で書く。各箇所の原語で正確に引用し、編集する。同等の翻訳は一致と扱う。暗黙のものも含め、未決事項や不足点ごとに明確な質問を1つする。例示のプロンプト、修辞疑問、回答済みの質問は除く。見出しや句読点だけでは根拠にならない。評価できない言語は明示する。";
-"local.analysis" = "概要を1文で示し、正確な抜粋付きの指摘を最大12件挙げる。重大なリスク、矛盾、上限の変更、決定事項、未完了のタスクを優先する。根拠のある指摘がなければ概要だけを返す。変更ごとに設定名、新旧の値、根拠のある単位を示す。数字の組だけを返さない。指摘ごとに質問は1つ。独立した判断は分ける。";
+"local.analysis" = "概要を1文で示し、各指摘には根拠となる原文を正確に引用する。重大なリスク、矛盾、上限の変更、決定事項、未完了のタスクを優先する。根拠のある指摘がなければ概要だけを返す。変更ごとに設定名、新旧の値、根拠のある単位を示す。数字の組だけを返さない。指摘ごとに質問は1つ。独立した判断は分ける。";
 "Edit applied. Review Since Checkpoint to recheck." = "編集を適用しました。「チェックポイント以降をレビュー」で再確認できます。";
 "Last approved edit in this draft:" = "この下書きで最後に承認された編集：";
 "Current file" = "現在のファイル";
@@ -157,7 +157,7 @@
 "source.unavailable" = "この出典は変更されました。続けるには別の出典を選択してください。";
 "No assistant available." = "利用可能なアシスタントがありません。";
 "Preferred assistant unavailable." = "優先アシスタントを利用できません。";
-"analysis.citations" = "各指摘と同じ行に [[cite:exact excerpt]] で根拠を示す。Markdown記号を含む、一意で短い箇所をそのまま引用する。引用は最大24件。根拠のない主張は除く。";
+"analysis.citations" = "各指摘と同じ行に [[cite:exact excerpt]] で根拠を示す。Markdown記号を含む、一意で短い箇所をそのまま引用する。根拠のない主張は除く。";
 "model.name" = "モデル";
 "model.options" = "モデルと推論";
 "model.default" = "プロバイダのデフォルト";

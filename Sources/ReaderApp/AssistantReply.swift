@@ -45,7 +45,7 @@ struct AssistantReply: Sendable {
 
     init?(question: String, anchor: String, canEdit: Bool, history: [String] = []) {
         guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            question.utf8.count <= 4096, !anchor.isEmpty
+            !anchor.isEmpty
         else { return nil }
         self.question = question
         self.history = history
@@ -57,7 +57,7 @@ struct AssistantReply: Sendable {
     init?(_ item: AssistantFindings.Item, source: String, canEdit: Bool, project: AssistantProject? = nil) {
         guard item.acceptsReply else { return nil }
         question = item.text
-        guard !question.isEmpty, question.utf8.count <= 4096 else { return nil }
+        guard !question.isEmpty else { return nil }
         if let location = item.evidence.first {
             guard let span = Range(location.sourceRange, in: source),
                 source[span].utf8.elementsEqual(location.quote.utf8)
@@ -158,6 +158,14 @@ struct AssistantReply: Sendable {
             let before: String
             let after: String
             let reason: String
+
+            var isWellFormed: Bool {
+                file > 0 && !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !before.utf8.elementsEqual(after.utf8) && !after.contains("\0")
+                    && !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !reason.contains(where: \.isNewline)
+            }
         }
     }
 
@@ -169,7 +177,7 @@ struct AssistantReply: Sendable {
     func review(_ output: String, answer: String, source: String, project: AssistantProject?) throws
         -> (turn: AssistantConversation.Turn, partial: Bool)
     {
-        guard canEdit, output.utf8.count <= 256 * 1024, project?.source.utf8.elementsEqual(source.utf8) != false
+        guard canEdit, project?.source.utf8.elementsEqual(source.utf8) != false
         else { throw Failure.unreadable }
         var json = output.trimmingCharacters(in: .whitespacesAndNewlines)
         if json.hasPrefix("```"), json.hasSuffix("```"), let start = json.firstIndex(of: "\n") {
@@ -180,35 +188,32 @@ struct AssistantReply: Sendable {
         }
         let text = source as NSString
         let files = project?.files.map(\.range) ?? [NSRange(location: 0, length: text.length)]
-        let line = response.summary.split(whereSeparator: \.isNewline).joined(separator: " ")
-        // A question needs its complete conditions. For changes, keep the
-        // introductory line short enough for the subsequent verified edit rows.
-        let summary = response.changes.isEmpty ? line : String(line.prefix(360))
+        let summary = response.summary.split(whereSeparator: \.isNewline).joined(separator: " ")
         let fallback = replyString(response.changes.isEmpty ? "noChanges" : "review")
         var verified = [(change: Response.Change, range: NSRange)]()
         var proposals = [Int: String]()
         var unmatched = [Int]()
-        for (index, change) in response.changes.enumerated() {
+        // Proposal counts vary by document. Reuse the same source buffer,
+        // search each distinct quote once per file and track occupied spans.
+        var attempted = [Int: Set<Data>]()
+        var occupied = IndexSet()
+        for change in response.changes {
+            try Task.checkCancellation()
             let identified = change.file > 0 && change.file <= files.count
             let previousCount = verified.count
             defer {
                 if verified.count == previousCount { unmatched.append(identified ? change.file : 0) }
             }
-            guard index < 24, identified,
-                !change.before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                !change.after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                change.before.utf8.count <= 4096, change.after.utf8.count <= 4096,
-                !change.before.utf8.elementsEqual(change.after.utf8),
-                !change.after.contains("\0"), !change.reason.isEmpty, change.reason.utf8.count <= 512,
-                !change.reason.contains(where: \.isNewline)
-            else { continue }
+            guard identified, change.isWellFormed else { continue }
             let file = files[change.file - 1]
-            let excerpt = text.substring(with: file) as NSString
-            guard let match = excerpt.uniqueRange(of: change.before) else { continue }
-            let range = NSRange(location: file.location + match.location, length: match.length)
-            guard Range(range, in: source) != nil,
-                !verified.contains(where: { NSIntersectionRange($0.range, range).length > 0 })
+            guard attempted[change.file, default: []].insert(Data(change.before.utf8)).inserted else { continue }
+            let range = text.range(of: change.before, options: .literal, range: file)
+            guard range.location != NSNotFound, Range(range, in: source) != nil,
+                range == text.range(of: change.before, options: [.literal, .backwards], range: file)
             else { continue }
+            let span = range.location..<NSMaxRange(range)
+            guard !occupied.intersects(integersIn: span) else { continue }
+            occupied.insert(integersIn: span)
             verified.append((change, range))
         }
 
@@ -222,12 +227,17 @@ struct AssistantReply: Sendable {
                 ? replyString("unverified") : flowString("ready", verified.count, response.changes.count)
         }
         var evidence = [AssistantEvidence]()
+        var offset = body.utf16.count
         for (change, range) in verified {
+            try Task.checkCancellation()
             let number = evidence.count + 1
-            body += "\n" + change.reason + " "
+            let statement = "\n" + change.reason + " "
+            body += statement
+            offset += statement.utf16.count
             let marker = "[\(number)]"
-            let location = NSRange(location: body.utf16.count, length: marker.utf16.count)
+            let location = NSRange(location: offset, length: marker.utf16.count)
             body += marker
+            offset += location.length
             evidence.append(
                 AssistantEvidence(
                     number: number, quote: change.before, sourceRange: range, markerRange: location,
@@ -267,8 +277,8 @@ extension AppleAssistant {
         var summary: String
         @Guide(
             description:
-                "Only actual changes in the supplied files. Skip unchanged lines, labels and headings. Empty if unsure.",
-            .maximumCount(24))
+                "Only actual changes in the supplied files. Skip unchanged lines, labels and headings. Empty if unsure."
+        )
         var changes: [ProposedEdit]
     }
 

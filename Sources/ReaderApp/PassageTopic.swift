@@ -255,6 +255,13 @@ struct PassageTopic {
         }
     }
 
+    /// A pair of cross-field matches can support a question even when
+    /// neither compound appears verbatim in the other paragraph.
+    func hasReciprocalEvidence(in passage: RelatedPassage) -> Bool {
+        guard let heading = passage.heading else { return false }
+        return title.compoundBridge(to: Field(passage.quote), focus: focus, page: Field(heading))
+    }
+
     func compare(_ text: String, under heading: Field?, prepared: Field? = nil) -> Evidence {
         let body = prepared ?? Field(text)
         let titleInBody = title.overlaps(body)

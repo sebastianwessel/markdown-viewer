@@ -151,7 +151,7 @@ final class KnowledgeResourceTests: XCTestCase {
             timings.append(milliseconds(since: start))
             XCTAssertFalse(result.partial)
             XCTAssertFalse(result.matches.isEmpty)
-            XCTAssertLessThanOrEqual(choices.count, 3)
+            XCTAssertFalse(choices.contains(0))
         }
         print("Knowledge resources \(library.rawValue) 500 unseen Explore after folder review, \(summary(timings))")
     }
@@ -201,9 +201,9 @@ final class KnowledgeResourceTests: XCTestCase {
                 let rows = [pin] + result.matches
                 let choices = RelatedPassageIndex.suggestedRows(in: rows)
                 explore.append(milliseconds(since: lookup))
-                XCTAssertEqual(result.coverage.checked, min(files - 1, 512))
-                XCTAssertEqual(result.partial, files - 1 > 512)
-                XCTAssertLessThanOrEqual(choices.count, 3)
+                XCTAssertEqual(result.coverage.checked, files - 1)
+                XCTAssertFalse(result.partial)
+                XCTAssertFalse(choices.contains(0))
                 let selected = choices.sorted().map { rows[$0].url.lastPathComponent + ":" + rows[$0].quote }
                 if let prior = checked[key] { XCTAssertEqual(selected, prior) }
                 checked[key] = selected

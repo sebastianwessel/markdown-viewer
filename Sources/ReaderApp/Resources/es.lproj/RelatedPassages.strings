@@ -1,8 +1,8 @@
 "related" = "Explorar";
 "exploreSelection" = "Explorar selección";
-"selectionHelp" = "Pregunta al asistente por la selección y hasta 11 pasajes relacionados. Usa la brújula para revisar antes las fuentes.";
+"selectionHelp" = "Pregunta al asistente por la selección y los pasajes relacionados. Para revisar primero las fuentes, elige «Más (…) → Explorar».";
 "selectionOnlyHelp" = "Pide al asistente que explique solo el texto seleccionado. No se buscará en otros archivos.";
-"choosePassage" = "Selecciona texto y elige «Explorar» junto a la selección para pedir una explicación. Usa la brújula de la barra de herramientas para revisar antes las fuentes.";
+"choosePassage" = "Selecciona texto y elige «Explorar» junto a la selección para pedir una explicación. Para revisar primero las fuentes, elige «Más (…) → Explorar».";
 "impact" = "Revisar el impacto";
 "linked" = "Enlace en este archivo";
 "backlink" = "Enlace a esta página";
@@ -19,7 +19,7 @@
 "attach" = "Añadir al Asistente";
 "excerpt" = "Pasaje original";
 "localImpact" = "Revisa los pasajes relacionados antes de editar.";
-"capacity" = "Elige hasta 12 pasajes. El tamaño total de los archivos no debe superar los 512 KB.";
+"capacity" = "El tamaño total de los archivos no debe superar los 512 KB.";
 "map" = "Mapa de relaciones";
 "showMap" = "Mostrar mapa de relaciones";
 "showList" = "Mostrar lista de pasajes";

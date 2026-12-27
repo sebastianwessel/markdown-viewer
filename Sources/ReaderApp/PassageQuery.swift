@@ -79,7 +79,7 @@ struct PassageQuery {
         partial = subject != nil && selection.utf8.count > 8192
         let phrase = partial ? String(decoding: selection.utf8.prefix(8192), as: UTF8.self) : selection
         let words = Words(phrase)
-        let quotes = evidence.prefix(12).filter { !$0.isEmpty && source.contains($0) }.map { String($0.prefix(300)) }
+        let quotes = evidence.filter { !$0.isEmpty && source.contains($0) }.map { String($0.prefix(300)) }
         cited = Words(quotes.joined(separator: " ")).terms.intersection(words.terms)
         literals =
             subject == nil

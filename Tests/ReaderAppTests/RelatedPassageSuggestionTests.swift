@@ -36,7 +36,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
         XCTAssertEqual(suggestions(same, different, for: question + " Compare with the village hall."), [1, 2, 3])
     }
 
-    func testSuggestsOnlyDistinctEvidenceAndPrefersSeparateDocuments() {
+    func testSuggestsOnlyDistinctEvidenceIncludingIndependentPassagesInOneDocument() {
         let policy = "Remove the packing film before cutting.\nCut the panel on a stable bench."
         let rows = [
             passage("pin", "Prepare the panel for cutting.", .selection, 0),
@@ -47,7 +47,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
             passage("template", "Use the cutting template for this panel.", .backlink, 19),
             passage("another", "Prepare the panel for cutting.", .linked, 58),
         ]
-        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 5])
+        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 3, 5])
         XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: Array(rows.prefix(4))), [1, 2, 3])
         XCTAssertTrue(RelatedPassageIndex.suggestedRows(in: Array(rows.dropFirst())).isEmpty)
     }
@@ -81,6 +81,37 @@ final class RelatedPassageSuggestionTests: XCTestCase {
         ]
         XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 4])
         XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [1, 2, 4])
+    }
+
+    func testIndependentRulesInOneHandbookKeepTheirRangesAndShareOneSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let agenda = root.appendingPathComponent("agenda.md")
+        let question = "Which stations offer bicycle repair appointments?"
+        let pinBytes = Data(question.utf8)
+        try pinBytes.write(to: agenda)
+        let handbook = root.appendingPathComponent("stations.md")
+        let rules = (1...16).map { "Station \($0) offers bicycle repair appointments on Thursdays." }
+        let bytes = Data(rules.joined(separator: "\n\n").utf8)
+        try bytes.write(to: handbook)
+        let span = NSRange(location: 0, length: question.utf16.count)
+        let index = try RelatedPassageIndex.scan(
+            root: root, document: agenda, source: question, focus: question, focusRange: span,
+            includeAdditional: true)
+        let pin = index.selection(in: agenda, range: span, text: question, bytes: pinBytes)
+        let rows = [pin] + index.matches
+        let checked = RelatedPassageIndex.exploreRows(in: rows)
+        XCTAssertEqual(Set(checked.map { rows[$0].quote }), Set(rules))
+        let passages = checked.sorted(by: >).map {
+            AssistantPassage(url: handbook, bytes: bytes, range: rows[$0].range)
+        }
+        let project = try XCTUnwrap(AssistantProject(passages: passages))
+        XCTAssertEqual(project.files.compactMap(\.excerpt), passages.map(\.range))
+        XCTAssertNil(AssistantProject(passages: passages + [try XCTUnwrap(passages.first)]))
+        try Data("Revised".utf8).write(to: handbook)
+        XCTAssertNil(AssistantProject(passages: passages))
     }
 
     func testExploreAddsCurrentSupportWithoutFillingSpareSpaceWithArchivedRules() throws {

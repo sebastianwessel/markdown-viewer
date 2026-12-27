@@ -17,7 +17,7 @@ struct AssistantRelatedContext: Equatable, Sendable {
         var seen = Set<URL>()
         var files: [URL] = []
         runs: for run in parsed.runs {
-            if Task.isCancelled || seen.count >= 64 || files.count >= AssistantProject.maxItems { break }
+            if Task.isCancelled { break }
             guard run.imageURL == nil, let link = run.link, link.scheme == nil, link.host == nil,
                 link.query == nil, !link.path.isEmpty, !link.path.hasPrefix("/"),
                 !link.path.contains("\\"), !link.path.contains(":")
@@ -57,7 +57,6 @@ struct AssistantRelatedContext: Equatable, Sendable {
     /// document-supplied symlink, including in an intermediate directory.
     func accepts(_ files: [URL], allowExisting: Bool = false, allowMermaid: Bool = false) -> Bool {
         guard !files.isEmpty || (allowExisting && included.contains(document)),
-            included.count + files.count <= AssistantProject.maxItems,
             var boundary = boundary(allowMermaid: allowMermaid)
         else { return false }
         return files.allSatisfy { boundary.accept($0) }
@@ -66,7 +65,7 @@ struct AssistantRelatedContext: Equatable, Sendable {
     /// Build the same permission boundary once per inventory. Candidate
     /// admissions are independent copies. A user selection shares one budget.
     func boundary(allowMermaid: Bool) -> Boundary? {
-        guard included.count <= AssistantProject.maxItems, document.pathComponents.starts(with: root.pathComponents),
+        guard document.pathComponents.starts(with: root.pathComponents),
             var boundary = Boundary(folder: root, allowMermaid: allowMermaid)
         else { return nil }
         for file in included where !boundary.accept(file) { return nil }
@@ -257,14 +256,14 @@ final class AssistantRelatedFiles: NSStackView {
             guard let search, !Task.isCancelled, let self else { return }
             let linked = search.matches.filter { self.links.contains($0.id) }
             var combined = Array(linked.prefix(1).map(\.id))
-            for match in search.matches where match.suggested && !combined.contains(match.id) {
+            var offered = Set(combined)
+            for match in search.matches where match.suggested && offered.insert(match.id).inserted {
                 combined.append(match.id)
-                if combined.count == 4 { break }
             }
             links = Set(linked.map(\.id))
-            combined += files.filter { self.links.contains($0) && !combined.contains($0) }
+            combined += files.filter { self.links.contains($0) && offered.insert($0).inserted }
             checkout = search.checkout
-            recommendations = search.matches.filter { combined.contains($0.id) }
+            recommendations = search.matches.filter { offered.contains($0.id) }
             show(combined)
         }
         updateProgress()

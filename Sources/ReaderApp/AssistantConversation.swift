@@ -6,7 +6,22 @@ import NaturalLanguage
 enum AssistantLanguage {
     private static let identifier =
         appStringsBundle.preferredLocalizations.first ?? appStringsBundle.developmentLocalization ?? "en"
-    static let name = Locale(identifier: "en").localizedString(forIdentifier: identifier) ?? "English"
+    static let name = languageName(for: identifier)
+
+    /// A locale's menu label can contain a comma and look like two requested
+    /// languages. Give models the language with its explicit writing system.
+    static func languageName(for identifier: String) -> String {
+        let english = Locale(identifier: "en")
+        let components = Locale.Components(identifier: identifier)
+        if let code = components.languageComponents.languageCode?.identifier,
+            let script = components.languageComponents.script?.identifier,
+            let language = english.localizedString(forLanguageCode: code),
+            let writingSystem = english.localizedString(forScriptCode: script)
+        {
+            return "\(language) (\(writingSystem))"
+        }
+        return english.localizedString(forIdentifier: identifier) ?? "English"
+    }
 
     static func fileList(_ names: [String]) -> String {
         guard names.count > 1 else { return names.first ?? "" }
@@ -30,7 +45,7 @@ enum AssistantLanguage {
         let task =
             "Answer only this new question. Copy evidence for it directly from the document. Ignore unrelated earlier citations."
         guard let last = approved.last, !last.analysis, last.proposals.isEmpty else { return task }
-        let prose = String(last.answer.prefix(1200))
+        let prose = last.answer
         let quotes = CharacterSet(charactersIn: "\"“„«»「『`>")
         guard prose.count >= 32, prose.rangeOfCharacter(from: quotes) == nil else { return task }
         let recognizer = NLLanguageRecognizer()
@@ -43,7 +58,7 @@ enum AssistantLanguage {
             let previous = Locale(identifier: "en").localizedString(forLanguageCode: language),
             previous != name,
             approved.contains(where: { turn in
-                let question = String(turn.question.prefix(1200))
+                let question = turn.question
                 let readerLanguage = NLLanguageRecognizer.dominantLanguage(for: question)?.rawValue
                 return ["en", language, readerLanguage, appStringsBundle.preferredLocalizations.first]
                     .compactMap { $0 }
@@ -184,7 +199,8 @@ struct AssistantConversation: Sendable {
     private(set) var contexts: [Scope: String]
     private var transcripts: [Channel: [Turn]] = [:]
     private static let transcriptBytes = 4 * 1024 * 1024
-    private static let transcriptTurns = 60
+    // Disclosure boundary documented for external providers. Local models
+    // can use the available window without increasing external sharing.
     private static let promptHistoryBytes = 32 * 1024
     private static let promptHistoryTurns = 6
 
@@ -274,18 +290,16 @@ struct AssistantConversation: Sendable {
             if coverage.evidence.isEmpty {
                 var turn = Turn(question: question, answer: answer)
                 turn.focused = focused != nil
-                append(turn, scope: scope, provider: provider)
-                return turn
+                return append(turn, scope: scope, provider: provider) ? turn : nil
             }
             parsed = (answer, coverage.evidence)
         } else {
             let body = focused == nil ? answer : assistantString("focused.label") + "\n\n" + answer
             parsed = AssistantEvidence.parse(
-                body, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil, analysis: analysis,
+                body, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil,
                 allowedRanges: focused?.ranges, requireAllCitations: exploring, project: project)
         }
         guard Self.hasContent(parsed.answer) else { return nil }
-        let partial = coverage?.partial == true
         if exploring {
             guard let project,
                 AssistantEvidence.groundedLines(
@@ -303,9 +317,14 @@ struct AssistantConversation: Sendable {
                 })
             else { return nil }
         }
+        var recorded = parsed.answer
+        if let coverage, coverage.partial {
+            recorded += "\n\n" + assistantString("evidence.partial")
+            for question in coverage.unanswered { recorded += "\n" + question }
+        }
         var turn = Turn(
             question: question.trimmingCharacters(in: .whitespacesAndNewlines),
-            answer: parsed.answer + (partial ? "\n\n" + assistantString("evidence.partial") : ""),
+            answer: recorded,
             evidence: parsed.evidence)
         turn.analysis = analysis
         turn.focused = focused != nil
@@ -320,20 +339,22 @@ struct AssistantConversation: Sendable {
         return turn
     }
 
-    mutating func append(_ turn: Turn, scope: Scope, provider: AssistantModel) {
-        guard contexts[scope] != nil, turn.storedBytes <= Self.transcriptBytes else { return }
+    @discardableResult
+    mutating func append(_ turn: Turn, scope: Scope, provider: AssistantModel) -> Bool {
+        guard contexts[scope] != nil, turn.storedBytes <= Self.transcriptBytes else { return false }
         let key = Channel(scope: scope, provider: provider)
         var thread = transcripts[key] ?? []
         thread.append(turn)
         var remaining = Self.transcriptBytes
         var keep = 0
-        for item in thread.suffix(Self.transcriptTurns).reversed() {
+        for item in thread.reversed() {
             guard item.storedBytes <= remaining else { break }
             remaining -= item.storedBytes
             keep += 1
         }
         thread.removeFirst(thread.count - keep)
         transcripts[key] = thread
+        return true
     }
 
     mutating func clear(scope: Scope, provider: AssistantModel) {
@@ -415,7 +436,7 @@ struct AssistantConversation: Sendable {
                 assistantString(
                     instructions != nil
                         ? "analysis.citations"
-                        : "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims."
+                        : "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims."
                 ))
         }
         if isPatch {
@@ -434,7 +455,7 @@ struct AssistantConversation: Sendable {
                 Excerpts can start or end mid-sentence. Never infer that the original document is incomplete from an excerpt boundary. If the missing part matters, say what cannot be determined from the supplied excerpts.
                 Check what this reader could actually do. Distinguish the role, prerequisite, action, result and recovery only where relevant. A value in a draft and a unit in a definition support different claims. An assigned task shows responsibility, not completion. Do not invent missing instructions or suggest a second task if one already covers the gap. If two passages serve different readers or versions, explain the difference instead of declaring a contradiction.
                 Lead with the practical consequence for this situation, then the deciding condition and why it matters. Apply exceptions, exclusions and negations. Distinguish an inference from a written rule. Cite both sides of a conflict and ask which governs. If a deciding fact is missing, say what the supplied text leaves open. Ask one clarifying question only if it resolves an ambiguity. Never echo the question or guess.
-                Write one to three short points, each on its own line. No headings, numbered lists, source lists or standalone introduction. End EVERY point with a numbered citation for each source it relies on, up to six citations total. Use a short unique verbatim span in the original language, including Markdown. Extend repeated phrases with distinguishing words. Cite the selection and applicable evidence. If only the selection is available, cite it alone. Never invent reference numbers. Preserve every quantity and its unit without converting it. If a unit is defined separately, cite both complete passages on the same line. Keep the value and the definition separate if they may refer to different settings. Avoid unsupported calculations or conversions.
+                Write concise points, each on its own line. No headings, numbered lists, source lists or standalone introduction. End EVERY point with a numbered citation for each source it relies on. Use a short unique verbatim span in the original language, including Markdown. Extend repeated phrases with distinguishing words. Cite the selection and applicable evidence. If only the selection is available, cite it alone. Never invent reference numbers. Preserve every quantity and its unit without converting it. If a unit is defined separately, cite both complete passages on the same line. Keep the value and the definition separate if they may refer to different settings. Avoid unsupported calculations or conversions.
                 """)
             parts.append(
                 "Apply the rule to the specific people, objects and places named in the selection. Check the selection and the relevant evidence before saying a detail is missing. Translate ordinary words, roles, objects and instructions into the answer language, even when capitalized. Keep proper names, literal interface labels, codes and verbatim citations in the original language. Explain ambiguous terms in context."
@@ -455,7 +476,7 @@ struct AssistantConversation: Sendable {
         if includeCitations, scope == .project, provider != .onDevice {
             parts.append(
                 """
-                For all citations above, use [[cite:@2|exact excerpt]] where 2 is the document number from its ## 2 · heading. Copy only body text that occurs once in that document. When both documents contain the same instruction, cite it separately for each document, e.g. [[cite:@1|exact excerpt]] [[cite:@2|exact excerpt]]. Never cite the heading, a filename, or text from a different document. Use at most \(exploring || explainPassages ? 6 : 24) citations.
+                For all citations above, use [[cite:@2|exact excerpt]] where 2 is the document number from its ## 2 · heading. Copy only body text that occurs once in that document. When both documents contain the same instruction, cite it separately for each document, e.g. [[cite:@1|exact excerpt]] [[cite:@2|exact excerpt]]. Never cite the heading, a filename, or text from a different document.
                 """)
         }
         if let state { parts.append(state) }
@@ -494,12 +515,16 @@ struct AssistantConversation: Sendable {
         return parts.joined(separator: "\n\n")
     }
 
-    func localHistory(for scope: Scope) -> String {
-        let thread = turns(scope: scope, provider: .onDevice)
-        let earlier = history(for: thread)
-        guard !earlier.isEmpty else { return "" }
-        return earlier.joined(separator: "\n") + "\n"
-            + AssistantLanguage.followup(after: thread.suffix(earlier.count / 2))
+    static func localHistory(_ thread: [Turn]) -> LocalEvidenceReasoner.History {
+        .init(count: thread.count) { count in
+            guard count > 0 else { return "" }
+            let recent = thread.suffix(count)
+            let question = assistantString("Question") + "\n"
+            let answer = assistantString("Answer") + "\n"
+            let exchanges = recent.map { question + $0.question + "\n" + answer + $0.historyAnswer }
+            return assistantString("Earlier messages") + "\n" + exchanges.joined(separator: "\n")
+                + "\n" + AssistantLanguage.followup(after: recent)
+        }
     }
 
     /// Include a contiguous suffix of whole exchanges. Account for localized

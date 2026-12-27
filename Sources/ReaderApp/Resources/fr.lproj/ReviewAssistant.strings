@@ -65,7 +65,7 @@
 "Show source" = "Afficher la source";
 "No matching passage in this view." = "Aucun passage correspondant dans cette vue.";
 "No answer could be verified. Try asking about a specific passage." = "Aucune réponse vérifiable. Essayez de poser une question sur un passage précis.";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "Après chaque affirmation étayée, ajoute [[cite:exact excerpt]] avec un court passage unique recopié mot pour mot du texte fourni, ponctuation Markdown comprise. Utilise six citations au maximum. Ne cite rien pour les affirmations non étayées.";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "Après chaque affirmation étayée, ajoute [[cite:exact excerpt]] avec un court passage unique recopié mot pour mot du texte fourni, ponctuation Markdown comprise. Ne cite rien pour les affirmations non étayées.";
 "Sharing" = "Partage";
 "All documents" = "Tous les documents";
 "Sending blocked. Use the lock to change sharing." = "Envoi bloqué. Utilisez le cadenas pour modifier le partage.";
@@ -117,7 +117,7 @@
 "PR Comments…" = "Commentaires de PR…";
 "Review PR Changes…" = "Examiner les modifications de la PR…";
 "Create Pull Request…" = "Créer une demande de tirage…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "Choisissez jusqu’à 12 fichiers Markdown enregistrés (512 Ko au total).";
+"Choose saved Markdown files (512 KB total)." = "Choisissez des fichiers Markdown enregistrés (512 Ko au total).";
 "Checkpoint saved in memory." = "Point de contrôle enregistré en mémoire.";
 "Reopen the comparison to refresh it." = "Rouvrez la comparaison pour l’actualiser.";
 "No changes or content available." = "Aucune modification ni aucun contenu disponible.";
@@ -131,7 +131,7 @@
 "Apply Edit" = "Appliquer la modification";
 "Back to Assistant" = "Revenir à l’Assistant";
 "analysis.language" = "Analyse le sens dans toutes les langues fournies, y compris les passages multilingues. Rédige les constats en français. Cite exactement et corrige dans la langue d’origine de chaque passage. Les traductions équivalentes concordent. Pose une seule question claire par décision en suspens ou lacune, même implicite. Exclus les exemples de requêtes, les questions rhétoriques et celles ayant déjà une réponse. Les titres et la ponctuation ne prouvent rien à eux seuls. Signale les langues que tu ne peux pas évaluer.";
-"local.analysis" = "Donne une synthèse d’une phrase et jusqu’à douze constats avec des extraits exacts. Privilégie les risques importants, les conflits, les limites modifiées, les décisions et les tâches ouvertes. Si aucun constat n’est étayé, donne uniquement la synthèse. Pour chaque changement, nomme le paramètre, l’ancienne valeur, la nouvelle et toute unité attestée. Ne donne jamais deux nombres seuls. Pose une question par constat. Sépare les décisions indépendantes.";
+"local.analysis" = "Donne une synthèse d’une phrase et étaye chaque constat par un extrait exact. Privilégie les risques importants, les conflits, les limites modifiées, les décisions et les tâches ouvertes. Si aucun constat n’est étayé, donne uniquement la synthèse. Pour chaque changement, nomme le paramètre, l’ancienne valeur, la nouvelle et toute unité attestée. Ne donne jamais deux nombres seuls. Pose une question par constat. Sépare les décisions indépendantes.";
 "Edit applied. Review Since Checkpoint to recheck." = "Modification appliquée. Choisissez Examiner depuis le point de contrôle pour revérifier.";
 "Last approved edit in this draft:" = "Dernière modification approuvée dans ce brouillon :";
 "Current file" = "Fichier actuel";
@@ -157,7 +157,7 @@
 "source.unavailable" = "Cette source a changé. Choisissez une autre source pour continuer.";
 "No assistant available." = "Aucun assistant disponible.";
 "Preferred assistant unavailable." = "Assistant préféré indisponible.";
-"analysis.citations" = "Étaye chaque constat sur la même ligne avec [[cite:exact excerpt]]. Utilise des citations courtes, uniques et littérales, ponctuation Markdown comprise. Limite-toi à 24 citations. Omets toute affirmation non étayée.";
+"analysis.citations" = "Étaye chaque constat sur la même ligne avec [[cite:exact excerpt]]. Utilise des citations courtes, uniques et littérales, ponctuation Markdown comprise. Omets toute affirmation non étayée.";
 "model.name" = "Modèle";
 "model.options" = "Modèle et raisonnement";
 "model.default" = "Réglage par défaut du fournisseur";

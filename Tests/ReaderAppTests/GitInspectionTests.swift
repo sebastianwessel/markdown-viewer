@@ -519,6 +519,17 @@ final class GitInspectionTests: XCTestCase {
             descendants(of: header).first { $0 is NSGlassEffectView && modeControl.isDescendant(of: $0) })
         XCTAssertEqual(group.convert(group.bounds, to: header).midX, header.bounds.midX, accuracy: 1)
 
+        let modes = controller.fileBar.modes
+        XCTAssertTrue(modes.isDescendant(of: accessory))
+        XCTAssertEqual(modes.selectedSegment, 2)
+        XCTAssertFalse(modes.visibleRect.isEmpty)
+        let fileControls = modes.convert(modes.bounds, to: header)
+        for choice in descendants(of: header).compactMap({ $0 as? NSSegmentedControl })
+        where choice !== modes && !choice.isHiddenOrHasHiddenAncestor {
+            XCTAssertFalse(fileControls.intersects(choice.convert(choice.bounds, to: header)))
+        }
+        try await captureExploreWindow(window, named: "file-bar-comparison")
+
         func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
             let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)
             let control = try XCTUnwrap(
@@ -745,7 +756,7 @@ extension GitInspectionTests {
             XCTAssertTrue(window.lastFocusedReader === right.enclosingScrollView)
             sidebar.revealNote(note.id)
             XCTAssertTrue(window.firstResponder === right)
-            let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            let item = try assistantCommand(controller)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let panel = try XCTUnwrap(controller.activeAssistant?.panel)
             let preview = try XCTUnwrap(controller.activeAssistant?.sharedContent)

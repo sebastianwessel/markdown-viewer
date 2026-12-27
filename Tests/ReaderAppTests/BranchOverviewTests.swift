@@ -6,17 +6,18 @@ import XCTest
 
 @MainActor
 final class BranchOverviewTests: XCTestCase {
-    private func fixture() throws -> BranchOverview {
+    private func fixture(count: Int = 6, addition: String = "") throws -> BranchOverview {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let git = GitInspection()
         _ = try git.run(["init", "-q", "-b", "main"], in: root)
-        let changes = (1...6).map { GitChange(root: root, path: "plan-\($0).md", oldPath: nil, status: .modified) }
-        func commit(_ subject: String) throws -> String {
+        let changes = (1...count).map { GitChange(root: root, path: "plan-\($0).md", oldPath: nil, status: .modified) }
+        func commit(_ subject: String, extra: String = "") throws -> String {
             for change in changes {
-                try Data("# \(change.path)\n\n\(subject)".utf8).write(to: change.url)
+                let text = "# \(change.path)\n\n\(subject)" + (change.path == changes.last?.path ? extra : "")
+                try Data(text.utf8).write(to: change.url)
             }
             _ = try git.run(["add", "."], in: root)
             _ = try git.run(
@@ -25,7 +26,7 @@ final class BranchOverviewTests: XCTestCase {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let base = try commit("Before")
-        let head = try commit("After")
+        let head = try commit("After", extra: addition)
         let snapshot = GitSnapshot(
             change: changes[0], changes: changes, baseCommit: base, currentCommit: head,
             old: nil, new: nil, diff: "", targetCommit: base)
@@ -37,6 +38,31 @@ final class BranchOverviewTests: XCTestCase {
     private func waitForBatch(_ overview: BranchOverview) async throws {
         for _ in 0..<400 where overview.running { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertFalse(overview.running)
+    }
+
+    func testEveryFileIsReachableAndSummariesRetainLateExceptions() async throws {
+        let addition = String(repeating: "\n見積もりは担当者が確認します。", count: 160) + "\n祝日を除く。"
+        let overview = try fixture(count: 101, addition: addition)
+        let last = try XCTUnwrap(overview.files.last?.path)
+        let summary = String(repeating: "Each estimate needs approval. ", count: 24) + "Except on holidays."
+        while overview.nextCount > 0 {
+            let previous = overview.answers.count
+            overview.prepare()
+            try await waitForBatch(overview)
+            let selected = overview.selected
+            guard !selected.isEmpty else { return XCTFail("No files left to review") }
+            overview.start { prompt in
+                if prompt.contains(last) {
+                    XCTAssertTrue(prompt.contains("祝日を除く。"))
+                    return summary
+                }
+                return "Checked"
+            }
+            try await waitForBatch(overview)
+            guard overview.answers.count == previous + selected.count else { return XCTFail("Batch incomplete") }
+        }
+        XCTAssertEqual(overview.summarizedCount, overview.files.count)
+        XCTAssertEqual(overview.answers[last]?.text, summary)
     }
 
     func testOnlyCheckedFilesRunAndFailureRetainsJustTheOutstandingSelection() async throws {

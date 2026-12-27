@@ -1,15 +1,6 @@
 import AppKit
 
-extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
-    private enum Tool {
-        static let undo = NSToolbarItem.Identifier("undoMarkdown")
-        static let redo = NSToolbarItem.Identifier("redoMarkdown")
-        static let modes = NSToolbarItem.Identifier("writingStyle")
-        static let format = NSToolbarItem.Identifier("formatMarkdown")
-        static let insert = NSToolbarItem.Identifier("insertMarkdown")
-        static let save = NSToolbarItem.Identifier("saveMarkdown")
-    }
-
+extension WritingWindow: NSMenuItemValidation {
     static func addCommands(to menu: NSMenu, insert: Bool? = nil, target: AnyObject? = nil) {
         typealias Choices = MarkdownWritingChooser
         var groups = insert == true ? [] : [Choices.inline, Choices.blocks]
@@ -75,12 +66,14 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         }
     }
 
-    @objc func toggleSource(_ sender: Any?) { setLive(!live) }
+    @objc func toggleSource(_ sender: Any?) {
+        setLive((sender as? NSSegmentedControl).map { $0.selectedSegment == 0 } ?? !live)
+    }
 
     @objc func undoMarkdown(_ sender: Any?) { performHistory(redo: false) }
     @objc func redoMarkdown(_ sender: Any?) { performHistory(redo: true) }
 
-    private func canChangeHistory(redo: Bool) -> Bool {
+    func canChangeHistory(redo: Bool) -> Bool {
         guard mode == .edit, canPerformCommands, let manager = editor.undoManager, !manager.isUndoing,
             !manager.isRedoing
         else { return false }
@@ -99,109 +92,18 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         if canFormat { editor.toggleTask() }
     }
 
-    @objc private func changeMode(_ sender: NSToolbarItemGroup) {
-        setLive(sender.selectedIndex == 0)
-    }
-
     @objc func findInDocument(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
         visibleText.performTextFinderAction(sender)
     }
 
-    func updateWritingToolbarLayout(compact: Bool) {
-        guard let items = host?.toolbar?.items else { return }
-        let item = items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
-        item?.useCompactSymbols(["textformat", "chevron.left.forwardslash.chevron.right"], when: compact)
-        // The split arrow alone can push Save into overflow. Preserve the
-        // primary action, and keep secondary commands in the File menu.
-        if let save = items.first(where: { $0.itemIdentifier == Tool.save }) as? NSMenuToolbarItem,
-            save.showsIndicator == compact
-        {
-            save.showsIndicator = !compact
-        }
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // Keep Save at the trailing edge, apart from the editing controls.
-        // AppKit reclaims the gap before moving commands into overflow.
-        [
-            .flexibleSpace, Tool.modes, .space, Tool.undo, Tool.redo,
-            Tool.format, Tool.insert, .flexibleSpace, Tool.save,
-        ]
-    }
-
-    func toolbar(
-        _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        if id == Tool.modes {
-            let titles = [writingString("live"), writingString("source")]
-            let item = NSToolbarItemGroup(
-                itemIdentifier: id, titles: titles, selectionMode: .selectOne,
-                labels: titles, target: self, action: #selector(changeMode(_:)))
-            item.label = writingString("mode")
-            item.paletteLabel = item.label
-            #if compiler(>=6.4)
-                if #available(macOS 27, *) { item.role = .valueSelection }
-            #endif
-            item.selectedIndex = live ? 0 : 1
-            item.controlRepresentation = .expanded
-            item.visibilityPriority = .init(rawValue: 1900)
-            for (i, button) in item.subitems.enumerated() {
-                button.toolTip = writingString(i == 0 ? "liveHelp" : "sourceHelp") + " (⇧⌘R)"
-            }
-            return item
-        }
-        let item: NSToolbarItem
-        let title: String
-        let symbol: String
-        switch id {
-        case Tool.undo, Tool.redo:
-            let redo = id == Tool.redo
-            item = NSToolbarItem(itemIdentifier: id)
-            title = localized(redo ? "Redo" : "Undo")
-            symbol = redo ? "arrow.uturn.forward" : "arrow.uturn.backward"
-            item.action = redo ? #selector(redoMarkdown(_:)) : #selector(undoMarkdown(_:))
-            item.target = self
-            item.visibilityPriority = .high
-            item.isEnabled = canChangeHistory(redo: redo)
-        case Tool.format, Tool.insert:
-            let insert = id == Tool.insert
-            let menu = NSMenuToolbarItem(itemIdentifier: id)
-            title = writingString(insert ? "insert" : "format")
-            let commands = NSMenu(title: title)
-            Self.addCommands(to: commands, insert: insert, target: self)
-            menu.menu = commands
-            symbol = insert ? "plus.circle" : "textformat"
-            item = menu
-        case Tool.save:
-            let save = NSMenuToolbarItem(itemIdentifier: id)
-            save.target = self
-            configureSave(save)
-            return save
-        default: return nil
-        }
-        item.label = title
-        item.paletteLabel = title
-        switch id {
-        case Tool.undo: item.toolTip = title + " (⌘Z)"
-        case Tool.redo: item.toolTip = title + " (⇧⌘Z)"
-        default: item.toolTip = title
-        }
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        return item
-    }
-
-    private func saveMenu() -> NSMenu {
+    func saveMenu() -> NSMenu {
         let menu = NSMenu(title: writingString("save"))
         func add(_ title: String, _ symbol: String, _ action: Selector) {
             let command = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             command.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             command.target = self
         }
-        // AppKit reuses this menu for overflow, where the primary button is
-        // unavailable. Keep its direct action reachable in that presentation.
-        if hasChanges { add(writingString("save"), "square.and.arrow.down", #selector(saveMarkdown(_:))) }
         add(writingString("saveAs"), "square.and.arrow.down.on.square", #selector(saveMarkdownAs(_:)))
         if hasChanges {
             menu.addItem(.separator())
@@ -210,72 +112,23 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         return menu
     }
 
-    /// With no pending edits on disk, keep Save As reachable. The native
-    /// split button becomes a menu until there's something to save again.
-    private func configureSave(_ item: NSMenuToolbarItem) {
-        let primary = hasChanges || draft.fileURL == nil
-        let title = writingString(primary ? "save" : "saveAs")
-        let symbol = primary ? "square.and.arrow.down" : "square.and.arrow.down.on.square"
-        item.label = title
-        item.paletteLabel = title
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        item.style = hasChanges ? .prominent : .plain
-        // On narrow windows, keep Save ahead of Explore while edits are pending.
-        item.visibilityPriority = .init(rawValue: hasChanges ? 1850 : 1750)
-        item.action = primary ? #selector(saveMarkdown(_:)) : nil
-        item.toolTip = title + (primary ? " (⌘S)" : " (⇧⌘S)")
-        item.menu = saveMenu()
-    }
-
     @objc func updateDraftControls() {
-        guard let host, host.toolbar?.identifier == "DocumentationEditing" else { return }
+        guard let host, let readerOwner, readerOwner.writer === self else { return }
         let subtitle = [
             hasChanges ? writingString("edited") : nil, largeDocument ? writingString("largeDocument") : nil,
         ].compactMap { $0 }.joined(separator: " · ")
         if host.subtitle != subtitle { host.subtitle = subtitle }
-        readerOwner?.updateEditingStatus(subtitle)
-        for item in host.toolbar?.items ?? [] {
-            switch item.itemIdentifier {
-            case Tool.undo, Tool.redo:
-                item.isEnabled = canChangeHistory(redo: item.itemIdentifier == Tool.redo)
-            case Tool.save:
-                guard let save = item as? NSMenuToolbarItem else { continue }
-                let revert = save.menu.items.first { $0.action == #selector(revertToSaved(_:)) }
-                if (save.action != nil) != (hasChanges || draft.fileURL == nil)
-                    || revert?.title != (hasChanges ? revertTitle : nil)
-                {
-                    configureSave(save)
-                }
-                save.isEnabled = canPerformCommands
-            default: break
-            }
-        }
+        readerOwner.updateEditingStatus(subtitle)
+        readerOwner.fileBar.updateDraft(self)
     }
 
     func updateWritingToolbar() {
         updateDraftControls()
-        for item in host?.toolbar?.items ?? [] {
-            if [Tool.modes, Tool.undo, Tool.redo, Tool.insert, Tool.format].contains(item.itemIdentifier) {
-                item.isHidden = mode != .edit || readerOwner?.workspaceDestination != .work
-            }
-            if item.itemIdentifier == ReaderToolbar.findID {
-                item.isHidden = mode == .edit || readerOwner?.workspaceDestination != .work
-            }
-            if item.itemIdentifier == Tool.modes { (item as? NSToolbarItemGroup)?.selectedIndex = live ? 0 : 1 }
-        }
+        readerOwner?.refreshModePicker()
     }
 
     private var canFormat: Bool {
         mode == .edit && canPerformCommands && host?.firstResponder === editor && editor.selectedRanges.count == 1
-    }
-
-    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        if item.itemIdentifier == Tool.undo || item.itemIdentifier == Tool.redo {
-            return canChangeHistory(redo: item.itemIdentifier == Tool.redo)
-        }
-        if item.itemIdentifier == Tool.modes { return mode == .edit && canPerformCommands && !largeDocument }
-        if item.itemIdentifier == Tool.insert || item.itemIdentifier == Tool.format { return canFormat }
-        return canPerformCommands
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

@@ -8,7 +8,12 @@ final class AssistantLanguageTests: XCTestCase {
 
     func testReplyLanguageFollowsResolvedAppResources() throws {
         let identifier = try XCTUnwrap(appStringsBundle.preferredLocalizations.first)
-        XCTAssertEqual(AssistantLanguage.name, Locale(identifier: "en").localizedString(forIdentifier: identifier))
+        XCTAssertEqual(AssistantLanguage.name, AssistantLanguage.languageName(for: identifier))
+        XCTAssertEqual(AssistantLanguage.languageName(for: "de"), "German")
+        let simplified = AssistantLanguage.languageName(for: "zh-Hans")
+        XCTAssertTrue(simplified.contains("Chinese"))
+        XCTAssertFalse(simplified.contains(","))
+        XCTAssertNotEqual(simplified, AssistantLanguage.languageName(for: "zh-Hant"))
         XCTAssertTrue(AssistantLanguage.instruction.contains(AssistantLanguage.name))
     }
 
@@ -48,7 +53,7 @@ final class AssistantLanguageTests: XCTestCase {
         let overview = try XCTUnwrap(answer.split(separator: "\n").first)
         print("Local overview", answer)
         XCTAssertEqual(NLLanguageRecognizer.dominantLanguage(for: String(overview)), .german)
-        let findings = AssistantEvidence.parse(answer, in: guide, analysis: true)
+        let findings = AssistantEvidence.parse(answer, in: guide)
         XCTAssertFalse(findings.evidence.isEmpty)
         for reference in findings.evidence {
             XCTAssertTrue(guide.contains(reference.quote))

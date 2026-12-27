@@ -39,6 +39,8 @@
             let pool: [String]
             var selected = [String]()
             var localMS: Double?
+            var inputTokens: Int?
+            var contextWindow: Int?
             var filter: Call?
             var final: Call?
             var answer: String?
@@ -128,9 +130,20 @@
                 }
             } catch {
                 try Task.checkCancellation()
-                result.failure = String(describing: type(of: error))
+                if let failure = error as? AppleAssistant.Failure {
+                    result.failure = String(describing: failure)
+                } else if let failure = error as? LocalEvidenceReasoner.Failure {
+                    result.failure = String(describing: failure)
+                } else {
+                    result.failure = String(describing: type(of: error))
+                }
             }
             result.localMS = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            // Count the exact input, including schema and instructions, outside the timed turn.
+            if let request = try? await LocalEvidenceReasoner.prepare(context.input) {
+                result.inputTokens = request.inputTokens
+                result.contextWindow = request.window
+            }
             return result
         }
 
@@ -264,6 +277,13 @@
                 localOnly: true)
         }
 
+        func testPairedLanguages() async throws {
+            try await runLibrary(
+                key: "EXPLORE_PAIRED", file: "paired.tsv", checklist: true,
+                digest: "f081ff76cbd409f97ebb4aa61d37c117bb505ac9eab74002cfcd89cd4ca3bac2",
+                localOnly: true)
+        }
+
         private func runLibrary(
             key: String, file: String, checklist: Bool, digest: String, localOnly: Bool = false
         ) async throws {
@@ -280,7 +300,12 @@
                 throw CocoaError(.fileWriteFileExists)
             }
             let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            let data = try Data(contentsOf: directory.appendingPathComponent("KnowledgeEvaluation/\(file)"))
+            // The same XCTest bundle can run on a second Mac without a checkout.
+            // Only frozen local studies may override the fixture directory.
+            let folder =
+                (localOnly ? env["EXPLORE_FIXTURES"] : nil).map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? directory.appendingPathComponent("KnowledgeEvaluation")
+            let data = try Data(contentsOf: folder.appendingPathComponent(file))
             guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest
             else { throw CocoaError(.fileReadCorruptFile) }
             let records = String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map {
@@ -365,6 +390,7 @@
                 for (n, record) in library.enumerated() {
                     let id = record[1]
                     if let requested, requested != id { continue }
+                    if localOnly, let prefix = env["EXPLORE_CASE_PREFIX"], !id.hasPrefix(prefix) { continue }
                     let document = root.appendingPathComponent(checklist ? "desk/agenda.md" : "desk/\(id).md")
                     let bytes = try XCTUnwrap(files[document])
                     let source = String(decoding: bytes, as: UTF8.self)
@@ -477,7 +503,7 @@
                 let pool =
                     defaultOnly
                     ? RelatedPassageIndex.exploreRows(in: rows).sorted()
-                    : Array(rows.indices.dropFirst().prefix(AssistantProject.maxItems - 1))
+                    : Array(rows.indices.dropFirst().prefix(11))  // Frozen baseline for the original study.
                 let arms: [Arm] =
                     defaultOnly
                     ? [.wide]

@@ -96,7 +96,7 @@ struct RelatedPassageIndex: Sendable {
 
     static func scan(
         root: URL, document: URL, source: String, focus: String,
-        focusRange: NSRange? = nil, previous: PassageLibrary? = nil, limit: Int = 512, includeAdditional: Bool = false,
+        focusRange: NSRange? = nil, previous: PassageLibrary? = nil, limit: Int = .max, includeAdditional: Bool = false,
         impact: Bool = false, includeOrigin: Bool = false, embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
         let context = AssistantRelatedContext(document: document, source: source, root: root, included: [document])
@@ -110,7 +110,7 @@ struct RelatedPassageIndex: Sendable {
     /// Both surfaces use the same path resolution, lexical evidence and local semantic pass.
     static func scan(
         _ context: AssistantRelatedContext, focus: String?, focusRange: NSRange? = nil, previous: PassageLibrary? = nil,
-        limit: Int = 512, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
+        limit: Int = .max, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
         impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true,
         embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
@@ -167,7 +167,6 @@ struct RelatedPassageIndex: Sendable {
         var ranked = [Candidate]()
         var reserve = [RelatedPassage]()
         func retain(_ line: PassageLibrary.Line, in page: PassageLibrary.Page, semantic: Bool) {
-            guard reserve.count < 96 else { return }
             var item = Candidate(page: page, reason: semantic ? .semantic : .possible)
             item.best = line
             item.score = 5
@@ -345,22 +344,48 @@ struct RelatedPassageIndex: Sendable {
                 matches[i].supportsTask = task.supports(item, linked: localLinks.contains(item.url))
             }
             task.preferSpecificEvidence(in: &matches, direct: localLinks)
-            // Assess the bounded reserve before limiting manual suggestions.
-            // Otherwise unrelated files earlier in path order can crowd out evidence.
+            // Keep plausible secondary passages even when earlier paths fill
+            // the list. Index each document's ranges and text only once.
             let rankedCount = matches.count
-            for item in reserve {
-                guard
-                    !matches.contains(where: {
-                        $0.url == item.url && ($0.range == item.range || $0.quote == item.quote)
-                    })
-                else { continue }
-                matches.append(item)
+            if !reserve.isEmpty {
+                var ranges = [URL: Set<NSRange>]()
+                var quotes = [URL: Set<String>]()
+                for item in matches {
+                    ranges[item.url, default: []].insert(item.range)
+                    quotes[item.url, default: []].insert(item.quote)
+                }
+                for item in reserve {
+                    try Task.checkCancellation()
+                    guard ranges[item.url, default: []].insert(item.range).inserted,
+                        quotes[item.url, default: []].insert(item.quote).inserted
+                    else { continue }
+                    matches.append(item)
+                }
             }
             if includeAdditional { task.assessComplements(in: &matches, origin: document) }
             let leads = matches.suffix(from: rankedCount)
             matches.removeSubrange(rankedCount...)
             matches += leads.filter { $0.scopeEvidence == .complementary }
-            matches += leads.lazy.filter { $0.scopeEvidence != .complementary }.prefix(max(0, 20 - matches.count))
+            matches += leads.filter { $0.scopeEvidence != .complementary }
+        }
+        // An entire question can live in its own document. A shared
+        // folder heading and one broad word are not sufficient evidence for
+        // automatically sharing other documents in that folder.
+        if task == nil, !query.partial, let focus, let end = focus.last, "?？؟".contains(end) {
+            let terms = PassageQuery.Words(focus).terms
+            if terms.count >= 3, PassageTopic.Field(focus).pairs.isEmpty,
+                !terms.contains(where: { $0.contains("_") })
+            {
+                for i in matches.indices where matches[i].reason == .possible && matches[i].score > 0 {
+                    try Task.checkCancellation()
+                    let body = PassageQuery.Words(matches[i].quote)
+                    if terms.intersection(body.terms).count < 2,
+                        query.topic?.hasReciprocalEvidence(in: matches[i]) != true
+                    {
+                        matches[i].supportsTask = false
+                    }
+                }
+            }
         }
         var coverage = library.coverage
         if query.partial { coverage.limited = true }
@@ -378,30 +403,29 @@ struct RelatedPassageIndex: Sendable {
         var best: PassageLibrary.Line?
         var score = -1
         var samples = [(PassageLibrary.Line, PassageQuery.Rank)]()
-        var alternatives = [(line: PassageLibrary.Line, score: Int)]()
+        // A physical Markdown line can have multiple chunks. Keep its best
+        // excerpt and deduplicate repeated text only after ranking all lines.
+        var alternatives = [Int: (line: PassageLibrary.Line, score: Int)]()
         var priority: Int { samples.first?.1.score ?? 0 }
 
         mutating func remember(_ line: PassageLibrary.Line, score: Int) {
-            if alternatives.count == 3 && score <= alternatives[2].score { return }
-            if let index = alternatives.firstIndex(where: { $0.line.number == line.number || $0.line.text == line.text }
-            ) {
-                guard score > alternatives[index].score else { return }
-                alternatives.remove(at: index)
-            }
-            let index = alternatives.firstIndex { $0.score < score } ?? alternatives.count
-            alternatives.insert((line, score), at: index)
-            if alternatives.count > 3 { alternatives.removeLast() }
+            guard score > (alternatives[line.number]?.score ?? -1) else { return }
+            alternatives[line.number] = (line, score)
         }
 
         func additionalMatches(graph: PassageGraph) -> [RelatedPassage] {
-            alternatives.lazy.filter { $0.line.number != best?.number && $0.line.text != best?.text }
-                .prefix(2).compactMap { alternative in
-                    var candidate = Candidate(
-                        page: page, reason: reason == .semantic ? .possible : reason, impact: impact)
-                    candidate.best = alternative.line
-                    candidate.score = alternative.score
-                    return candidate.match(keepUnmatched: false, graph: graph)
+            var seen = Set([best?.text].compactMap { $0 })
+            return alternatives.values.sorted {
+                $0.score == $1.score ? $0.line.number < $1.line.number : $0.score > $1.score
+            }.compactMap { alternative in
+                guard alternative.line.number != best?.number, seen.insert(alternative.line.text).inserted else {
+                    return nil
                 }
+                var candidate = Candidate(page: page, reason: reason == .semantic ? .possible : reason, impact: impact)
+                candidate.best = alternative.line
+                candidate.score = alternative.score
+                return candidate.match(keepUnmatched: false, graph: graph)
+            }
         }
 
         mutating func consider(_ line: PassageLibrary.Line, rank: PassageQuery.Rank, semantic: Bool) {
@@ -527,7 +551,7 @@ extension RelatedPassageIndex {
             library.pages[origin]?.bytes == Data(context.source.utf8)
         else { return false }
         let current = try RelatedPassageInventory.scan(
-            context, limit: 512, includeDiagrams: true, previous: library.documents)
+            context, limit: .max, includeDiagrams: true, previous: library.documents)
         return library.matches(current.documents)
     }
 }

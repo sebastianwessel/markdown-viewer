@@ -86,6 +86,8 @@ final class ExploreScopePrecisionTests: XCTestCase {
         let exit = "Volunteers return the dock access badge to the guard."
         try checkScope(waiver, beside: badge, include: [entry], exclude: [exit])
         try checkScope(badge, beside: waiver, include: [exit], exclude: [entry])
+        let checklist = (1...40).map { "Where should volunteers store supply box \($0)?" } + [badge]
+        try checkScope(waiver, beside: checklist.joined(separator: "\n- [ ] "), include: [entry], exclude: [exit])
     }
 
     func testOneDigitCanChangeTheSubjectButConflictingValuesForThatSubjectStayVisible() throws {
@@ -110,5 +112,66 @@ final class ExploreScopePrecisionTests: XCTestCase {
                 "Conserver la copie signée dans le coffre du secrétariat.",
             ],
             exclude: ["Le trésorier valide le dossier de remboursement."])
+    }
+
+    func testSharedSubjectCanHaveSeveralIndependentRequirements() throws {
+        try checkScope(
+            "Who can inspect the unabridged stage ledger and what identification is required?",
+            include: [
+                "Only the lead can inspect the unabridged stage ledger.",
+                "The unabridged stage ledger requires a studio key.",
+            ],
+            exclude: ["The abridged stage ledger requires a visitor pass."])
+    }
+
+    func testPluralSubjectWithIndependentEvidence() throws {
+        try checkScope(
+            "Comment distinguer une veste marquée en attente de lavage et qui peut la retirer du stock ?",
+            include: [
+                "Les vestes marquées pour lavage portent une agrafe jaune.",
+                "Le responsable peut retirer la veste marquée du stock.",
+            ],
+            exclude: ["Les vestes marquées en stock portent une agrafe bleue."])
+    }
+
+    func testUnsegmentedSubjectWithSharedAdditionalContext() throws {
+        try checkScope(
+            "夏季营地申请表提交后发现错误，应该如何更改？在哪里操作？",
+            include: [
+                "夏季营地申请表提交后，发现错误的家长请通过网上系统申请更改。",
+                "夏季营地申请表的家长可进入网上系统选择“更改”。",
+            ],
+            exclude: ["夏季营地申请表提交前，家长可以直接更改。"])
+    }
+
+    func testJoinedSubjectNeedsIndependentEvidenceOfTheCondition() throws {
+        try checkScope(
+            "Ein Wagen kommt ohne Fahrer ins Werk. Wer steuert den Wagen und wo hält er?",
+            include: [
+                "Der Leitstand steuert den Wagen.",
+                "Werkwagen ohne Begleitung halten am Nordtor.",
+            ],
+            exclude: ["Werkwagen mit Begleitung fahren zum Innenhof."])
+    }
+
+    func testShortQualifierDistinguishesARequestedPartFromASiblingQuestion() throws {
+        try checkScope(
+            "Which material should we choose for the display lid?",
+            beside: "What do we use for the display stand at each station?",
+            include: [
+                "Use the same material for the display lid at each station.",
+                "Choose a transparent material for indoor displays.",
+            ],
+            exclude: ["The display stand is stored at each station."])
+    }
+
+    func testParallelRulesWithDifferentQuantitiesStayVisible() throws {
+        try checkScope(
+            "关于线上申请的通知时间，现行规定是否一致？",
+            include: [
+                "现行规定要求线上申请的通知时间不得超过提交后3天。",
+                "现行指南要求线上申请的通知时间不得超过提交后5天。",
+            ],
+            exclude: ["书面申请的通知时间不得超过提交后8天。"])
     }
 }

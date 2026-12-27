@@ -65,7 +65,7 @@
 "Show source" = "Show source";
 "No matching passage in this view." = "No matching passage in this view.";
 "No answer could be verified. Try asking about a specific passage." = "No answer could be verified. Try asking about a specific passage.";
-"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims.";
+"After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims." = "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Omit citations for unsupported claims.";
 "Sharing" = "Sharing";
 "All documents" = "All documents";
 "Sending blocked. Use the lock to change sharing." = "Sending blocked. Use the lock to change sharing.";
@@ -117,7 +117,7 @@
 "PR Comments…" = "PR Comments…";
 "Review PR Changes…" = "Review PR Changes…";
 "Create Pull Request…" = "Create Pull Request…";
-"Choose up to 12 saved Markdown files (512 KB total)." = "Choose up to 12 saved Markdown files (512 KB total).";
+"Choose saved Markdown files (512 KB total)." = "Choose saved Markdown files (512 KB total).";
 "Checkpoint saved in memory." = "Checkpoint saved in memory.";
 "Reopen the comparison to refresh it." = "Reopen the comparison to refresh it.";
 "No changes or content available." = "No changes or content available.";
@@ -131,7 +131,7 @@
 "Apply Edit" = "Apply Edit";
 "Back to Assistant" = "Back to Assistant";
 "analysis.language" = "Review meaning across all supplied languages, including mixed passages. Write findings in English. Quote exactly and edit in each passage’s original language. Equivalent translations agree. Ask one clear question per unresolved decision or gap, even if implicit. Exclude sample prompts, rhetorical and answered questions. Headings and punctuation alone prove nothing. Disclose any language you cannot assess.";
-"local.analysis" = "Give a one-sentence overview and up to twelve findings with exact excerpts. Prioritize material risks, conflicts, changed limits, decisions and open tasks. If none are supported, give only the overview. Name the setting, previous value, new value and any supported unit for every change. Never give a bare number pair. Ask one question per finding. Keep independent decisions separate.";
+"local.analysis" = "Give a one-sentence overview and support each finding with an exact excerpt. Prioritize material risks, conflicts, changed limits, decisions and open tasks. If none are supported, give only the overview. Name the setting, previous value, new value and any supported unit for every change. Never give a bare number pair. Ask one question per finding. Keep independent decisions separate.";
 "Edit applied. Review Since Checkpoint to recheck." = "Edit applied. Review Since Checkpoint to recheck.";
 "Last approved edit in this draft:" = "Last approved edit in this draft:";
 "Current file" = "Current file";
@@ -157,7 +157,7 @@
 "source.unavailable" = "This source has changed. Choose another source to continue.";
 "No assistant available." = "No assistant available.";
 "Preferred assistant unavailable." = "Preferred assistant unavailable.";
-"analysis.citations" = "Support each finding on the same line with [[cite:exact excerpt]]. Use short, unique verbatim quotes including Markdown punctuation. Use at most 24 citations. Omit unsupported claims.";
+"analysis.citations" = "Support each finding on the same line with [[cite:exact excerpt]]. Use short, unique verbatim quotes including Markdown punctuation. Omit unsupported claims.";
 "model.name" = "Model";
 "model.options" = "Model and Reasoning";
 "model.default" = "Provider Default";
