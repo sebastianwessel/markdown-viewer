@@ -46,3 +46,6 @@
 "created" = "Der Pull Request wurde auf GitHub mit Commit %@ erstellt.";
 "openGitHub" = "Auf GitHub öffnen";
 "onBranch" = "Branch %@  ·";
+"reloadReview" = "Neu laden und prüfen";
+"editorChanged" = "Die Datei wurde außerhalb des Editors geändert. Lade die gespeicherte Version zur Prüfung neu. Dein Text zum Pull Request bleibt erhalten.";
+"reselect" = "Einige ausgewählte Änderungen fehlen oder wurden geändert. Prüfe die Auswahl erneut.";

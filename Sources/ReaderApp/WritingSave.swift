@@ -24,6 +24,33 @@ extension WritingWindow {
             && readerOwner?.workspaceDestination == .work && readerOwner?.reviewContent == nil
     }
 
+    /// Reconcile the editor with an explicitly accepted disk version. Keep
+    /// the previous text undoable, even when reloading for a publication review.
+    func restoreSavedDraft(_ saved: MarkdownDraft, action: String) -> Bool {
+        guard !isSaving, editor.isEditable, !editor.hasMarkedText(), draft.fileURL == saved.fileURL else {
+            return false
+        }
+        let original = draft
+        let text = editor.string
+        showEditor()
+        let offset = min(editor.selectedRange().location, saved.text.utf16.count)
+        let caret = NSRange(location: offset, length: 0)
+        adoptRevertedDraft(saved)
+        if text.utf8.elementsEqual(saved.text.utf8) {
+            textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        } else {
+            guard editor.insertLiteral(saved.text, replacing: NSRange(0..<text.utf16.count)) else {
+                adoptRevertedDraft(original)
+                return false
+            }
+            editor.undoManager?.setActionName(action)
+        }
+        editor.setSelectedRange(Range(caret, in: saved.text) == nil ? NSRange() : caret)
+        editor.scrollRangeToVisible(editor.selectedRange())
+        updateWritingToolbar()
+        return true
+    }
+
     @objc func revertToSaved(_ sender: Any?) {
         guard canRevertToSaved, let window = host else { return }
         let original = draft
@@ -47,23 +74,9 @@ extension WritingWindow {
                 else { return }
                 do {
                     let saved = try result.get()
-                    showEditor()
-                    let offset = min(editor.selectedRange().location, saved.text.utf16.count)
-                    let caret = NSRange(location: offset, length: 0)
-                    adoptRevertedDraft(saved)
-                    if text.utf8.elementsEqual(saved.text.utf8) {
-                        textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
-                    } else {
-                        guard editor.insertLiteral(saved.text, replacing: NSRange(0..<text.utf16.count)) else {
-                            adoptRevertedDraft(original)
-                            return
-                        }
-                        editor.undoManager?.setActionName(action)
+                    if restoreSavedDraft(saved, action: action) {
+                        window.makeFirstResponder(editor)
                     }
-                    window.makeFirstResponder(editor)
-                    editor.setSelectedRange(Range(caret, in: saved.text) == nil ? NSRange() : caret)
-                    editor.scrollRangeToVisible(editor.selectedRange())
-                    updateWritingToolbar()
                 } catch {
                     guard let url = original.fileURL else { return }
                     offerCopy(of: url, title: "revertFailed", detail: error.localizedDescription) { _ in }

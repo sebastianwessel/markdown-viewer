@@ -532,6 +532,57 @@
             } catch PullUpdateError.unsafeCheckout {}
         }
 
+        @MainActor func testReloadForReviewRequiresExplicitChoiceAndRechecksTheSavedEditor() async throws {
+            _ = NSApplication.shared
+            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+            let owner = try ReaderWindow(root: root, document: file)
+            let sessions = WritingSessions()
+            owner.writingSessions = sessions
+            defer { owner.close() }
+            let window = try XCTUnwrap(owner.window)
+            owner.showWindow(nil)
+            for _ in 0..<300 where !owner.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            let writer = try sessions.show(MarkdownDraft(contentsOf: file), owner: owner)
+            let review = try XCTUnwrap(
+                PullPublicationReview(
+                    owner: owner, action: .update, topic: nil, comments: nil, client: Remote(head).client(root)))
+            let external = Data("# Rollback\r\n\r\nAsk the supervisor.\r\n".utf8)
+            try Data("# Earlier text".utf8).write(to: file)
+            review.begin()
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            defer { window.endSheet(sheet) }
+            let content = try XCTUnwrap(sheet.contentView)
+            func buttons(_ view: NSView) -> [NSButton] {
+                if let button = view as? NSButton { return [button] }
+                return view.subviews.flatMap { buttons($0) }
+            }
+            func waitForButton(_ title: String) async throws -> NSButton {
+                for _ in 0..<300 {
+                    if let button = buttons(content).first(where: {
+                        !$0.isHiddenOrHasHiddenAncestor && $0.title == title && $0.isEnabled
+                    }) {
+                        return button
+                    }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTFail("Missing enabled button \(title) in \(buttons(content).map(\.title))")
+                throw PullUpdateError.updateChanged
+            }
+            let reload = try await waitForButton(pullUpdateString("reloadReview"))
+            XCTAssertEqual(writer.draft.savedBytes, Data(after.utf8))
+            try external.write(to: file)
+            reload.performClick(nil)
+            let current = try await waitForButton(pullUpdateString("reloadReview"))
+            XCTAssertEqual(writer.draft.savedBytes, Data(after.utf8))
+            current.performClick(nil)
+            _ = try await waitForButton(pullUpdateString("publish"))
+            XCTAssertEqual(writer.draft.savedBytes, external)
+            XCTAssertEqual(writer.editor.string, "# Rollback\n\nAsk the supervisor.\n")
+            XCTAssertFalse(writer.hasChanges)
+            XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            XCTAssertEqual(try Data(contentsOf: file), external)
+        }
+
         func testPinnedCommentRequiresExactSavedFileAndSource() async throws {
             let remote = Remote(head)
             let client = remote.client(root)

@@ -46,3 +46,6 @@
 "created" = "Pull request creata su GitHub con il commit %@.";
 "openGitHub" = "Apri su GitHub";
 "onBranch" = "Branch %@  ·";
+"reloadReview" = "Ricarica e verifica";
+"editorChanged" = "Il file è cambiato fuori dall’editor. Ricarica la versione salvata per rivederla. Il testo della richiesta viene mantenuto.";
+"reselect" = "Alcune modifiche selezionate sono cambiate o non sono più disponibili. Verifica la selezione.";

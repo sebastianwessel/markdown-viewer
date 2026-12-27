@@ -46,3 +46,6 @@
 "created" = "Demande de tirage créée sur GitHub avec le commit %@.";
 "openGitHub" = "Ouvrir sur GitHub";
 "onBranch" = "Branche %@  ·";
+"reloadReview" = "Recharger et vérifier";
+"editorChanged" = "Le fichier a été modifié hors de l’éditeur. Rechargez la version enregistrée pour la vérifier. Le texte de la demande est conservé.";
+"reselect" = "Certaines modifications sélectionnées ont changé ou ne sont plus disponibles. Vérifiez la sélection.";

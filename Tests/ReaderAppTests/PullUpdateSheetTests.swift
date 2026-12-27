@@ -174,10 +174,13 @@
             let parent = try window()
             defer { parent.close() }
             var reviews = 0
+            var submissions = 0
             PullUpdateSheet.presentCreation(
                 on: parent, integrity: project.grant, review: { _ in reviews += 1 }, prepare: { draft },
-                publish: { _, _, _, _ in
-                    XCTFail("Reviewing fixes must never publish.")
+                publish: { _, _, details, _ in
+                    submissions += 1
+                    XCTAssertEqual(details.branch, "docs/retention")
+                    XCTAssertEqual(submissions, 1)
                     throw PullUpdateError.updateChanged
                 }, completion: { _ in XCTFail("Nothing should be sent") })
             let panel = try XCTUnwrap(parent.attachedSheet)
@@ -202,10 +205,22 @@
             try button(pullIntegrityString("continue"), in: panel).performClick(nil)
             let next = try button(pullUpdateString("continue"), in: panel)
             next.performClick(nil)
+            // The branch alone must still count as a private edit after
+            // a stale checkout sends the author back to the file review.
+            edit(try field(pullUpdateString("branch")), "docs/retention")
+            next.performClick(nil)
+            try await wait { next.title == pullRequestString("retry") && next.isEnabled }
+            next.performClick(nil)
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("continue") }
+            }
+            try await keepEditing()
+            try button(pullIntegrityString("continue"), in: panel).performClick(nil)
+            next.performClick(nil)
+            XCTAssertEqual(try field(pullUpdateString("branch")).stringValue, "docs/retention")
             let body = try XCTUnwrap(visible(MarkdownComposerView.self, in: panel).first)
             body.editPullMarkdown("Keep the supporting records for longer.")
             try await keepEditing()
-            edit(try field(pullUpdateString("branch")), "docs/retention")
             edit(try field(pullRequestString("prTitle")), "Preserve the records")
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             try await keepEditing()
@@ -229,6 +244,7 @@
             try await captureExploreWindow(warning, named: "publish-discard-warning")
             try button(writingString("discardAction"), in: warning).performClick(nil)
             try await wait { parent.attachedSheet == nil && reviews == 1 }
+            XCTAssertEqual(submissions, 1)
         }
 
         func testCreateReviewDoesNotAdvanceWhenCheckFailsAndRetryDoesNotSubmit() async throws {
@@ -617,6 +633,122 @@
             XCTAssertEqual(attempts, [nil, sha])
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { completion == .pushed(self.sha) }
+        }
+
+        func testRetryRebasesSelectionAndManualTopicTitlesByPathWithoutSelectingNewFiles() throws {
+            let previous = preview(count: 3, selection: [1, 2])
+            var topics = CommitTopics(previous, scope: .init())
+            let part = try XCTUnwrap(topics.parts.last)
+            topics.move(part.id, to: nil)
+            for index in topics.groups.indices {
+                topics.groups[index].title = "Title \(index)"
+                topics.groups[index].automatic = false
+            }
+            var fresh = try preview(count: 4, selection: [0, 1, 2, 3]).filteringFiles {
+                $0.path != previous.files[0].path
+            }
+            let retry = PullReviewRetry(previous: previous, topics: topics)
+            try retry.restore(in: &fresh)
+            XCTAssertEqual(fresh.selection, [0, 1])
+            XCTAssertEqual(fresh.selectedFiles.map(\.path), previous.selectedFiles.map(\.path))
+            var rebased = CommitTopics(fresh, scope: .init())
+            retry.restoreTopics(in: &rebased, draft: fresh)
+            XCTAssertEqual(rebased.parts.filter(\.included).map(\.topic), topics.parts.filter(\.included).map(\.topic))
+            XCTAssertEqual(rebased.applying(to: fresh).topics.map(\.message), topics.groups.map(\.title))
+            fresh.branch = "different"
+            XCTAssertThrowsError(try retry.restore(in: &fresh))
+            var pending = preview(pending: sha)
+            XCTAssertThrowsError(try retry.restore(in: &pending))
+        }
+
+        func testRetryShowsTheSoleChangedSelectionAfterReorderingAndNeverChecksItInABatch() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let old = preview(count: 2, selection: [0])
+            let target = old.files[0]
+            let edited = PullUpdateFile(path: target.path, original: target.original, current: "# New local text")
+            func refreshed(_ files: [PullUpdateFile]) -> PullUpdatePreview {
+                PullUpdatePreview(
+                    root: old.root, files: files, selection: [0], repository: old.repository, number: old.number,
+                    branch: old.branch, head: old.head, login: old.login, email: old.email, pendingCommit: nil,
+                    pendingMessage: nil, base: old.base)
+            }
+            let fresh = refreshed([old.files[1], edited])
+            var batch = fresh
+            let retry = PullReviewRetry(previous: preview(count: 2, selection: [0, 1]), topics: nil)
+            XCTAssertTrue(try retry.restore(in: &batch))
+            XCTAssertEqual(batch.selectedFiles.map(\.path), [old.files[1].path])
+            var ambiguous = refreshed([edited, edited])
+            XCTAssertThrowsError(try retry.restore(in: &ambiguous))
+            var reads = 0
+            PullUpdateSheet.present(
+                on: parent,
+                prepare: {
+                    reads += 1
+                    return reads == 1 ? old : fresh
+                },
+                publish: { _, _, _ in throw PullUpdateError.updateChanged }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            defer { parent.endSheet(panel) }
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let send = try button(pullUpdateString("publish"), in: panel)
+            send.performClick(nil)
+            try await wait { send.title == pullRequestString("retry") && send.isEnabled }
+            send.performClick(nil)
+            try await wait { send.title == pullUpdateString("publish") && send.isEnabled && !send.isHidden }
+            XCTAssertEqual(try comparisonPanes(in: panel).last?.rawMarkdown, edited.current)
+            XCTAssertEqual(try visible(NSTableView.self, in: panel).first?.selectedRow, 1)
+            XCTAssertTrue(
+                try visible(NSTextField.self, in: panel).contains {
+                    $0.stringValue == pullUpdateString("reselect")
+                })
+            let summary = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            edit(summary, "")
+            XCTAssertFalse(send.isEnabled)
+            XCTAssertTrue(
+                try visible(NSTextField.self, in: panel).contains {
+                    $0.stringValue == pullRequestString("invalidSummary")
+                })
+        }
+
+        func testReviewRegressionRetryKeepsExcludedFilesOut() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = preview(count: 2)
+            var submitted: [IndexSet] = []
+            let message = "Shorten the wait in the second guide"
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, summary, retry in
+                    submitted.append(snapshot.selection)
+                    XCTAssertEqual(summary, message)
+                    if submitted.count == 1 { throw PullUpdateError.updateChanged }
+                    return .pushed(sha)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            func checkbox(_ row: Int) throws -> NSButton {
+                try XCTUnwrap(
+                    visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[row].path })
+            }
+            try checkbox(1).performClick(nil)
+            try checkbox(0).performClick(nil)
+            XCTAssertEqual(try checkbox(0).state, .off)
+            XCTAssertEqual(try checkbox(1).state, .on)
+            let fields = try visible(NSTextField.self, in: panel)
+            let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            edit(summary, message)
+            let publish = try button(pullUpdateString("publish"), in: panel)
+            publish.performClick(nil)
+            try await wait { publish.title == pullRequestString("retry") && publish.isEnabled }
+            publish.performClick(nil)
+            try await wait { publish.title == pullUpdateString("publish") && publish.isEnabled && !publish.isHidden }
+            publish.performClick(nil)
+            try await wait { submitted.count == 2 }
+            XCTAssertEqual(Array(submitted[0]), [1])
+            XCTAssertEqual(Array(submitted[1]), [1])
         }
 
         func testOfflineRetryKeepsSelectionAndSummaryAndRequiresAnotherConfirmation() async throws {

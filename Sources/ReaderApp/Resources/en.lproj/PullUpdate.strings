@@ -46,3 +46,6 @@
 "created" = "Pull request created on GitHub with commit %@.";
 "openGitHub" = "Open on GitHub";
 "onBranch" = "Branch %@  ·";
+"reloadReview" = "Reload and Review";
+"editorChanged" = "This file changed outside the editor. Reload the saved version to review it. Your pull request text is kept.";
+"reselect" = "Some selected changes are missing or have changed. Check the selection again.";

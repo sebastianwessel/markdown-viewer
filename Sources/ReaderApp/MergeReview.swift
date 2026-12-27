@@ -25,9 +25,18 @@
         private let scope: ReviewSources.Scope
         private let rootID: ProjectFolderIdentity?
         private var pendingSelection: String?
-        private var suspendedInput: (MergePin, [String: String], String)?
+        /// A correction replaces a whole resolved file. It is valid only for
+        /// the exact simulated Git tree and the same conflict choices.
+        private struct ReviewInput {
+            let tree: String
+            let choices: [String: String]
+            let drafts: [String: String]
+            let summary: String
+            let corrections: [String: Data]
+        }
+        private var suspendedInput: (pin: MergePin, input: ReviewInput)?
         // Decisions made before GitHub confirmed the account.
-        private var unverifiedInput: (choices: [String: String], drafts: [String: String], summary: String)?
+        private var unverifiedInput: ReviewInput?
         private let delivery: MergeDelivery
         private let defaults: UserDefaults
         private var work: Task<Void, Never>?
@@ -98,10 +107,15 @@
             guard !needsScope else { return }
             // A refresh is an account boundary. Never show the previous
             // plan as clean while its integrity check has been cleared.
-            if let readiness {
-                suspendedInput = (readiness.pin, drafts, summary)
-            } else if plan != nil {
-                unverifiedInput = (choices, drafts, summary)
+            if let plan {
+                let input = ReviewInput(
+                    tree: plan.records.tree, choices: choices, drafts: drafts, summary: summary,
+                    corrections: corrections)
+                if let readiness {
+                    suspendedInput = (readiness.pin, input)
+                } else {
+                    unverifiedInput = input
+                }
             }
             clearReview()
             launch(.checking) { review in
@@ -150,6 +164,21 @@
             choices = input.choices.filter { ids.contains($0.key) }
             drafts = input.drafts.filter { ids.contains($0.key) }
             summary = input.summary
+            restoreCorrections(input)
+        }
+
+        private func restoreCorrections(_ input: ReviewInput?) {
+            corrections = [:]
+            guard let input, !input.corrections.isEmpty else { return }
+            guard input.tree == plan?.records.tree, input.choices.count == choices.count,
+                input.choices.allSatisfy({ choices[$0.key]?.utf8.elementsEqual($0.value.utf8) == true })
+            else {
+                failure = mergeText("previewRequired")
+                return
+            }
+            // Only restore the inputs. begin() rebuilds the preview and runs
+            // the integrity check before publication can become available.
+            corrections = input.corrections
         }
 
         private func clearReview() {
@@ -194,14 +223,20 @@
             guard persistedKey != key else { return }
             persistedKey = key
             let ids = Set(plan?.conflicts.map(\.id) ?? [])
-            let latest = suspendedInput.map { $0.0.account == ready.pin.account } != false ? unverifiedInput : nil
+            let sameReview =
+                suspendedInput.map {
+                    $0.pin.sameDestination(as: ready.pin) && $0.pin.head == ready.pin.head
+                        && $0.pin.target == ready.pin.target
+                } ?? true
+            let previous = sameReview ? suspendedInput?.input : nil
+            let latest = sameReview ? unverifiedInput : nil
             let standard = mergeText("summary", pull.number)
             choices = (defaults.dictionary(forKey: key) as? [String: String] ?? [:]).filter { ids.contains($0.key) }
             drafts = [:]
             summary = standard
-            if let (prior, input, title) = suspendedInput, prior == ready.pin {
-                drafts = input.filter { ids.contains($0.key) }
-                summary = title
+            if let previous {
+                drafts = previous.drafts.filter { ids.contains($0.key) }
+                summary = previous.summary
             }
             if let latest {
                 for (id, wording) in latest.choices where ids.contains(id) {
@@ -212,6 +247,8 @@
                 if latest.summary != standard { summary = latest.summary }
                 if !latest.choices.isEmpty { defaults.set(choices, forKey: key) }
             }
+            let replaced = latest.map { !$0.choices.isEmpty || !$0.corrections.isEmpty } ?? false
+            restoreCorrections(replaced ? latest : previous)
             suspendedInput = nil
             unverifiedInput = nil
             if let pendingSelection, ids.contains(pendingSelection) {
@@ -338,7 +375,9 @@
                 if let persistedKey { defaults.removeObject(forKey: persistedKey) }
                 choices = [:]
                 drafts = [:]
+                suspendedInput = nil
                 unverifiedInput = nil
+                corrections = [:]
                 candidate = nil
             }
         }

@@ -59,6 +59,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let back = NSButton(title: pullUpdateString("back"), target: nil, action: nil)
     private let open = NSButton(title: pullUpdateString("openGitHub"), target: nil, action: nil)
     private let branch = NSTextField()
+    // New previews may suggest different names. Compare edits against the
+    // suggestion the author actually saw on opening this sheet.
+    private var initialBranch: String?
     private var rejectedBranch: (name: String, reason: String)?
     private var composer: PullRequestComposer?
     private var writing = false
@@ -68,7 +71,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var retryPreparation: Prepare?
     private var preparation: Prepare?
     // Text to keep when a changed file or branch needs a new review.
-    private var writtenBranch: String?
+    private var retryReview: PullReviewRetry?
+    private var needsReselection = false
     private var shown = false
     private var publishing = false
     private var preview: PullUpdatePreview?
@@ -136,7 +140,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             panel.makeFirstResponder(nil)
         else { return }
         var fields: [String] = []
-        if creating, branch.stringValue != preview.branch { fields.append(pullUpdateString("branch")) }
+        if let initialBranch, !branch.stringValue.utf8.elementsEqual(initialBranch.utf8) {
+            fields.append(pullUpdateString("branch"))
+        }
         if composer?.hasEdits == true { fields.append(pullUpdateString("details")) }
         if let topicSelection {
             if topicSelection.value.groups.contains(where: { !$0.automatic }) {
@@ -233,22 +239,33 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         status.working(pullUpdateString(creating ? "checkingBase" : "checking"))
         loading = Task {
             do {
-                let draft = try await prepare()
+                let prepared = try await prepare()
                 try Task.checkCancellation()
                 let scope = topicScope
+                let retry = retryReview
                 let scan = Task.detached(priority: .userInitiated) {
-                    (CommitTopics(draft, scope: scope), PullLinkedFiles(draft))
+                    var draft = prepared
+                    var changed = try retry?.restore(in: &draft) ?? false
+                    var topics = CommitTopics(draft, scope: scope)
+                    if retry?.topics != nil, topics.parts.isEmpty { throw PullUpdateError.updateChanged }
+                    retry?.restoreTopics(in: &topics, draft: draft)
+                    if let previous = retry?.topics {
+                        changed = previous.parts.filter(\.included).count != topics.parts.filter(\.included).count
+                    }
+                    return (draft, topics, PullLinkedFiles(draft), changed)
                 }
-                let (topics, links) = await withTaskCancellationHandler(
-                    operation: { await scan.value }, onCancel: { scan.cancel() })
+                let (draft, topics, links, changed) = try await withTaskCancellationHandler(
+                    operation: { try await scan.value }, onCancel: { scan.cancel() })
                 guard !Task.isCancelled, let parent = panel.sheetParent else { return }
+                needsReselection = changed
                 self.links = links
-                if !topics.parts.isEmpty { availableTopics = topics }
+                availableTopics = topics.parts.isEmpty ? nil : topics
                 show(draft, in: parent)
+                retryReview = nil
             } catch {
                 guard !Task.isCancelled, panel.sheetParent != nil else { return }
                 if let message = GitHubReviewError.retryableReadMessage(error) {
-                    retryPreparation = prepare
+                    retryPreparation = preparation
                     primaryAction(pullRequestString("retry"), symbol: "arrow.clockwise")
                     primary.isHidden = false
                     panel.makeFirstResponder(primary)
@@ -266,9 +283,11 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         if shown { removePreparedReview() }
         shown = true
         let automatic =
-            availableTopics.map {
-                $0.matched || $0.initialTopicMissing || $0.parts.count > draft.files.count
-            } ?? false
+            retryReview?.topics != nil
+            || (retryReview == nil
+                && (availableTopics.map {
+                    $0.matched || $0.initialTopicMissing || $0.parts.count > draft.files.count
+                } ?? false))
         let multiple = creating || draft.files.count > 1 || automatic
         let size = parent.contentLayoutRect.size
         let minimum: CGFloat = multiple ? 780 : 520
@@ -282,7 +301,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             title.stringValue = "\(draft.repository)  ·  #\(number)  ·  \(draft.branch)"
         } else {
             title.stringValue = draft.repository + "  ·  " + String(format: pullUpdateString("base"), draft.base.ref)
-            branch.stringValue = writtenBranch ?? draft.branch
+            if initialBranch == nil {
+                initialBranch = draft.branch
+                branch.stringValue = draft.branch
+            }
         }
         title.toolTip = title.stringValue
         let author = NSTextField(labelWithString: String(format: pullUpdateString("author"), draft.login, draft.email))
@@ -383,7 +405,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             let list = fileList, let scroll = list.enclosingScrollView,
             let header = list.controls.superview as? NSStackView
         else { return }
-        if draft.pendingCommit == nil && topicScope.requested == nil {
+        if draft.pendingCommit == nil && topicScope.requested == nil && retryReview?.topics == nil {
             let paths = Set(draft.selectedFiles.map { Data($0.path.utf8) })
             for index in topics.parts.indices {
                 topics.parts[index].included = paths.contains(Data(topics.parts[index].edit.path.utf8))
@@ -424,6 +446,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private func refreshTopics(_ change: TopicSelection.Change) {
         guard !writing, !publishing, let draft = preview, let selection = topicSelection else { return }
         let topics = selection.value
+        if change == .edits, retryReview == nil { needsReselection = false }
         if change != .focus {
             let updated = topics.applying(to: draft)
             preview = updated
@@ -518,6 +541,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func include(_ selection: IndexSet) {
+        needsReselection = false
         guard !writing, !publishing, localCommit == nil, var draft = preview else { return }
         draft.selection = selection
         preview = draft
@@ -664,6 +688,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 let key = creating ? "chooseForBranch" : (preview.files.count == 1 ? "onlyFile" : "checkedFiles")
                 status.message = pullUpdateString(key) + " " + eligibility
             }
+        }
+        if needsReselection, !writing, localCommit == nil, primary.isEnabled || preview.selection.isEmpty {
+            status.message = pullUpdateString("reselect")
         }
         linkedFile.isHidden = true
         if let index = links?.missing(in: preview), localCommit == nil, primary.isEnabled {
@@ -814,13 +841,18 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             validate()
             if !editBranch { status.report(errorMessage) }
         } else {
-            if creating, let preview, branch.stringValue != preview.branch { writtenBranch = branch.stringValue }
+            let reload = error as? PullEditorReload
+            let canRefresh = preview != nil && issue != nil
+            if let draft = preview, canRefresh {
+                retryReview = PullReviewRetry(previous: draft, topics: topicSelection?.value)
+            }
             finish(errorMessage)
             // Nothing was committed. Review the current files again without losing the text.
-            if shown, issue != nil, let preparation {
-                retryPreparation = preparation
+            if canRefresh || reload != nil {
+                retryPreparation = reload?.prepare ?? preparation
                 cancel.title = reviewString("Cancel")
-                primaryAction(pullRequestString("retry"), symbol: "arrow.clockwise")
+                let label = reload == nil ? pullRequestString("retry") : pullUpdateString("reloadReview")
+                primaryAction(label, symbol: "arrow.clockwise")
                 primary.isHidden = false
                 primary.isEnabled = true
                 panel.makeFirstResponder(primary)
