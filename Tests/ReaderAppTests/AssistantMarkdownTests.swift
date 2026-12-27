@@ -109,6 +109,7 @@ final class AssistantMarkdownTests: XCTestCase {
         for excessive in [
             String(repeating: "*a **b ", count: 9000), String(repeating: "> ", count: 1024) + "a",
             String(repeating: "- a\n", count: 4096),
+            String(repeating: "|a", count: 9000) + "|\n" + String(repeating: "|-", count: 9000) + "|\n|b|",
         ] {
             XCTAssertEqual(AssistantMarkdown.render(NSAttributedString(string: excessive)).string, excessive)
         }
@@ -130,5 +131,18 @@ final class AssistantMarkdownTests: XCTestCase {
         XCTAssertNotEqual(
             text.attribute(.foregroundColor, at: keyword.location, effectiveRange: nil) as? NSColor,
             text.attribute(.foregroundColor, at: value.location, effectiveRange: nil) as? NSColor)
+    }
+
+    func testDeepListsAndOrdinaryTablesStayFormatted() throws {
+        // Foundation stops at 100 nested lists, however many markers a line has.
+        for marker in ["- ", "+ ", "1. "] {
+            let source = String(repeating: marker, count: 60_000 / marker.utf8.count) + "a"
+            let parsed = try AttributedString(markdown: source)
+            XCTAssertLessThanOrEqual(parsed.runs.compactMap { $0.presentationIntent?.components.count }.max() ?? 0, 200)
+        }
+        let row = String(repeating: "| cell ", count: 10) + "|\n"
+        let table = row + String(repeating: "|---", count: 10) + "|\n" + String(repeating: row, count: 150)
+        let rendered = AssistantMarkdown.render(NSAttributedString(string: table))
+        XCTAssertFalse(rendered.string.contains("|"))
     }
 }

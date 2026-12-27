@@ -10,6 +10,8 @@ package enum AssistantMarkdown {
     /// list items cost little to format, up to the total size and line limits.
     private static let spans = CharacterSet(charactersIn: "*_>[`")
     private static let maximumLines = 4096
+    /// Parsing time grows with the square of a table's width.
+    private static let maximumCells = 4096
 
     package static func render(_ original: NSAttributedString, size: CGFloat = 14) -> NSAttributedString {
         let source = original.string
@@ -19,6 +21,7 @@ package enum AssistantMarkdown {
             source.rangeOfCharacter(from: syntax) != nil,
             source.unicodeScalars.lazy.filter({ spans.contains($0) }).prefix(1024).count < 1024,
             source.utf8.lazy.filter({ $0 == 10 || $0 == 13 }).prefix(maximumLines).count < maximumLines,
+            source.utf8.lazy.filter({ $0 == UInt8(ascii: "|") }).prefix(maximumCells).count < maximumCells,
             let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true)),
             !parsed.characters.isEmpty
         else { return original }
