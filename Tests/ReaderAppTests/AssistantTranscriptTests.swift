@@ -377,6 +377,37 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(text.string.isEmpty)
     }
 
+    func testStreamingReplacesOnlyTheChangedTailAndKeepsAnEarlierSelection() throws {
+        let view = makeTranscript()
+        view.show([], provider: "Test", pending: "Which port?")
+        let text = view.textView
+        let storage = try XCTUnwrap(text.textStorage)
+        let opening = "## Ports\n\nThe port is **Ålesund**.\n\n- First 🧭\n"
+        view.preview(opening)
+        let selection = (text.string as NSString).range(of: "Ålesund")
+        text.setSelectedRange(selection)
+        var edits = [NSRange]()
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
+        ) { _ in edits.append(storage.editedRange) }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        for next in ["- Second", "- Second **ba", "- Second **bar**", "- Second **bar**\n- 👩", "- Second **bar**\n- 👩‍💻 x"] {
+            edits.removeAll()
+            view.preview(opening + next)
+            XCTAssertEqual(text.selectedRange(), selection, next)
+            XCTAssertFalse(edits.isEmpty, next)
+            let first = (text.string as NSString).range(of: "First").location
+            XCTAssertTrue(edits.allSatisfy { $0.location > first }, next)
+            let fresh = makeTranscript()
+            fresh.show([], provider: "Test", pending: "Which port?")
+            fresh.preview(opening + next)
+            XCTAssertEqual(text.attributedString(), fresh.textView.attributedString(), next)
+        }
+        view.preview("")
+        XCTAssertFalse(text.string.contains("Ålesund"))
+        XCTAssertTrue(text.string.hasSuffix("Which port?"))
+    }
+
     func testReceivingAnAnswerPreservesAReadersPositionInHistory() {
         let view = makeTranscript()
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)

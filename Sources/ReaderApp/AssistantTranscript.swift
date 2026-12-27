@@ -207,6 +207,9 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         var questionLength = 0
         var previewLength = 0
         var preview = ""
+        /// Compare against the rendering, never the storage. AppKit substitutes
+        /// fonts there, which would make unchanged text look different.
+        var rendered = NSAttributedString()
     }
 
     private var pendingMessage = PendingMessage()
@@ -562,12 +565,23 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             && (pendingMessage.previewLength == 0 || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
         let start = storage.length - pendingMessage.previewLength
         let selected = textView.selectedRange()
+        var unchanged = start
         storage.beginEditing()
-        storage.deleteCharacters(in: NSRange(start..<storage.length))
-        if !text.isEmpty {
-            _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
-            storage.append(
-                AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body), size: Self.textSize))
+        if text.isEmpty {
+            storage.deleteCharacters(in: NSRange(start..<storage.length))
+            pendingMessage.rendered = NSAttributedString()
+        } else {
+            if pendingMessage.previewLength == 0 {
+                _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
+            }
+            let next = AssistantMarkdown.render(
+                NSAttributedString(string: text, attributes: Self.body), size: Self.textSize)
+            let shared = Self.commonPrefix(pendingMessage.rendered, next)
+            unchanged = storage.length - pendingMessage.rendered.length + shared
+            storage.replaceCharacters(
+                in: NSRange(unchanged..<storage.length),
+                with: next.attributedSubstring(from: NSRange(shared..<next.length)))
+            pendingMessage.rendered = next
         }
         pendingMessage.previewLength = storage.length - start
         pendingMessage.preview = text
@@ -576,9 +590,28 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         if follow {
             textView.scrollToEndOfDocument(nil)
         } else {
-            if NSMaxRange(selected) <= start { textView.setSelectedRange(selected) }
+            if NSMaxRange(selected) <= unchanged { textView.setSelectedRange(selected) }
             textView.scroll(prior)
         }
+    }
+
+    /// Never split a character. A joined emoji or an accent can arrive later.
+    private static func commonPrefix(_ old: NSAttributedString, _ new: NSAttributedString) -> Int {
+        let before = old.string as NSString
+        let after = new.string as NSString
+        let limit = before.commonPrefix(with: new.string, options: .literal).utf16.count
+        var end = 0
+        while end < limit {
+            var left = NSRange()
+            var right = NSRange()
+            let style = old.attributes(at: end, effectiveRange: &left) as NSDictionary
+            guard style.isEqual(to: new.attributes(at: end, effectiveRange: &right)) else { break }
+            end = min(limit, NSMaxRange(left), NSMaxRange(right))
+        }
+        for text in [before, after] where end > 0 && end < text.length {
+            end = min(end, text.rangeOfComposedCharacterSequence(at: end).location)
+        }
+        return end
     }
 
     private func addQuestion(_ question: String, to text: NSTextStorage) {
