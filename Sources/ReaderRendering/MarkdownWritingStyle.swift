@@ -6,8 +6,12 @@ import AppKit
 public final class MarkdownWritingStyle: NSObject {
     private static let syntax = NSAttributedString.Key("WritingSyntaxFont")
     private static let verbatim = NSAttributedString.Key("WritingVerbatim")
-    private static let setextTitle = NSAttributedString.Key("WritingSetextTitle")
-    private static let setextUnderline = try! NSRegularExpression(pattern: #"^ {0,3}(?:=+|-+)[ \t]*(?:[\r\n]|$)"#)
+    private static let heading = #"^ {0,3}#{1,6}(?:[ \t\r\n]|$)"#
+    private static let underline = #"^ {0,3}(?:=+|-+)[ \t]*(?:[\r\n]|$)"#
+    /// Every line of one paragraph or heading shares an object.
+    private static let block = NSAttributedString.Key("WritingBlock")
+    private static let linkDefinition = try! NSRegularExpression(
+        pattern: #"(?m)^ {0,3}\[[^\]^\r\n][^\]\r\n]*\]:[ \t]*(?:\r\n?|\n)?[ \t]*\S+[^\r\n]*"#)
     package static let taskState = NSAttributedString.Key("WritingTaskState")
     private static let collapsed = NSFont.systemFont(ofSize: 0.1)
     private static let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
@@ -19,7 +23,12 @@ public final class MarkdownWritingStyle: NSObject {
     private var dirty: NSRange?
     private var applying = false
     private var tableWidth: CGFloat = 0
+    // References resolve against the latest parse of the whole document.
     private var definitions: [NSRange] = []
+    private var footnotes: [String: String] = [:]
+    private var links = ""
+    /// The characters parsed again by the latest call to apply.
+    package private(set) var restyled: NSRange?
 
     package func resizeTables(in view: NSTextView) {
         guard live, !applying, !view.hasMarkedText(), let text = view.textStorage,
@@ -30,7 +39,8 @@ public final class MarkdownWritingStyle: NSObject {
         applying = true
         tableWidth = width
         text.beginEditing()
-        MarkdownWritingTable.layout(in: text, changed: NSRange(0..<text.length), width: width, scale: scale)
+        MarkdownWritingTable.layout(
+            in: text, changed: NSRange(0..<text.length), width: width, scale: scale, resizing: true)
         text.endEditing()
         applying = false
     }
@@ -39,21 +49,27 @@ public final class MarkdownWritingStyle: NSObject {
 
     @objc private func changed(_ note: Notification) {
         guard let storage, storage.editedMask.contains(.editedCharacters) else { return }
-        // A definition can disappear without leaving any styled characters.
-        // Track the old ranges so references elsewhere also lose their tooltip.
         let edit = storage.editedRange
         let delta = storage.changeInLength
+        // A definition can disappear without leaving any styled characters.
+        // Track the old ranges so references elsewhere are styled again too.
+        var defines = false
         for index in definitions.indices {
-            let previous = definitions[index]
-            if edit.upperBound - delta < previous.location {
+            if edit.upperBound - delta < definitions[index].location {
                 definitions[index].location += delta
-            } else if edit.location <= previous.upperBound {
-                dirty = NSRange(0..<storage.length)
-                return
+            } else if edit.location <= definitions[index].upperBound {
+                defines = true
             }
         }
-        // Coalesced changes, e.g. a multi-range replacement, need a fresh parse.
-        dirty = dirty == nil ? edit : NSRange(location: 0, length: storage.length)
+        if defines {
+            dirty = NSRange(0..<storage.length)
+        } else if let pending = dirty {
+            // An input method edits several times before a style can apply.
+            let end = pending.upperBound <= edit.location ? pending.upperBound : pending.upperBound + delta
+            dirty = NSRange(min(pending.location, edit.location)..<max(end, edit.upperBound))
+        } else {
+            dirty = edit
+        }
     }
 
     public func apply(
@@ -102,6 +118,7 @@ public final class MarkdownWritingStyle: NSObject {
             .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
         ]
         let region = reset ? full : dirty.map { affectedRange(in: text, edit: $0) }
+        restyled = region
         dirty = nil
         var changed = NSIntersectionRange(focus, full)
         text.beginEditing()
@@ -193,85 +210,187 @@ public final class MarkdownWritingStyle: NSObject {
     private var scale: CGFloat { CGFloat(size.rawValue) / ReaderTextStyle.bodySize }
     private var mono: NSFont { .monospacedSystemFont(ofSize: (live ? 14 : 13) * scale, weight: .regular) }
 
-    /// Keep ordinary typing local. Block fences and front matter can change
-    /// the meaning of every following paragraph, so reparse those as a unit.
+    /// A block whose text is never Markdown. While an edge is untouched, an
+    /// edit beyond it cannot change the block.
+    private final class LiteralBlock: NSObject {
+        let length: Int
+        let open: Bool
+        let fenced: Bool
+
+        init(length: Int, open: Bool, fenced: Bool) {
+            self.length = length
+            self.open = open
+            self.fenced = fenced
+        }
+    }
+
+    private static func literal(at index: Int, in text: NSTextStorage) -> (block: LiteralBlock, span: NSRange)? {
+        guard index >= 0, index < text.length,
+            let block = text.attribute(verbatim, at: index, effectiveRange: nil) as? LiteralBlock
+        else { return nil }
+        // Only a match may search for its extent. A missing value can span the document.
+        var span = NSRange()
+        _ = text.attribute(verbatim, at: index, longestEffectiveRange: &span, in: NSRange(0..<text.length))
+        return (block, span)
+    }
+
+    // Constructs that can reach any distance: fences, display math, comments
+    // and raw HTML, and definitions of footnotes and links.
+    private static let distant =
+        #"\x60{3}|~{3}|\$\$|<!--|(?mi:^ {0,3}<(?:script|pre|style|textarea|[!?])|^ {0,3}\[[^\]\r\n]+\]:)"#
+
+    /// Keep ordinary typing local. The result covers every block that the
+    /// edited lines belonged to before the edit or belong to now.
     private func affectedRange(in text: NSTextStorage, edit: NSRange) -> NSRange {
         let source = text.mutableString
         let full = NSRange(location: 0, length: source.length)
         // Include both halves when Return splits a formatted paragraph.
-        var line = source.paragraphRange(for: NSRange(edit.location..<min(edit.upperBound + 1, source.length)))
-        let newUnderline =
-            line.length > 0 && [32, 45, 61].contains(source.character(at: line.location))
-            && Self.setextUnderline.firstMatch(in: source.substring(with: line), range: NSRange(0..<line.length)) != nil
+        var region = source.paragraphRange(for: NSRange(edit.location..<min(edit.upperBound + 1, source.length)))
+        // Matching inside a mutable string copies all of it, so copy the line first.
+        func contains(_ pattern: String, in range: NSRange) -> Bool {
+            source.substring(with: range).range(of: pattern, options: .regularExpression) != nil
+        }
+        // Front matter ends at the first delimiter after an opening line.
+        let opening = source.paragraphRange(for: NSRange())
+        if contains(#"^\x{feff}?---[ \t]*[\r\n]"#, in: opening) {
+            let closing = source.range(
+                of: #"(?m)^(?:---|\.\.\.)[ \t]*$"#, options: .regularExpression,
+                range: NSRange(opening.upperBound..<source.length))
+            if closing.location != NSNotFound, region.location <= closing.upperBound { return full }
+        }
+        if let (block, before) = Self.literal(at: region.location - 1, in: text), block.fenced, !block.open,
+            let (next, after) = Self.literal(at: region.upperBound, in: text), next === block,
+            !contains(#"\x60{3}|~{3}"#, in: region)
+        {
+            return source.paragraphRange(for: NSRange(before.location..<after.upperBound))
+        }
+
+        func space(at index: Int) -> Bool { [9, 10, 13, 32].contains(source.character(at: index)) }
+        func line(before index: Int) -> NSRange? {
+            guard index > 0 else { return nil }
+            let row = source.paragraphRange(for: NSRange(location: index - 1, length: 0))
+            if let (block, span) = Self.literal(at: row.location, in: text), block.fenced, !block.open,
+                span.length == block.length, row.upperBound >= span.upperBound
+            {
+                return nil
+            }
+            return row
+        }
+        func line(after index: Int) -> NSRange? {
+            guard index < source.length else { return nil }
+            let row = source.paragraphRange(for: NSRange(location: index, length: 0))
+            if let start = (row.location..<row.upperBound).first(where: { !space(at: $0) }),
+                let (block, span) = Self.literal(at: start, in: text), block.fenced,
+                span == NSRange(location: start, length: block.length)
+            {
+                return nil
+            }
+            return row
+        }
+        func blank(_ row: NSRange) -> Bool {
+            (row.location..<row.upperBound).allSatisfy(space)
+        }
         // Four spaces can mean a nested list or indented code. Keep the parent
         // and its indented children together when either one changes.
-        func continuesBlock(at index: Int) -> Bool {
-            index < source.length && [9, 10, 13, 32].contains(source.character(at: index))
+        func continues(_ row: NSRange) -> Bool {
+            blank(row) || [9, 32].contains(source.character(at: row.location))
         }
-        while line.location > 0, continuesBlock(at: line.location) {
-            line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.location - 1, length: 1)))
+        func number(_ row: NSRange) -> Int? {
+            let line = source.substring(with: row)
+            return line.range(of: #"^ {0,3}[0-9]{1,9}(?=[.)][ \t]+\S)"#, options: .regularExpression)
+                .flatMap { Int(line[$0].trimmingCharacters(in: .whitespaces)) }
         }
-        while continuesBlock(at: line.upperBound) {
-            line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.upperBound, length: 1)))
+        // Whether the line always starts a block of its own.
+        func opens(_ row: NSRange) -> Bool {
+            if var value = number(row) {
+                // Only a list starting at one can interrupt a paragraph.
+                var start = row.location
+                var wrapped = false
+                while value != 1 {
+                    guard let previous = line(before: start), !blank(previous) else { return !wrapped }
+                    if let next = number(previous) {
+                        value = next
+                        wrapped = false
+                    } else if continues(previous) {
+                        wrapped = true
+                    } else {
+                        return wrapped ? contains(#"^[-+*][ \t]+\S"#, in: previous) : opens(previous)
+                    }
+                    start = previous.location
+                }
+                return true
+            }
+            return contains(#"^ {0,3}(?:>|[-+*][ \t]+\S)"#, in: row) || ends(row)
         }
-        // Quote style depends on its opening line. Include both neighbours
-        // when an edit joins or separates two blocks.
-        func quoteLine(at index: Int) -> NSRange? {
-            guard full.contains(index) else { return nil }
-            let row = source.lineRange(for: NSRange(location: index, length: 1))
+        func rule(_ row: NSRange) -> Bool {
+            contains(#"^ {0,3}([-_*])(?:[ \t]*\1){2,}[ \t]*(?:[\r\n]|$)"#, in: row)
+        }
+        func underline(_ row: NSRange) -> Bool {
+            contains(Self.underline, in: row)
+        }
+        func ends(_ row: NSRange) -> Bool {
+            contains(Self.heading, in: row) || rule(row)
+        }
+        // Quote style depends on its opening line, and a cell can move every
+        // column of its table. Both reach all of their neighboring lines.
+        func groups(_ row: NSRange) -> Bool {
+            contains(#"^ {0,3}>|\|"#, in: row)
+                || text.attribute(MarkdownWritingBlocks.rail, at: row.location, effectiveRange: nil) != nil
+                || text.attribute(MarkdownWritingTable.key, at: row.location, effectiveRange: nil) != nil
+        }
+        var blocks = Set<ObjectIdentifier>()
+        func members(_ row: NSRange) -> Set<ObjectIdentifier> {
+            var found = Set<ObjectIdentifier>()
+            text.enumerateAttribute(Self.block, in: row) { value, _, _ in
+                if let value { found.insert(ObjectIdentifier(value as AnyObject)) }
+            }
+            return found
+        }
+        func include(_ row: NSRange) {
+            region = NSUnionRange(region, row)
+            blocks.formUnion(members(row))
+        }
+        include(region)
+        // An edit can detach the lines next to it from their old block.
+        if let row = line(before: region.location), !blank(row) { include(row) }
+        if let row = line(after: region.upperBound), !blank(row) { include(row) }
+        while let row = line(before: region.location) {
+            let first = source.paragraphRange(for: NSRange(location: region.location, length: 0))
             guard
-                text.attribute(MarkdownWritingBlocks.rail, at: row.location, effectiveRange: nil) != nil
-                    || source.range(of: #"^ {0,3}>"#, options: .regularExpression, range: row).location != NSNotFound
-            else { return nil }
-            return row
+                continues(first)
+                    || !blank(row)
+                        && (groups(row) || !ends(row) && (!opens(first) || underline(first))
+                            || !blocks.isDisjoint(with: members(row)))
+            else { break }
+            include(row)
         }
-        while let row = quoteLine(at: line.location - 1) { line = NSUnionRange(line, row) }
-        while let row = quoteLine(at: line.upperBound) { line = NSUnionRange(line, row) }
-        let original = source.substring(with: line)
-        // A Setext underline changes the paragraph above it. Follow the
-        // previously styled line endings even if the entire marker was deleted.
-        func titleEnds(at end: Int) -> Bool {
-            end > 0 && text.attribute(Self.setextTitle, at: end - 1, effectiveRange: nil) != nil
-        }
-        while line.upperBound < source.length, titleEnds(at: line.upperBound) {
-            line = NSUnionRange(line, source.lineRange(for: NSRange(location: line.upperBound, length: 1)))
-        }
-        while line.location > 0, newUnderline || titleEnds(at: line.location) {
-            let previous = source.lineRange(for: NSRange(location: line.location - 1, length: 1))
-            guard ![10, 13].contains(source.character(at: previous.location)) else { break }
-            line = NSUnionRange(line, previous)
-        }
-        // A cell edit can move every column. Include the header, delimiter,
-        // new rows and neighboring rows whose markup just became invalid.
-        func tableLine(at index: Int) -> NSRange? {
-            guard full.contains(index) else { return nil }
-            let row = source.lineRange(for: NSRange(location: index, length: 1))
+        while region.length > 0, let row = line(after: region.upperBound) {
+            let last = source.paragraphRange(for: NSRange(location: region.upperBound - 1, length: 0))
             guard
-                source.range(of: "|", range: row).location != NSNotFound
-                    || text.attribute(MarkdownWritingTable.key, at: row.location, effectiveRange: nil) != nil
-            else { return nil }
-            return row
+                continues(row) || !blocks.isDisjoint(with: members(row))
+                    || !blank(last)
+                        && (groups(row) || !ends(last) && (!opens(row) || underline(row))
+                            || contains(#"(?m)^ {0,3}<"#, in: region))
+            else { break }
+            include(row)
         }
-        while let row = tableLine(at: line.location - 1) { line = NSUnionRange(line, row) }
-        while let row = tableLine(at: line.upperBound) { line = NSUnionRange(line, row) }
-        // Include neighbors to catch deletion of a complete opening/closing
-        // fence, even if none of its own attributes survived the edit.
-        let check = NSRange(max(0, line.location - 2)..<min(source.length, line.upperBound + 1))
-        let string = source.substring(with: line)
-        if string.contains("```") || string.contains("~~~") || original.contains("---")
-            || string.contains("[^") || string.contains("$$")
-            || string.contains("...") || string.contains("<!--") || string.contains("-->")
-        {
-            return full
-        }
+
+        if contains(Self.distant, in: region) { return full }
         var verbatim = false
-        text.enumerateAttribute(Self.verbatim, in: check) { value, _, stop in
+        text.enumerateAttribute(Self.verbatim, in: region) { value, _, stop in
             if value != nil {
                 verbatim = true
                 stop.pointee = true
             }
         }
-        return verbatim ? full : line
+        // Text after an unfinished fence or comment belongs to it, even when
+        // blank lines separate them. The edit may have removed the end.
+        if let previous = (0..<region.location).last(where: { !space(at: $0) }),
+            let (block, span) = Self.literal(at: previous, in: text), block.open || span.length != block.length
+        {
+            verbatim = true
+        }
+        return verbatim ? full : region
     }
 
     private func reveal(_ visible: Bool, in range: NSRange, text: NSTextStorage) {
@@ -308,10 +427,10 @@ public final class MarkdownWritingStyle: NSObject {
         var lines = MarkdownSourceLines(source)
         let rows = lines.rows
         let notes = FootnoteSection(markdown, original: lines)
-        if range.location == 0, range.length == text.length {
-            definitions = notes.removed.map { NSRange($0, in: source) }
-        }
-        let body = live ? MarkdownWritingTable.markingEmptyHeaders(in: notes.body) : notes.body
+        let whole = range.location == 0 && range.length == text.length
+        if whole { footnotes = notes.definitions.mapValues(\.source) }
+        var body = live ? MarkdownWritingTable.markingEmptyHeaders(in: notes.body) : notes.body
+        if !whole, !links.isEmpty, body.contains("[") { body += "\n\n" + links }
         var math = MarkdownMath()
         guard let parsed = try? math.parse(body, original: lines) else { return }
         var quotes: [Int: MarkdownWritingBlocks.Quote] = [:]
@@ -324,6 +443,7 @@ public final class MarkdownWritingStyle: NSObject {
         var tags: [(name: String, range: NSRange)] = []
         var listPrefix: NSRange?
         var tableLine = false
+        var member: (id: Int?, object: NSObject, end: Int) = (nil, NSObject(), 0)
         // Source positions cover content and omit the delimiters. Collapse the
         // gaps only within that line, keeping table cell separators legible.
         func markGap(to end: Int, trailing: Bool = false) {
@@ -373,7 +493,11 @@ public final class MarkdownWritingStyle: NSObject {
                 }
             }
             guard var position = run.markdownSourcePosition else { continue }
-            ruleStart = max(ruleStart, position.endLine)
+            // A title's underline can look like the rule of the next run.
+            let title =
+                block.heading != nil && rows.indices.contains(position.startLine - 1)
+                && rows[position.startLine - 1].range(of: Self.heading, options: .regularExpression) == nil
+            ruleStart = max(ruleStart, position.endLine + (title ? 1 : 0))
             if let table = block.table {
                 position = lines.tablePosition(position)
                 if live, block.listItem == nil, block.quoteDepth == 0 {
@@ -398,23 +522,35 @@ public final class MarkdownWritingStyle: NSObject {
                 }
             }
             if block.code {
-                styleCode(text, span: span, language: block.language)
+                styleCode(
+                    text, span: span, language: block.language,
+                    nested: block.listItem != nil || block.quoteDepth > 0)
                 continue
             }
             let intent = run.inlinePresentationIntent ?? []
             if intent.contains(.blockHTML) {
-                text.addAttribute(Self.verbatim, value: true, range: span)
+                let html = raw.substring(with: span).lowercased()
+                let end = FootnoteSection.htmlPairs.first { html.hasPrefix($0.0) }?.1
+                let literal = LiteralBlock(
+                    length: span.length, open: end.map { !html.contains($0) } ?? false, fenced: false)
+                text.addAttribute(Self.verbatim, value: literal, range: span)
                 if live { styleDisclosure(in: text, span: span) }
                 continue
+            }
+            if span.upperBound > member.end {
+                let id = run.presentationIntent?.components.first?.identity
+                if id == nil || id != member.id { member.object = NSObject() }
+                member.id = id
+                let lines = raw.paragraphRange(for: span)
+                member.end = lines.upperBound
+                text.addAttribute(Self.block, value: member.object, range: lines)
             }
             if let literal = math.literal(run, at: position) {
                 var formula = NSRange(literal, in: source)
                 formula.location += range.location
-                text.addAttributes(
-                    [
-                        .font: mono, .backgroundColor: ReaderTextStyle.codeBackground,
-                        Self.verbatim: true,
-                    ], range: formula)
+                text.addAttributes([.font: mono, .backgroundColor: ReaderTextStyle.codeBackground], range: formula)
+                // Display math can continue on other lines.
+                if source[literal].hasPrefix("$$") { text.addAttribute(Self.verbatim, value: true, range: formula) }
             }
             guard position.startLine == position.endLine else { continue }
             if !NSLocationInRange(span.location, line) {
@@ -463,15 +599,15 @@ public final class MarkdownWritingStyle: NSObject {
             attributes.removeValue(forKey: .link)
             if let target = run.link ?? run.imageURL { attributes[.toolTip] = target.absoluteString }
             text.addAttributes(attributes, range: span)
-            if !notes.definitions.isEmpty, !intent.contains(.code), run.link == nil, run.imageURL == nil {
+            if !footnotes.isEmpty, !intent.contains(.code), run.link == nil, run.imageURL == nil {
                 let content = raw.substring(with: span)
                 for match in FootnoteSection.reference.matches(in: content, range: NSRange(0..<span.length)) {
                     let key = (content as NSString).substring(with: match.range(at: 1)).lowercased()
-                    guard let note = notes.definitions[key] else { continue }
+                    guard let note = footnotes[key] else { continue }
                     let ref = NSRange(location: span.location + match.range.location, length: match.range.length)
                     guard ref.location == 0 || raw.character(at: ref.location - 1) != 92 else { continue }
                     var attrs: [NSAttributedString.Key: Any] = [
-                        .foregroundColor: NSColor.linkColor, .toolTip: note.source,
+                        .foregroundColor: NSColor.linkColor, .toolTip: note,
                     ]
                     if live {
                         attrs[.baselineOffset] = 4 * scale
@@ -500,6 +636,16 @@ public final class MarkdownWritingStyle: NSObject {
                 text.addAttribute(
                     .foregroundColor, value: NSColor.linkColor, range: NSRange(definition.location..<prefix.upperBound))
             }
+        }
+        if whole {
+            // The parser drops link definitions. Lines that look like one but
+            // produced a block are ordinary text or code.
+            let found = Self.linkDefinition.matches(in: source, range: range).map(\.range).filter {
+                text.attribute(Self.block, at: $0.location, effectiveRange: nil) == nil
+                    && text.attribute(Self.verbatim, at: $0.location, effectiveRange: nil) == nil
+            }
+            links = found.map { raw.substring(with: $0) }.joined(separator: "\n")
+            definitions = notes.removed.map { NSRange($0, in: source) } + found
         }
         for quote in quotes.values {
             let extent = NSIntersectionRange(raw.lineRange(for: quote.extent), range)
@@ -559,11 +705,6 @@ public final class MarkdownWritingStyle: NSObject {
     }
 
     private func styleLine(_ text: NSTextStorage, line: NSRange, block: MarkdownBlock) -> NSFont {
-        if let level = block.heading, level <= 2, line.length > 0, text.mutableString.character(at: line.location) != 35
-        {
-            let end = text.mutableString.lineRange(for: line).upperBound
-            text.addAttribute(Self.setextTitle, value: true, range: NSRange(line.upperBound..<end))
-        }
         if live {
             let style = ReaderTextStyle.paragraphStyle(for: block, first: line.location == 0)
             // Blank lines are still present in the source buffer.
@@ -599,8 +740,16 @@ public final class MarkdownWritingStyle: NSObject {
         }
     }
 
-    private func styleCode(_ text: NSTextStorage, span: NSRange, language: String?) {
+    private func styleCode(_ text: NSTextStorage, span: NSRange, language: String?, nested: Bool) {
         let raw = text.mutableString
+        var closed = false
+        var fenced = false
+        defer {
+            if fenced && !nested {
+                let block = LiteralBlock(length: span.length, open: !closed, fenced: true)
+                text.addAttribute(Self.verbatim, value: block, range: span)
+            }
+        }
         text.addAttributes(
             [Self.verbatim: true, .font: mono, .backgroundColor: ReaderTextStyle.codeBackground], range: span)
         var code = span
@@ -609,6 +758,7 @@ public final class MarkdownWritingStyle: NSObject {
         if let marker = opening.first, marker == "`" || marker == "~" {
             let fence = opening.prefix { $0 == marker }
             guard fence.count >= 3 else { return }
+            fenced = true
             mark(first, font: mono, in: text)
             code = NSRange(first.upperBound..<span.upperBound)
             if code.length > 0 {
@@ -625,6 +775,7 @@ public final class MarkdownWritingStyle: NSObject {
                 if markers.count >= fence.count, closing.dropFirst(markers.count).allSatisfy(\.isWhitespace),
                     prefix.filter({ $0 == ">" }).count == indentation.filter({ $0 == ">" }).count
                 {
+                    closed = true
                     let start = last.location + indentation.utf16.count
                     mark(NSRange(location: start, length: markers.count), font: mono, in: text)
                     code.length -= last.length
