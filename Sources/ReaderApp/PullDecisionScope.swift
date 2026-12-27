@@ -56,8 +56,8 @@ struct PullDecisionScope: Sendable {
 
         let folder = relatedRoot ?? root
         let canScan =
-            relatedRoot != nil && folder.pathComponents.starts(with: root.pathComponents)
-            && primary.pathComponents.starts(with: folder.pathComponents)
+            relatedRoot != nil && folder.isWithin(root)
+            && primary.isWithin(folder)
             && AssistantProjectSearch.canSuggest(in: folder)
             && GitInspection.root(containing: folder)?.path == root.path
         let context = AssistantRelatedContext(

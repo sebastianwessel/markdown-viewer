@@ -591,7 +591,7 @@ final class FolderReview: ObservableObject {
     }
 
     func path(_ passage: RelatedPassage) -> String {
-        passage.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+        passage.url.path(below: root)
     }
 
     func activate(_ destination: Destination) {
@@ -823,7 +823,7 @@ final class FolderReview: ObservableObject {
 extension ReaderWindow {
     var knowledgeRoot: URL? {
         guard let grant = openedProjectRoot, let root = relatedDocumentRoot,
-            root.pathComponents.starts(with: grant.pathComponents),
+            root.isWithin(grant),
             AssistantProjectSearch.canSuggest(in: root)
         else { return nil }
         return root

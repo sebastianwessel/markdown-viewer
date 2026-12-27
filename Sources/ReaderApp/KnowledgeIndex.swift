@@ -161,7 +161,7 @@ struct KnowledgeIndex: Sendable {
             return $0.source.range.location < $1.source.range.location
         }
         let incomplete = library.pages.values.filter(\.partial).map {
-            $0.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            $0.url.path(below: root)
         }.sorted()
         return Self(
             issues: issues, fixes: fixes, team: TeamQuestions(library: library), coverage: review.coverage,
@@ -216,7 +216,7 @@ extension KnowledgeIndex {
             }
             func key(_ row: RelatedPassage) -> [String] {
                 [
-                    row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"),
+                    row.url.path(below: root),
                     row.heading ?? "", row.quote,
                 ]
             }

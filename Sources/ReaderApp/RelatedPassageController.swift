@@ -188,7 +188,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             return owner.openedProjectRoot == nil && owner.documentURL == pinned.document
         }
         guard owner.projectAccessCurrent, let grant = owner.openedProjectRoot else { return false }
-        return root == owner.relatedDocumentRoot && root.pathComponents.starts(with: grant.pathComponents)
+        return root == owner.relatedDocumentRoot && root.isWithin(grant)
     }
 
     func discardWorkspace() {
@@ -1313,7 +1313,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func open(_ item: RelatedPassage, heading: String? = nil, bookmark: RelatedPassageList.Bookmark? = nil) {
-        guard let owner, let root, item.url.pathComponents.starts(with: root.pathComponents),
+        guard let owner, let root, item.url.isWithin(root),
             let document = owner.documentURL, let source = owner.readingSource, item.current
         else {
             failSearch(passageString("changed"))

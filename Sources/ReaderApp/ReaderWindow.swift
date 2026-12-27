@@ -200,7 +200,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     func inheritProjectAccess(from origin: ReaderWindow?) {
         guard let origin, origin.projectAccessCurrent, let grant = origin.openedProjectRoot,
-            let treeRoot, treeRoot.pathComponents.starts(with: grant.pathComponents)
+            let treeRoot, treeRoot.isWithin(grant)
         else {
             openedProjectRoot = nil
             return
@@ -845,7 +845,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             pendingSaveRefresh = url
             refreshSavedDocument()
         } else if [treeRoot, repositoryRoot].compactMap({ $0 }).contains(where: {
-            url.pathComponents.starts(with: $0.pathComponents)
+            url.isWithin($0)
         }) {
             // A tab in the background reads its folders again when selected.
             let group = window?.tabGroup
@@ -951,7 +951,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     var relatedDocumentRoot: URL? {
         guard openedProjectRoot == nil || projectAccessCurrent, let treeRoot else { return nil }
-        if let repositoryRoot, repositoryRoot.pathComponents.starts(with: treeRoot.pathComponents) {
+        if let repositoryRoot, repositoryRoot.isWithin(treeRoot) {
             return repositoryRoot
         }
         return treeRoot
@@ -1045,7 +1045,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private var movableDocument: URL? {
-        guard let url = availableOriginalURL, let treeRoot, url.pathComponents.starts(with: treeRoot.pathComponents),
+        guard let url = availableOriginalURL, let treeRoot, url.isWithin(treeRoot),
             allowsMoving(url), FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
         else { return nil }
         return url
@@ -1117,7 +1117,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             window?.makeFirstResponder(reviewSidebar.fileList)
             writingChanged?()
         }
-        if wasCurrent || (treeRoot.map { source.pathComponents.starts(with: $0.pathComponents) } ?? false) {
+        if wasCurrent || (treeRoot.map { source.isWithin($0) } ?? false) {
             updateNavigation()
             updateDocumentPresentation()
             if !comparison.isActive { refreshFileStatuses() }
@@ -1145,7 +1145,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 ProblemReporter.shared.present(CocoaError(.fileReadNoSuchFile), during: .opening, in: window)
                 return true
             }
-            if exploreActive, let root = exploreRoot, url.pathComponents.starts(with: root.pathComponents) {
+            if exploreActive, let root = exploreRoot, url.isWithin(root) {
                 target = openExploreFile(url)
             } else {
                 target = openReadingTab(for: url) { $0.readingVersion == FileVersion(url) }
@@ -1168,7 +1168,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         let sibling: ReaderWindow?
         if let onOpenReviewTab {
-            let folder = treeRoot.pathComponents.starts(with: checkout.pathComponents) ? treeRoot : checkout
+            let folder = treeRoot.isWithin(checkout) ? treeRoot : checkout
             sibling = onOpenReviewTab(folder)
         } else {
             sibling = onOpenEmptyTab?()
@@ -3172,7 +3172,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let file = url.standardizedFileURL
         guard let window, window.attachedSheet == nil, let root = treeRoot,
             file.isFileURL, ReaderMedia.isMermaidFile(file),
-            file.pathComponents.starts(with: root.pathComponents), file.pathComponents.count > root.pathComponents.count
+            file.isWithin(root), file.pathComponents.count > root.pathComponents.count
         else { return }
         diagramPreview?.cancel()
         diagramPreview = Task { [weak self, weak window] in

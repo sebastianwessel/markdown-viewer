@@ -86,8 +86,8 @@ struct ReviewSources: Codable, Sendable {
                 grantID == ProjectFolderIdentity(grant),
                 grant.resolvingSymlinksInPath().path == grant.path
             else { return nil }
-            if root.pathComponents.starts(with: grant.pathComponents) { return root }
-            return grant.pathComponents.starts(with: root.pathComponents) ? grant : nil
+            if root.isWithin(grant) { return root }
+            return grant.isWithin(root) ? grant : nil
         }
 
         func read(_ files: [URL]) throws -> [String: String] {

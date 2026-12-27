@@ -27,7 +27,7 @@ final class AssistantDraftGroup {
         self.approved = approved
         names = Dictionary(
             uniqueKeysWithValues: evidence.keys.map {
-                ($0, $0.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+                ($0, $0.path(below: root))
             })
         expected = evidence
     }

@@ -606,7 +606,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         // A directory listing can retain resource values past a move.
         var url = url
         url.removeAllCachedResourceValues()
-        guard let root = repositoryRoot, url.isFileURL, url.pathComponents.starts(with: root.pathComponents),
+        guard let root = repositoryRoot, url.isFileURL, url.isWithin(root),
             url.resolvingSymlinksInPath().path == url.path,
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         else { return false }
@@ -631,7 +631,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private func hasProjectFile(_ url: URL) -> Bool {
         guard url.isFileURL, let root = repositoryRoot,
-            url.pathComponents.starts(with: root.pathComponents)
+            url.isWithin(root)
         else { return false }
         return ReaderWindow.isReadableOriginal(url)
     }

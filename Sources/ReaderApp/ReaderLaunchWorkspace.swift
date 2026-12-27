@@ -35,7 +35,7 @@ struct ReaderLaunchWorkspace {
     func remember(_ reader: ReaderWindow) {
         guard let folder = reader.treeRoot else { return }
         if let opened = reader.openedProjectRoot, reader.projectAccessCurrent,
-            folder.pathComponents.starts(with: opened.pathComponents)
+            folder.isWithin(opened)
         {
             // Search and review tabs may be rooted at a nested checkout.
             remember(opened, authorizedBy: reader.projectIdentity)

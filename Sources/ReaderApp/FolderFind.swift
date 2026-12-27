@@ -78,7 +78,7 @@ struct FolderMatch: Sendable, Identifiable {
             // quotations are not independent source passages.
             guard !TeamQuestions.isRecord(doc.file, bytes: doc.data) else { continue }
             let source = doc.text as NSString
-            let path = doc.file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = doc.file.path(below: root)
             let start = result.count
             var heading: String?
             var line = 0

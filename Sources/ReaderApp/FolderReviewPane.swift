@@ -202,8 +202,8 @@ struct FolderReviewPane: InspectorAppearance {
 
     @ViewBuilder private func integritySummary(_ focus: FolderIntegrity) -> some View {
         let report = focus.report
-        let files = report.unchecked.filter { $0.pathComponents.starts(with: model.root.pathComponents) }
-            .map { $0.pathComponents.dropFirst(model.root.pathComponents.count).joined(separator: "/") }
+        let files = report.unchecked.filter { $0.isWithin(model.root) }
+            .map { $0.path(below: model.root) }
         if focus.needsOutgoingRefresh {
             Label(knowledgeString("reviewOutgoingAgain"), systemImage: "arrow.clockwise")
                 .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)

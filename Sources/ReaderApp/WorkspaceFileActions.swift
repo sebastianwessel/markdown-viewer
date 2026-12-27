@@ -169,14 +169,14 @@ final class WorkspaceFileActions {
 
     static func folderLabel(for file: URL, in root: URL) -> String {
         let parent = file.deletingLastPathComponent()
-        guard parent.pathComponents.starts(with: root.pathComponents), root.path != "/" else { return parent.path }
+        guard parent.isWithin(root), root.path != "/" else { return parent.path }
         return parent.pathComponents.dropFirst(root.pathComponents.count - 1).joined(separator: "/")
     }
 
     private func fileContext(_ file: WorkspaceFile, in folder: URL, reader: ReaderWindow) async -> String? {
         let location = String(format: title("folder"), Self.folderLabel(for: file.url, in: folder))
         guard let root = reader.knowledgeRoot, let grant = reader.projectIdentity,
-            file.url.pathComponents.starts(with: root.pathComponents)
+            file.url.isWithin(root)
         else { return location }
         var summary: String?
         let checked = await reader.activity.check(knowledgeFixString("checking"), on: reader.comparison.view) {

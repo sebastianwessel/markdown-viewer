@@ -38,7 +38,7 @@ final class ExploreChat {
                     // remain live. AssistantProject rechecks every member on disk.
                     guard !anchor.isDraft, !anchor.historical, owner.documentURL != nil,
                         let grant = owner.openedProjectRoot, owner.relatedDocumentRoot == root,
-                        root.pathComponents.starts(with: grant.pathComponents)
+                        root.isWithin(grant)
                     else { return false }
                     return true
                 })

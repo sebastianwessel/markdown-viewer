@@ -32,7 +32,7 @@ struct WorkspaceFile: Sendable {
 
     init(_ url: URL, in root: URL) throws {
         guard url.isFileURL, root.isFileURL, url.standardizedFileURL.path == url.path,
-            url.pathComponents.starts(with: root.pathComponents), url.pathComponents.count > root.pathComponents.count,
+            url.isWithin(root), url.pathComponents.count > root.pathComponents.count,
             ReaderView.isMarkdownFile(url), let version = Version(url), version.file != nil
         else { throw Failure.unavailable }
         self.url = url

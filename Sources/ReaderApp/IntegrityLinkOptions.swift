@@ -12,7 +12,7 @@ enum IntegrityLinkOptions {
         let section: ReaderHeading?
 
         func address(relativeTo root: URL) -> String {
-            let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = url.path(below: root)
             return path + (section.map { "#" + $0.id } ?? "")
         }
     }
@@ -62,7 +62,7 @@ enum IntegrityLinkOptions {
         case .ambiguous where link.wiki:
             let targets = directory.targets(link, from: page)
             for option in issue.related where targets.contains(option.url) {
-                let path = option.url.pathComponents.dropFirst(library.root.pathComponents.count).joined(separator: "/")
+                let path = option.url.path(below: library.root)
                 guard !path.contains(where: { "[]|#\\".contains($0) || $0.isNewline }) else { continue }
                 candidates.append(path + fragment)
             }

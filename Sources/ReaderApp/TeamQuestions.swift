@@ -22,7 +22,7 @@ struct TeamQuestions: Sendable {
     }
 
     static func isRecord(_ page: PassageLibrary.Page, root: URL) -> Bool {
-        page.url.pathComponents.starts(with: root.pathComponents) && isRecord(page.url, bytes: page.bytes)
+        page.url.isWithin(root) && isRecord(page.url, bytes: page.bytes)
     }
 
     init(library: PassageLibrary) {
@@ -237,7 +237,7 @@ struct TeamQuestion: Identifiable, Sendable {
 
     fileprivate static func locations(_ issue: KnowledgeIndex.Issue, in root: URL) -> [String] {
         ([issue.source] + issue.related).map { row in
-            let path = row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = row.url.path(below: root)
             return "\(path) · L\(row.sourceLine ?? 0)"
         }.sorted()
     }
@@ -257,10 +257,10 @@ struct TeamQuestion: Identifiable, Sendable {
         bytes = nil
         var list = [Source]()
         for row in [issue.source] + issue.related {
-            guard row.url.pathComponents.starts(with: root.pathComponents), let line = row.sourceLine else {
+            guard row.url.isWithin(root), let line = row.sourceLine else {
                 return nil
             }
-            let path = row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = row.url.path(below: root)
             guard safePath(path), let mark = Source.mark(row, version: digest(row.bytes)) else { return nil }
             list.append(Source(path: path, line: line, revision: mark, passage: row, current: mark))
         }
@@ -389,7 +389,7 @@ struct TeamQuestion: Identifiable, Sendable {
         else { throw MarkdownDraft.Failure.conflict }
         #if !APP_STORE
             if !privateNote, bytes == nil, let checkout {
-                let relative = file.pathComponents.dropFirst(checkout.pathComponents.count).joined(separator: "/")
+                let relative = file.path(below: checkout)
                 var options = [String]()
                 if let path = try PullUpdateGit.userIgnoreFile(in: checkout, user: .init()).first {
                     options = ["-c", "core.excludesFile=" + path.dropFirst("--exclude-from=".count)]

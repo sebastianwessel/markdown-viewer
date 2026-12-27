@@ -61,8 +61,8 @@ struct CheckpointFile: Codable, Sendable {
     }
 
     static func path(of url: URL, in root: URL) -> String? {
-        guard url.isFileURL, root.isFileURL, url.pathComponents.starts(with: root.pathComponents) else { return nil }
-        let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+        guard url.isFileURL, root.isFileURL, url.isWithin(root) else { return nil }
+        let path = url.path(below: root)
         return valid(path) ? path : nil
     }
 

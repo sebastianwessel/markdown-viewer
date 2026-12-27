@@ -65,7 +65,7 @@ struct AssistantRelatedContext: Equatable, Sendable {
     /// Build the same permission boundary once per inventory. Candidate
     /// admissions are independent copies. A user selection shares one budget.
     func boundary(allowMermaid: Bool) -> Boundary? {
-        guard document.pathComponents.starts(with: root.pathComponents),
+        guard document.isWithin(root),
             var boundary = Boundary(folder: root, allowMermaid: allowMermaid)
         else { return nil }
         for file in included where !boundary.accept(file) { return nil }

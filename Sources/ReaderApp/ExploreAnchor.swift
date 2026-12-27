@@ -93,8 +93,8 @@ extension ReaderWindow {
 
     private var exploreDocumentRoot: URL? {
         guard eligibleExploreDocument, let grant = openedProjectRoot, let root = relatedDocumentRoot,
-            root.pathComponents.starts(with: grant.pathComponents),
-            let document = documentURL, document.pathComponents.starts(with: root.pathComponents),
+            root.isWithin(grant),
+            let document = documentURL, document.isWithin(root),
             AssistantProjectSearch.canSuggest(in: root)
         else { return nil }
         return root

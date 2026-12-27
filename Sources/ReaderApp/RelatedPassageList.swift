@@ -767,7 +767,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     private func relativePath(_ url: URL) -> String {
         guard let folder else { return url.lastPathComponent }
-        return url.pathComponents.dropFirst(folder.pathComponents.count).joined(separator: "/")
+        return url.path(below: folder)
     }
 
     private func updatePresentation() {

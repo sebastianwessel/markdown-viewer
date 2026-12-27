@@ -158,7 +158,7 @@ struct LinkRepair: Sendable {
             let references = try changes(
                 for: document, from: file.url, to: file.url, root: root, count: &count, partial: &partial)
             if !references.isEmpty {
-                paths.append(document.file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+                paths.append(document.file.path(below: root))
             }
         }
         return (paths.sorted(), partial)
@@ -166,7 +166,7 @@ struct LinkRepair: Sendable {
 
     static func scan(root: URL, original: WorkspaceFile, destination: URL) throws -> Self? {
         guard destination.path == (try original.destination(named: destination.lastPathComponent)).path,
-            original.url.path != destination.path, original.url.pathComponents.starts(with: root.pathComponents),
+            original.url.path != destination.path, original.url.isWithin(root),
             WorkspaceFile.Version(destination) == original.version, oldPathIsFree(original.url, destination)
         else { return nil }
         let checkout = GitInspection.root(containing: root)

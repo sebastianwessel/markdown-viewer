@@ -95,7 +95,7 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
         }
         for change in updates {
             let file = change.url
-            guard file.pathComponents.starts(with: root.pathComponents), file.standardizedFileURL.path == file.path,
+            guard file.isWithin(root), file.standardizedFileURL.path == file.path,
                 file.pathComponents.count > root.pathComponents.count,
                 change.before != change.after
             else { continue }
@@ -192,7 +192,7 @@ extension ReaderWindow {
     }
 
     func integrityScope(for url: URL) -> KnowledgeIntegritySession? {
-        guard let root = knowledgeRoot, url.pathComponents.starts(with: root.pathComponents) else { return nil }
+        guard let root = knowledgeRoot, url.isWithin(root) else { return nil }
         return integritySession
     }
 

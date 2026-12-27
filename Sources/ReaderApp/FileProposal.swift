@@ -239,7 +239,7 @@ extension GitHubReviewClient {
         xdg: URL? = GitUserSettings.xdgHome
     ) throws -> FileProposal {
         typealias Failure = FileProposal.Failure
-        guard file.url.pathComponents.starts(with: root.pathComponents), file.version == WorkspaceFile.Version(file.url)
+        guard file.url.isWithin(root), file.version == WorkspaceFile.Version(file.url)
         else { throw Failure.changed }
         let components = file.url.pathComponents.dropFirst(root.pathComponents.count)
         var location = root

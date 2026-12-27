@@ -306,7 +306,7 @@ struct PassageLibrary: Sendable {
             root = library.root
             pages = library.pages
             for page in pages.values {
-                let path = page.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+                let path = page.url.path(below: root)
                 paths[path] = page.url
                 let stem = (path as NSString).deletingPathExtension
                 for label in [path, stem] {

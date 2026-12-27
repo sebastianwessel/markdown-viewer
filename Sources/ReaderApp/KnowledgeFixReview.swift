@@ -7,7 +7,7 @@ extension KnowledgeFix {
     @MainActor
     func review(in root: URL) -> AssistantProposalReview {
         func path(_ passage: RelatedPassage) -> String {
-            passage.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            passage.url.path(below: root)
         }
         let hunk = AssistantProposalReview.Hunk(
             id: 0, heading: source.heading ?? "", reason: proposalReviewString("line", source.sourceLine ?? 1),
