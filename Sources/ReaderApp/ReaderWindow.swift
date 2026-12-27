@@ -289,6 +289,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             }
         }
         super.init(window: window)
+        split.onToggleInspector = { [weak self] in
+            guard let self else { return }
+            if hiddenForSplit === outline { hiddenForSplit = nil }
+            workspaceCollapsedInspector = false
+        }
         let visibleFrame = NSScreen.main?.visibleFrame
         let initialWidth = min(1200, visibleFrame?.width ?? 1200)
         let initialHeight = max(340, min(760, (visibleFrame?.height ?? 820) - 60))
@@ -3152,11 +3157,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         repositoryStatus.clearReview()
         window?.toolbar?.validateVisibleItems()
     }
-    @objc func toggleOutline(_ sender: Any?) {
-        if hiddenForSplit === outline { hiddenForSplit = nil }
-        workspaceCollapsedInspector = false
-        split.toggleInspector(sender)
-    }
+    @objc func toggleOutline(_ sender: Any?) { split.toggleInspector(sender) }
 
     private func previewDiagram(_ url: URL) {
         let file = url.standardizedFileURL

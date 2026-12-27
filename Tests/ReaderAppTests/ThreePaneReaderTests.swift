@@ -287,6 +287,25 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertFalse(list.isItemExpanded(folder))
     }
 
+    func testToolbarInspectorChoiceSurvivesLeavingAnotherSurface() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let reader = try ReaderWindow(root: root, document: file)
+        defer { reader.close() }
+        let split = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+        let outline = try XCTUnwrap(split.splitViewItems.last)
+        outline.isCollapsed = false
+        reader.coverDocumentInspector(true)
+        XCTAssertTrue(outline.isCollapsed)
+        // The system toolbar item addresses the split view, not the window.
+        for _ in 0..<2 { split.toggleInspector(nil) }
+        XCTAssertTrue(outline.isCollapsed)
+        reader.coverDocumentInspector(false)
+        XCTAssertTrue(outline.isCollapsed)
+    }
+
     func testExternalLinesAboveTheViewportKeepThePassageInPlace() throws {
         _ = NSApplication.shared
         let root = try makeFixture()
