@@ -190,7 +190,7 @@
                 ready.pin.branch, ready.pin.targetBranch, ready.pin.head, ready.pin.target,
             ].joined(separator: "\0")
             let key =
-                "MergeDecisions." + SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+                "MergeDecisions." + SHA256.hash(data: Data(identity.utf8)).hex
             guard persistedKey != key else { return }
             persistedKey = key
             let ids = Set(plan?.conflicts.map(\.id) ?? [])

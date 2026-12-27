@@ -96,7 +96,7 @@ final class CommentWorkspace: NSView {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
-        let delivery = Notification.Name("GitHubReviewReceiptDidChange")
+        let delivery = GitHubReviewReceipt.changed
         center.removeObserver(self, name: delivery, object: nil)
         if let window {
             center.addObserver(self, selector: #selector(refreshIfVisible), name: delivery, object: nil)

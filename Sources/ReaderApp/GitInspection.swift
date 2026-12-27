@@ -435,12 +435,12 @@ struct GitInspection: Sendable {
             var hash = SHA256()
             hash.update(data: header)
             hash.update(data: contents)
-            return hash.finalize().map { String(format: "%02x", $0) }.joined() == id
+            return hash.finalize().hex == id
         }
         var hash = Insecure.SHA1()
         hash.update(data: header)
         hash.update(data: contents)
-        return hash.finalize().map { String(format: "%02x", $0) }.joined() == id
+        return hash.finalize().hex == id
     }
 
     private func containingDirectory(for file: URL) -> URL {
