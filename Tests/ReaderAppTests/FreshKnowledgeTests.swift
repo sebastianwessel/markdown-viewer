@@ -134,6 +134,10 @@ final class FreshKnowledgeTests: XCTestCase {
                 XCTAssertEqual(String(source[try XCTUnwrap(Range(row.range, in: source))]), row.quote)
                 return try sample.address(row.url, row.range)
             }
+            let scope = Set(RelatedPassageIndex.exploreRows(in: rows).map { addresses[$0] })
+            RetrievalRegression.check(
+                sample.id, required: sample.required, results: addresses.dropFirst(), selected: scope,
+                semantic: index.semantic)
             let first = Set(addresses.dropFirst().prefix(20))
             let chosen = Set(
                 try selected.map { try XCTUnwrap(addresses.indices.contains($0) ? addresses[$0] : nil) })

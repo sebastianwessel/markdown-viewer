@@ -17,7 +17,7 @@ The sixty selections include 48 answerable questions and twelve negatives. Eight
 
 ## Reading the report
 
-The first twenty results and timing figures are observations. The tests compare the full returned list and the narrow shortlist with each question’s evidence addresses. TOTAL and LEXICAL report that shortlist. EXPLORE and EXPLORE-LEXICAL report the wider default and check that it retains those sources, respects capacity and repeats the same selection on a warm scan. The per-address regression baseline below applies to the shortlist. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
+The first twenty results and timing figures are observations. The tests compare the full returned list and the narrow shortlist with each question’s evidence addresses. TOTAL and LEXICAL report that shortlist. EXPLORE and EXPLORE-LEXICAL report the wider default and check that it retains those sources, respects capacity and repeats the same selection on a warm scan. For these 60 questions the automatic Explore selection must match the labelled addresses exactly, including empty sets for unsupported questions. The per-address regression baseline below applies to the shortlist. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
 
 - Recall at 20 counts required passages present in the first twenty local results before suggested checks are moved to the top.
 - The one-passage and multiple-passage breakdown reports complete coverage separately. Selecting a rule without its required exception leaves the question incomplete, even if both appear in the results.
@@ -27,6 +27,21 @@ The first twenty results and timing figures are observations. The tests compare 
 - The first timing covers a local Explore scan and selection per question without prior index reuse. A second pass reuses the parsed index and checks that every evidence address and suggested choice agrees. Data setup, visual rendering, folder grouping, evidence assertions and provider work are excluded. Results depend on language assets and load.
 
 The test checks exact source bytes, range and line agreement, folder isolation, selected indices and count, and unchanged file contents. The corpus is too small to establish production accuracy. It does not evaluate model explanations, edit safety, or whether someone completed a task.
+
+## Questions on a shared checklist
+
+Each library in `briefings.tsv` has a single six-item agenda, separate instructions and plausible alternatives. Only the questions and individual passages enter the temporary folders. The ID, expected relationships and grading key stay outside them. To inspect the proposed sources without using a provider, run
+
+```sh
+export EXPLORE_FILTER_OUTPUT="$(mktemp -d)"
+EXPLORE_BRIEFINGS_LOCAL=1 xcrun swift test --force-resolved-versions --filter ExploreFilteringBenchmark.testMultilingualBriefings
+```
+
+Each JSON row contains the relative path, score, relationship, task support, narrow choice, Explore choice and verbatim passage. Ignore the first row (the question) when comparing Explore choices to the required passages. A dash means no required passage in that column. The contrast is a distractor. Count both missing and unexpected excerpts.
+
+**Paid runs need explicit approval.** In an empty output directory, replace `EXPLORE_BRIEFINGS_LOCAL=1` with `EXPLORE_BRIEFINGS_LIVE=gpt-6.1-terra` for one default Explore call per question. Grade each answer and its numbered sources against every instruction, including conditions. For an unsupported question, require an explicit acknowledgement of the gap. To rerun just the app default on a case from the older three-way experiment below, set `EXPLORE_FILTER_DEFAULT_ONLY=1` and `EXPLORE_FILTER_CASE` alongside that experiment’s live flag. The default uses the checked set, while the historical wide arm in the three-way experiment uses the unfiltered local pool.
+
+For the independent `dispatches.tsv` set use `testMultilingualDispatches` and `EXPLORE_DISPATCHES_LOCAL=1` instead. It has three four-question agendas. The same approval requirement applies to `EXPLORE_DISPATCHES_LIVE=gpt-6.1-terra`. See [how to score both sets](checklist-grading.md) and [the measured results](../../specs/verification.md#complementary-explore-sources).
 
 ## Wider Explore defaults in larger folders
 

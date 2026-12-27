@@ -22,15 +22,19 @@ extension RelatedPassageIndex {
             let item = rows[index]
             // Do not fill spare space with historical rules. A strong match
             // can still be useful, and the full local list remains available.
-            guard index != shortlist.excluded, !chosen.contains(index), !item.isRetired, item.supportsTask,
+            guard index != shortlist.excluded, !chosen.contains(index), !item.isRetired, item.scopeEvidence != .manual,
                 item.reason != .selection,
                 item.reason != .ambiguous,
                 item.url != pin.url, item.score > 0, item.range.length > 0, item.isBodyEvidence,
                 !item.quote.contains("]("), !item.quote.contains("[["),
                 files.contains(item.url) || item.bytes.count <= remaining
             else { continue }
-            let shared = focus.intersection(PassageQuery.Words(item.quote).terms)
-            guard shared.count >= 2 || (item.reason == .semantic && item.score >= 9),
+            if item.scopeEvidence == .standard {
+                guard item.supportsTask else { continue }
+                let shared = focus.intersection(PassageQuery.Words(item.quote).terms)
+                guard shared.count >= 2 || (item.reason == .semantic && item.score >= 9) else { continue }
+            }
+            guard
                 chosen.allSatisfy({
                     let other = rows[$0]
                     return item.url != other.url

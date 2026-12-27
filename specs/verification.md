@@ -1,5 +1,50 @@
 # Verification
 
+## Complementary Explore sources
+
+27 December 2026 · MD-CONNECTED-REVIEW · Direct app, Apple M1 Max, macOS 27.2.1, Swift 6.4.4
+
+**Diagnosis.** The earlier 60-question run retrieved all 66 required passages. Six were missing from the automatically checked set. Two German questions needed compounds and case endings, a French return instruction used an inflected verb, an Italian address used a noun in the heading of another source, and two Japanese instructions shared the same subject but only one repeated the verb. Dropping the score cutoff alone would also have admitted wrong answers. The checks now compare additional evidence before the manual browsing limit. They use the original question and strong passages, without following a chain of weak matches.
+
+**Independent check.** The first change selected exactly the expected passages on all 60 original questions with and without language features. On the separate 46-question regression collection, correct checks stayed at 43/46 and extras fell from six to four. But on three new shared agendas (`briefings.tsv`, 16 files each), the selections were unchanged across all 18 questions. Both runs included 22 of 27 necessary excerpts and ten extras. A blind review of the 36 real Terra replies gave each version 14/18 complete, including 8/12 needing two sources. Both correctly acknowledged all three missing answers. Both missed labelling dried beans, reporting a missing boat number, marking wool blankets and measuring curtains for reuse. An instruction about cutting curtains could mislead the reader. These cases subsequently informed development.
+
+**After transfer and safety checks.** Compare against `bf700c8`. The table counts only additional sources, never the pinned question. A complete answer needs every requested detail attached to an applicable source, explicit uncertainty for a missing answer and no unsupported advice. The separate grading instructions in `Tests/KnowledgeEvaluation/checklist-grading.md` stayed outside the library.
+
+| Questions | Required excerpts before → after | Other excerpts before → after | Complete Terra answers before → after | Median seconds before → after | Mean input / output tokens before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shared agendas, 18, used during development | 22 → 27 of 27 | 10 → 9 | 14 → 17 | 5.62 → 5.58 | 8,496 / 102 → 8,502 / 105 |
+| Independent dispatches, 12, three 11-file folders | 14 → 15 of 19 | 6 → 5 | 8 → 8 | 5.28 → 5.18 | 8,488 / 98 → 8,491 / 94 |
+
+The second change recovered the five missing facts on the agendas. The response on wool blankets added a sequence the sources did not require. In dispatches, the weaned puppy's record was newly correct. The guest reservation answer was withheld by quantity validation and counted as a failure. The tariff setup, overnight access sync and two sign language booking instructions remained missing. Neither set justifies a broad accuracy or speed claim. In particular, similar rules can still be checked for a question with no answer. Keep Sources editable. The separate 179-file folders retained the previous checks on all 24 questions.
+
+The five original incomplete cases (kiln05, kiln08, olio08, tate08, velos03) received five correct two-source answers with citations, median 6.44 seconds. The 60-question local Explore set went from 60 of 66 useful excerpts plus four extras to 66 of 66 with no extras. All twelve unsupported questions remained unchecked. A separate narrow shortlist remains available and is measured independently.
+
+All live calls above used signed-in Codex, `gpt-6.1-terra`, low reasoning, the actual project prompt and citation checks, and only fictional inputs. The paired results use one request per arm per question and shuffled blind grading. The five individual reruns were inspected directly. Timing includes CLI startup. Input counts include cached tokens. Builds ran concurrently. There were also intermediate runs. The five reruns spanned two development builds. A final local replay confirmed the exact labelled sources for all five and identical checked texts and paths on all 30 new questions. The counterexamples for contract/contractor, a place name in a heading, light/house and two questions on the same line failed before hardening and passed afterward with and without language features.
+
+**Checks.** During development the full coverage run passed 1,609 tests with 19 skipped. After hardening the focused suite passed 156 with ten skipped, including mounted Explore, source consent, navigation and ranking tests. The workflow check, direct app build and local ZIP preparation passed. The live provider runs and UI tests were separate. No claim of a live click-through in the packaged app or of coverage on other Macs. See the [on-device experiment](apple-on-device.md#on-device-evidence-study) for a separate, controlled question-answering test.
+
+## Apple evidence roles
+
+27 December 2026 · [Study and reproduction instructions](apple-on-device.md#on-device-evidence-study) · macOS 27.2.1, Apple M1 Max, SDK 27.3, AFM 3 Core, 4,096 tokens
+
+**Question.** Can a separate local evidence selector improve an answer without an account or third-party model? The standalone probe supplied every required passage plus a similar but inapplicable passage for each question. Five questions had only the inapplicable passage. This deliberately isolates reasoning from ranking. The Terra experiment above used the app’s actual retrieval and prompt. Do not compare the scores as if the models saw identical evidence.
+
+**Method.** The 30 fictional questions span English, French, German, Spanish, Italian and Japanese. Request English regardless of the question language. Use the same shuffled passages for both approaches. A fresh writer either saw all passages or only IDs chosen by a separate session on the same model. No tool calls or autonomous actions. Alternate the order for original questions. Translation of inputs was run in two batches. Greedy structured generation allowed three facts for up to three passages and 256 output tokens after an unbounded pilot stalled after seven responses. These are study settings only.
+
+| Input and approach | Supported facts / 46 | Complete / 30 | Misleading / 30 | In English / 30 | Complete in English / 30 | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original, writer alone | 45 | 6 | 12 | 5 | 2 | 2.46 |
+| Original, select then write | 40 | 17 | 7 | 5 | 2 | 2.77 |
+| Translate input, writer alone | 41 | 5 | 9 | 30 | 5 | 2.26 plus translation |
+| Translate input, select then write | 34 | 10 | 11 | 30 | 10 | 2.32 plus translation |
+| Select then write, translate reply | 35 | 13 | 12 | 30 | 13 | 4.24 combined |
+
+Two reviewers divided the questions, grading shuffled answers without approach labels against the original text. The last row was graded separately without a paired alternative. Complete requires all applicable facts with sources, no invented advice or missing information, and explicit abstention where warranted. A response can contain correct facts alongside a misleading addition. The high fact count for the single writer includes answers that also passed on irrelevant rules.
+
+**Failures.** The original selector took a median 0.66 seconds, retained 40 of 46 required passages and five of 30 distractors. It dropped a required passage on six questions and kept the wrong rule in all five negative cases. With translated inputs it kept 39 required passages and five distractors. A guest was given a members-only grace period. Translating a Japanese reply reversed who must show a registration document. Checking the existence of a reference cannot catch either mistake.
+
+**Limits.** Input translation used installed Apple Translation packs and took 102.80 seconds for the batch, excluded from model timings. The last row reuses the original split answers and sums each generation and separate translation duration before taking the median. Translation alone took a median 1.49 seconds. Single runs with concurrent builds describe this Mac only. The probe checks English output and short passages. It cannot establish multilingual UI quality or safety for edits. Repeat on the larger model with frozen evidence and review wrong-audience cases before changing provider defaults.
+
 ## Wider Explore default
 
 26 December 2026 · MD-CONNECTED-REVIEW · Direct app on Apple M1 Max, macOS 27.2.1, Swift 6.4.4

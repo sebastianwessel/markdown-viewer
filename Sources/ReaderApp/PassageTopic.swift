@@ -55,7 +55,7 @@ struct PassageTopic {
             return Set(zip(words, words.dropFirst()).map { String($0) + " " + String($1) })
         }
 
-        private static func han(_ scalar: Unicode.Scalar) -> Bool {
+        static func han(_ scalar: Unicode.Scalar) -> Bool {
             (0x3400...0x9FFF).contains(scalar.value)
         }
 

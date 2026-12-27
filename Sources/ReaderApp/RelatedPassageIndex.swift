@@ -15,6 +15,8 @@ struct RelatedPassage: Sendable {
     var sourceLine: Int? = nil
     var soleLinkedBody = false
     var supportsTask = true
+    enum ScopeEvidence: Sendable { case standard, complementary, manual }
+    var scopeEvidence: ScopeEvidence = .standard
     var overlapsComment = false
     var isRetired = false
 
@@ -222,12 +224,12 @@ struct RelatedPassageIndex: Sendable {
                         rank.score = 0
                     }
                     if includeAdditional, let task, !linked, reason == .possible,
-                        !rank.incidental, rank.secondary, rank.score == 0
+                        !rank.incidental, rank.score == 0
                     {
                         let terms = line.prepared?.features().0.terms ?? PassageQuery.Words(line.text).terms
-                        if task.hasCompoundEvidence(terms) {
+                        if rank.secondary && task.hasCompoundEvidence(terms) {
                             rank.score = 10
-                        } else {
+                        } else if rank.secondary || task.containsJoinedTerms(terms) {
                             retain(line, in: page, semantic: false)
                         }
                     }
@@ -340,8 +342,10 @@ struct RelatedPassageIndex: Sendable {
                 matches[i].supportsTask = task.supports(item, linked: localLinks.contains(item.url))
             }
             task.preferSpecificEvidence(in: &matches, direct: localLinks)
-            // Backfill spare places for manual review only.
-            for item in reserve where matches.count < 20 {
+            // Assess the bounded reserve before limiting manual suggestions.
+            // Otherwise unrelated files earlier in path order can crowd out evidence.
+            let rankedCount = matches.count
+            for item in reserve {
                 guard
                     !matches.contains(where: {
                         $0.url == item.url && ($0.range == item.range || $0.quote == item.quote)
@@ -349,6 +353,11 @@ struct RelatedPassageIndex: Sendable {
                 else { continue }
                 matches.append(item)
             }
+            if includeAdditional { task.assessComplements(in: &matches, origin: document) }
+            let leads = matches.suffix(from: rankedCount)
+            matches.removeSubrange(rankedCount...)
+            matches += leads.filter { $0.scopeEvidence == .complementary }
+            matches += leads.lazy.filter { $0.scopeEvidence != .complementary }.prefix(max(0, 20 - matches.count))
         }
         var coverage = library.coverage
         if query.partial { coverage.limited = true }

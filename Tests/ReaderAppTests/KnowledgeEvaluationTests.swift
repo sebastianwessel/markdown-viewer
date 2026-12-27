@@ -174,11 +174,7 @@ final class KnowledgeEvaluationTests: XCTestCase {
             let first = Set(identifiers.dropFirst().prefix(20))
             let group = groups[test.location] ?? []
             let scope = Set(automatic.map { identifiers[$0] })
-            if scope != test.required {
-                print(
-                    "Explore \(test.id) unchecked \(test.required.subtracting(scope).sorted()), "
-                        + "extras \(scope.subtracting(test.required).sorted())")
-            }
+            XCTAssertEqual(scope, test.required, "Explore sources for \(test.id)")
             explore.add(test, first: first, selected: scope, group: group, elapsed: elapsed)
             total.add(test, first: first, selected: checked, group: group, elapsed: elapsed)
             scores.add(test, first: first, selected: checked, group: group, elapsed: elapsed)

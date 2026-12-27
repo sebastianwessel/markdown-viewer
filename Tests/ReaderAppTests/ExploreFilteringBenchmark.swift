@@ -193,9 +193,27 @@
         /// Each folder contains fresh questions, separate instructions, similar
         /// rules for another context and an archive of shift reports.
         func testMultilingualPortfolios() async throws {
+            try await runLibrary(
+                key: "EXPLORE_PORTFOLIO", file: "portfolios.tsv", checklist: false,
+                digest: "c9280a02dfbc3ab9b01861c80dfd2cd47f69b8b2de63226a29c435a5655bab6e")
+        }
+
+        func testMultilingualBriefings() async throws {
+            try await runLibrary(
+                key: "EXPLORE_BRIEFINGS", file: "briefings.tsv", checklist: true,
+                digest: "5a7f61ef9faed177215a5fd48ce71e7de470c6041224aeaf068c7bf82b1e1a31")
+        }
+
+        func testMultilingualDispatches() async throws {
+            try await runLibrary(
+                key: "EXPLORE_DISPATCHES", file: "dispatches.tsv", checklist: true,
+                digest: "015d275c9c4f5fc7cb5f4f44bbb5e9f44dffd6f3f369b0ef2f9ffe32f7e3a273")
+        }
+
+        private func runLibrary(key: String, file: String, checklist: Bool, digest: String) async throws {
             let env = ProcessInfo.processInfo.environment
-            let live = env["EXPLORE_PORTFOLIO_LIVE"] == LiveCodex.model
-            let local = env["EXPLORE_PORTFOLIO_LOCAL"] == "1"
+            let live = env[key + "_LIVE"] == LiveCodex.model
+            let local = env[key + "_LOCAL"] == "1"
             try XCTSkipUnless(live || local)
             let manager = FileManager.default
             let output = URL(fileURLWithPath: try XCTUnwrap(env["EXPLORE_FILTER_OUTPUT"]), isDirectory: true)
@@ -203,10 +221,8 @@
                 throw CocoaError(.fileWriteFileExists)
             }
             let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            let data = try Data(contentsOf: directory.appendingPathComponent("KnowledgeEvaluation/portfolios.tsv"))
-            guard
-                SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()
-                    == "c9280a02dfbc3ab9b01861c80dfd2cd47f69b8b2de63226a29c435a5655bab6e"
+            let data = try Data(contentsOf: directory.appendingPathComponent("KnowledgeEvaluation/\(file)"))
+            guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest
             else { throw CocoaError(.fileReadCorruptFile) }
             let records = String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map {
                 $0.split(separator: "\t").map(String.init)
@@ -246,14 +262,20 @@
                     try Data(text.utf8).write(to: url, options: .withoutOverwriting)
                 }
                 let library = records.filter { $0[0] == name }
+                if checklist {
+                    let tasks = library.map { "- [ ] " + $0[2] }.joined(separator: "\n")
+                    try write("desk/agenda.md", "# \(name)\n\n" + tasks + "\n")
+                }
                 for (i, record) in library.enumerated() {
-                    try write("desk/\(record[1]).md", "# \(name)\n\n\(record[2])\n")
+                    if !checklist {
+                        try write("desk/\(record[1]).md", "# \(name)\n\n\(record[2])\n")
+                    }
                     for (j, rule) in record.dropFirst(3).enumerated() where rule != "-" {
                         let number = (i * 3 + j) * 7 % 29
                         try write("handbook/rule-\(number).md", "# \(name)\n\n\(rule)\n")
                     }
                 }
-                for (i, site) in sites.enumerated() {
+                for (i, site) in sites.enumerated() where !checklist {
                     for (j, team) in departments.enumerated() {
                         let serial = i * departments.count + j
                         let note = notes[serial % notes.count]
@@ -284,7 +306,7 @@
                 for (n, record) in library.enumerated() {
                     let id = record[1]
                     if let requested, requested != id { continue }
-                    let document = root.appendingPathComponent("desk/\(id).md")
+                    let document = root.appendingPathComponent(checklist ? "desk/agenda.md" : "desk/\(id).md")
                     let bytes = try XCTUnwrap(files[document])
                     let source = String(decoding: bytes, as: UTF8.self)
                     let focus = record[2]
@@ -316,7 +338,7 @@
                     )
                     guard let installation else { continue }
                     let arms: [Arm] =
-                        env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1"
+                        checklist || env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1"
                         ? [.wide] : (n.isMultiple(of: 2) ? [.current, .wide] : [.wide, .current])
                     for arm in arms {
                         let result = try await evaluate(
@@ -386,9 +408,18 @@
                     else { throw CocoaError(.fileReadCorruptFile) }
                     return name + ":" + String(1 + text[..<span.lowerBound].filter { $0 == "\n" }.count)
                 }
-                let pool = Array(rows.indices.dropFirst().prefix(AssistantProject.maxItems - 1))
-                for position in Arm.allCases.indices {
-                    let arm = Arm.allCases[(offset + position) % Arm.allCases.count]
+                let defaultOnly = env["EXPLORE_FILTER_DEFAULT_ONLY"] == "1"
+                let pool =
+                    defaultOnly
+                    ? RelatedPassageIndex.exploreRows(in: rows).sorted()
+                    : Array(rows.indices.dropFirst().prefix(AssistantProject.maxItems - 1))
+                let arms: [Arm] =
+                    defaultOnly
+                    ? [.wide]
+                    : Arm.allCases.indices.map {
+                        Arm.allCases[(offset + $0) % Arm.allCases.count]
+                    }
+                for arm in arms {
                     let path = output.appendingPathComponent(id + "-" + arm.rawValue + ".json")
                     let result = try await evaluate(
                         arm, rows: rows, automatic: automatic, pool: pool, addresses: addresses, id: id,

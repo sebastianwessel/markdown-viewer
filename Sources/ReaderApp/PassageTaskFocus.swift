@@ -13,6 +13,7 @@ struct PassageTaskFocus {
     private let identifiers: Set<String>
     private let pairs: Set<String>
     private let isQuestion: Bool
+    private let joinedTerms: Set<String>
 
     init?(page: PassageLibrary.Page, range: NSRange?) {
         guard let range, range.length > 0,
@@ -50,7 +51,11 @@ struct PassageTaskFocus {
             return nil
         }
         lines = scope
-        let visible = Self.labelText(text)
+        // The enclosing checkbox can locate the selected task. Its other
+        // sentences must not add evidence to a partial selection.
+        let local = NSRange(location: range.location - pin.range.location, length: range.length)
+        guard local.location >= 0, let selected = Range(local, in: pin.text) else { return nil }
+        let visible = Self.labelText(range.length < text.utf16.count ? String(pin.text[selected]) : text)
         let words = PassageQuery.Words(visible).terms.filter { $0.contains(where: \.isLetter) }
         isQuestion = visible.last.map { "?？؟".contains($0) } == true
         terms = words
@@ -73,6 +78,24 @@ struct PassageTaskFocus {
         }
         distinctive = subject
         alternatives = competitors
+        // Some writing systems join two subject words into one compound.
+        // Generate lookups once for the bounded selection, never per document.
+        var joined = Set<String>()
+        // Keep original positions. Deleting short words first could join
+        // unrelated nouns across a clause. Require the exact head word.
+        for i in sequence.indices where subject.contains(sequence[i]) && sequence[i].count >= 5 {
+            for j in sequence[..<i].indices.suffix(3) {
+                let noun = sequence[j]
+                guard noun.count >= 5, noun != sequence[i], noun.allSatisfy(\.isLetter) else { continue }
+                if i == j + 1 { joined.insert(sequence[i] + noun) }
+                joined.insert(sequence[i] + noun.dropLast())
+            }
+        }
+        joinedTerms = joined
+    }
+
+    func containsJoinedTerms(_ words: Set<String>) -> Bool {
+        !joinedTerms.isDisjoint(with: words)
     }
 
     // A filename in a Markdown destination is navigation evidence, not
@@ -116,6 +139,7 @@ struct PassageTaskFocus {
         let phrases: Set<Int>
         let tokens: [String]
         let matchesOpening: Bool
+        let subjectLength: Int
     }
 
     // A pair of otherwise parallel rules can change both the group
@@ -163,6 +187,7 @@ struct PassageTaskFocus {
             // for candidates that already passed the task gate.
             for word in terms where word.count >= 5 && !shared.contains(word) {
                 if field.roots.contains(word) || field.roots.contains(String(word.dropLast()))
+                    || (word.count >= 8 && field.roots.contains(String(word.dropLast(2))))
                     || field.terms.contains(where: {
                         $0.count >= 5 && word.hasPrefix($0) && word.count <= $0.count + 2
                             || word.count >= 7 && $0.count <= word.count + 2 && $0.hasPrefix(word.dropLast())
@@ -182,12 +207,13 @@ struct PassageTaskFocus {
             if !shared.isEmpty {
                 support[i] = Support(
                     terms: shared, exact: exact, phrases: phraseSupport(tokens), tokens: tokens,
-                    matchesOpening: matchesOpening(tokens))
+                    matchesOpening: matchesOpening(tokens), subjectLength: openingSubjectLength(body))
             }
         }
         for (i, evidence) in support {
             if support.count == 1, nameOnly(evidence, in: matches[i]) {
                 matches[i].supportsTask = false
+                matches[i].scopeEvidence = .manual
                 continue
             }
             let (shared, weaker) = (evidence.terms, evidence.phrases)
@@ -206,11 +232,23 @@ struct PassageTaskFocus {
                 // A direct link identifies the file. Still compare its
                 // paragraphs with one another, including short labels.
                 if matches[i].url != matches[j].url {
+                    // A shared opening in unspaced text can identify the
+                    // same subject even if only one answer repeats the verb.
+                    if evidence.subjectLength > 0, evidence.subjectLength == candidate.subjectLength {
+                        return false
+                    }
                     let addsQuantity =
                         matches[i].quote.contains(where: \.isNumber)
                         && !matches[j].quote.contains(where: \.isNumber)
-                    return !addsQuantity && weaker.isSubset(of: stronger) && !direct.contains(matches[i].url)
-                        && shared.count >= 2 && shared.isStrictSubset(of: other)
+                    guard !addsQuantity, !direct.contains(matches[i].url), shared.count >= 2,
+                        shared.isStrictSubset(of: other)
+                    else { return false }
+                    if weaker.isSubset(of: stronger) { return true }
+                    // Parallel instructions may start identically then name
+                    // different purposes. Prefer the one explicitly requested.
+                    let common = zip(evidence.tokens, candidate.tokens).prefix { $0 == $1 }
+                    return common.filter { shared.contains($0.0) }.count >= 2
+                        && candidate.tokens.dropFirst(common.count).first.map(terms.contains) == true
                 }
                 if shared.count == 1, let title = matches[i].heading,
                     !terms.isDisjoint(with: PassageQuery.Words(title).terms)
@@ -256,7 +294,139 @@ struct PassageTaskFocus {
                     && shared.subtracting(other).count == 1 && stronger.count > weaker.count
             }) {
                 matches[i].supportsTask = false
+                matches[i].scopeEvidence = .manual
             }
+        }
+    }
+
+    private func openingSubjectLength(_ text: String) -> Int {
+        guard !pairs.isEmpty, let opening = sequence.first else { return 0 }
+        let prefix = String(zip(opening, text.lowercased()).prefix { $0 == $1 }.map { $0.0 })
+        // The particle following a subject can change with its grammatical role.
+        let scalars = prefix.unicodeScalars
+        guard let last = scalars.lastIndex(where: PassageTopic.Field.han) else { return 0 }
+        let subject = String(scalars[...last])
+        return PassageTopic.Field(subject).pairs.count >= 2 ? subject.count : 0
+    }
+
+    /// Weak results can complete a question without repeating it verbatim.
+    /// Use only the original strong evidence as context, never chain from
+    /// one weak result to another or promote a rejected competing rule.
+    func assessComplements(in matches: inout [RelatedPassage], origin: URL) {
+        guard !distinctive.isEmpty, identifiers.isEmpty else { return }
+        let anchors = matches.lazy.filter {
+            $0.url != origin && $0.score >= 10 && $0.supportsTask && $0.isBodyEvidence
+                && !$0.isRetired && $0.reason != .ambiguous
+        }.prefix(96)
+        let covered = Set(anchors.flatMap { terms.intersection(PassageQuery.Words($0.quote).terms) })
+        let titles = Set(anchors.compactMap(\.heading)).map(PassageTopic.Field.init)
+        let opening = anchors.map { openingSubjectLength($0.quote) }.max() ?? 0
+        let codes = Set(sequence.filter { Self.codePrefix($0) != nil })
+        let focus = PassageTopic.Field(sequence.joined(separator: " "))
+        var unanchored = [(index: Int, exact: Set<String>, variants: Set<String>)]()
+        for i in matches.indices {
+            if Task.isCancelled { return }
+            let item = matches[i]
+            guard item.url != origin, item.reason == .possible, item.isBodyEvidence,
+                item.scopeEvidence != .manual, item.score > 0, !item.supportsTask || item.score < 10
+            else { continue }
+            matches[i].scopeEvidence = .manual
+            let body = Self.labelText(item.quote)
+            let words = PassageQuery.Words(body).terms
+            let shared = terms.intersection(words)
+            if !codes.isEmpty, !codes.isSubset(of: Self.tokens(body)) { continue }
+            if !alternatives.contains(where: { $0.intersection(words).count > shared.count }),
+                words.intersection(joinedTerms).contains(where: { token in
+                    covered.intersection(distinctive).contains(where: { token.hasPrefix($0) })
+                })
+            {
+                matches[i].scopeEvidence = .complementary
+                continue
+            }
+            if pairs.isEmpty, !shared.isEmpty, !anchors.isEmpty,
+                completesPhrase(in: body, shared: shared, covered: covered)
+            {
+                matches[i].scopeEvidence = .complementary
+                continue
+            }
+            guard !distinctive.isDisjoint(with: shared),
+                !alternatives.contains(where: { $0.intersection(words).count > shared.count })
+            else { continue }
+            if !pairs.isEmpty {
+                if item.supportsTask
+                    && (!shared.isSubset(of: covered) || (opening > 0 && openingSubjectLength(body) == opening))
+                {
+                    matches[i].scopeEvidence = .standard
+                }
+                continue
+            }
+            if item.supportsTask, !shared.isSubset(of: covered) {
+                matches[i].scopeEvidence = .standard
+                continue
+            }
+            let field = PassageTopic.Field(body)
+            let independent = field.terms.subtracting(shared)
+            let variants = distinctive.subtracting(shared).subtracting(covered).filter { word in
+                guard word.count >= 6, word.allSatisfy(\.isLetter) else { return false }
+                return independent.contains { token in
+                    (token.hasSuffix(word) && token.count >= word.count + 4)
+                        || token.dropLast() == word
+                        || (word.hasPrefix(token) && word.count <= token.count + 2)
+                }
+            }
+            // A heading that names the same subject can supply the noun
+            // for a verb in the question. Require it in the new body too.
+            let stems = independent.filter {
+                $0.count >= 6 && focus.beginnings.contains(String($0.prefix(5)))
+            }.map { String($0.dropLast()) }
+            let bridge = titles.contains { title in
+                !title.terms.isDisjoint(with: shared) && !title.stems.isDisjoint(with: stems)
+            }
+            if !anchors.isEmpty, !variants.isEmpty || bridge {
+                matches[i].scopeEvidence = .complementary
+            } else if anchors.isEmpty, !variants.isEmpty {
+                unanchored.append((i, shared, variants))
+            }
+        }
+        // Without a strong source, a word ending alone is insufficient.
+        // Require independent passages that reinforce the same word and
+        // contribute distinct parts of the question.
+        for left in unanchored {
+            for right in unanchored where left.index != right.index {
+                if !left.exact.isDisjoint(with: right.variants),
+                    !right.exact.isSubset(of: left.exact), !left.variants.isSubset(of: right.exact)
+                {
+                    matches[left.index].scopeEvidence = .complementary
+                    matches[right.index].scopeEvidence = .complementary
+                }
+            }
+        }
+    }
+
+    // A second clause can repeat the subject from the first with different
+    // endings. Keep short qualifiers in the phrase, e.g. a three-letter noun,
+    // but do not promote an object name without another matching word.
+    private func completesPhrase(in body: String, shared: Set<String>, covered: Set<String>) -> Bool {
+        let tokens = Self.tokens(body)
+        let present = Set(tokens)
+        let variants = terms.subtracting(present).filter { word in
+            word.count >= 5 && present.contains(String(word.dropLast()))
+        }
+        let supported = shared.union(variants)
+        guard !variants.isEmpty,
+            !shared.isDisjoint(with: covered) || !shared.isDisjoint(with: distinctive),
+            !alternatives.contains(where: { $0.intersection(present).count > supported.count })
+        else { return false }
+        let normalized = tokens.map { token in
+            sequence.first { variants.contains($0) && $0.dropLast() == token } ?? token
+        }
+        return phraseSupport(normalized).contains { i in
+            let pair = [sequence[i - 1], sequence[i]]
+            // The broad term index omits short words, even when they
+            // distinguish two otherwise identical objects in a phrase.
+            let newEvidence = !supported.isSubset(of: covered) || !Set(pair).isSubset(of: terms)
+            return newEvidence && pair.allSatisfy { $0.count >= 3 } && !variants.isDisjoint(with: pair)
+                && !supported.subtracting(pair).isEmpty
         }
     }
 
@@ -282,7 +452,17 @@ struct PassageTaskFocus {
         if linked && item.soleLinkedBody { return true }
         // A procedure aimed more specifically at another task stays in
         // the list. Only a clear match should become a sharing suggestion.
-        let shared = terms.intersection(words)
+        var shared = terms.intersection(words)
+        // Compare sibling tasks using the same evidence for grammatical
+        // variants. A different verb ending must not transfer a rule to
+        // another task just because its nouns coincide.
+        if !linked, shared.count >= 2, !alternatives.isEmpty {
+            let roots = PassageTopic.Field(body).roots
+            for term in distinctive.subtracting(shared)
+            where term.count >= 8 && roots.contains(String(term.dropLast(2))) {
+                shared.insert(term)
+            }
+        }
         if !linked,
             alternatives.contains(where: {
                 $0.intersection(words).count > shared.count && !$0.subtracting(terms).isDisjoint(with: words)
@@ -301,7 +481,7 @@ struct PassageTaskFocus {
         if linked {
             return !distinctive.isDisjoint(with: evidence) || distinctive.isEmpty && shared.count >= 2
         }
-        guard !distinctive.isDisjoint(with: words) else { return false }
+        guard !distinctive.isDisjoint(with: shared) else { return false }
         return overlap.count >= 2 || !identifiers.isDisjoint(with: evidence) || hasCompoundEvidence(words)
     }
 }
