@@ -31,9 +31,9 @@ final class ReaderHTML {
         var cells = 0
     }
 
-    private nonisolated static let hidden: Set = ["script", "style", "iframe", "object"]
+    nonisolated static let hidden: Set = ["script", "style", "iframe", "object"]
     private nonisolated static let headings: Set = ["h1", "h2", "h3", "h4", "h5", "h6"]
-    private nonisolated static let blocks: Set = headings.union([
+    nonisolated static let blocks: Set = headings.union([
         "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "caption", "tr", "td", "th", "center", "blockquote",
         "pre",
         "dl", "dt", "dd", "section", "article", "header", "footer", "main", "nav", "aside", "figure", "figcaption",
@@ -45,7 +45,7 @@ final class ReaderHTML {
 
     private static let tags = try! NSRegularExpression(
         pattern: #"<!--[\s\S]*?(?:-->|\z)|</?[A-Za-z][A-Za-z0-9:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>"#)
-    private nonisolated static let tagParts = try! NSRegularExpression(pattern: #"^<(/?)([\w:-]+)"#)
+    private static let tagParts = try! NSRegularExpression(pattern: #"^<(/?)([\w:-]+)"#)
     private static let attributes = try! NSRegularExpression(
         pattern: #"\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?"#)
     private var formats: [String] = []
@@ -55,28 +55,23 @@ final class ReaderHTML {
     /// A list marker waits for the item's first content, which can be Markdown.
     private var marker: String?
     private var markerStyle: NSParagraphStyle?
-    private var ignored: String?
-    private var unclosed: Set<String> = []
+    private var hiddenUntil: ReaderHTMLTags.Position?
     private var sections: [Section] = []
     private(set) var disclosures: [ReaderDisclosure] = []
     private(set) var anchors: [String: NSRange] = [:]
-    var hidesContent: Bool { ignored != nil }
+    var hidesContent: Bool { hiddenUntil != nil }
 
-    /// An inline tag that hides or separates text only when it is balanced.
-    nonisolated static func pairedTag(_ html: String) -> (name: String, closing: Bool, hides: Bool)? {
-        let token = html as NSString
-        guard let parts = tagParts.firstMatch(in: html, range: NSRange(location: 0, length: token.length)) else {
-            return nil
-        }
-        let name = token.substring(with: parts.range(at: 2)).lowercased()
-        let hides = hidden.contains(name)
-        return hides || blocks.contains(name) ? (name, parts.range(at: 1).length > 0, hides) : nil
+    /// Whether a hidden element started earlier covers this whole block. It can
+    /// also end within indented code, which then shows nothing itself.
+    func hides(_ range: Range<AttributedString.Index>, code: Bool) -> Bool {
+        guard let end = hiddenUntil else { return false }
+        if range.upperBound <= end.run { return true }
+        if code { hiddenUntil = nil }
+        return code
     }
 
-    /// A tag in prose, such as `List<Object>`, must never affect later blocks.
+    /// A tag in prose, such as `Map<Table>`, must never affect later blocks.
     func endBlock() {
-        ignored = nil
-        unclosed = []
         markerStyle = nil
         elements.removeAll(where: \.inline)
     }
@@ -231,19 +226,19 @@ final class ReaderHTML {
         sections[i].bodyStart = text.length
     }
 
-    /// `closesLater` finds the end of an inline element in a later run of the block.
+    /// `ends` belongs to the paired tags of this run, in the order of `ReaderHTMLTags.tokens`.
     func consume(_ html: String, rawBase: Int?, base: [NSAttributedString.Key: Any], in text: NSMutableAttributedString,
-        inline: Bool, closesLater: (String) -> Bool,
+        inline: Bool, run: AttributedString.Index, ends: [ReaderHTMLTags.Position?],
         image: (Image, URL?, [NSAttributedString.Key: Any]) -> Void,
         map: (NSRange, NSRange) -> Void
     ) {
         let raw = html as NSString
-        let all = NSRange(location: 0, length: raw.length)
         func atLineStart() -> Bool {
             text.length == 0 || [9, 10, 0x2028].contains(text.mutableString.character(at: text.length - 1))
         }
         func literal(_ range: NSRange) {
             guard range.length > 0 else { return }
+            let original = raw.substring(with: range)
             var range = range
             let flows = elements.contains { Self.flowing.contains($0.tag) } && !elements.contains { $0.tag == "pre" }
             if flows {
@@ -258,7 +253,6 @@ final class ReaderHTML {
                 }
             }
             guard range.length > 0 else { return }
-            let original = raw.substring(with: range)
             // Formatting whitespace between tags in HTML blocks is not a paragraph.
             if original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 original.contains(where: \.isNewline),
@@ -308,24 +302,16 @@ final class ReaderHTML {
             }
         }
 
-        var closers: [String: NSRange] = [:]
-        func closingEnd(of name: String, from start: Int) -> Int? {
-            if let known = closers[name], known.location >= start { return known.upperBound }
-            let close = raw.range(of: "</" + name, options: .caseInsensitive, range: NSRange(start..<raw.length))
-            guard close.location != NSNotFound else { return nil }
-            let bracket = raw.range(of: ">", range: NSRange(close.upperBound..<raw.length))
-            let end = bracket.location == NSNotFound ? raw.length : bracket.upperBound
-            closers[name] = NSRange(close.location..<end)
-            return end
-        }
-
+        let tokens = ends.isEmpty ? [] : ReaderHTMLTags.tokens(in: html)
+        var nextToken = 0
         var cursor = 0
-        if let ignored {
-            guard let end = closingEnd(of: ignored, from: 0) else { return }
-            self.ignored = nil
-            cursor = end
+        if let end = hiddenUntil {
+            guard end.run == run else { return }
+            hiddenUntil = nil
+            cursor = tokens[end.token].range.upperBound
         }
-        for match in Self.tags.matches(in: html, range: all) where match.range.location >= cursor {
+        // Search again after each hidden element. Its text can look like a tag or comment.
+        while let match = Self.tags.firstMatch(in: html, range: NSRange(cursor..<raw.length)) {
             literal(NSRange(location: cursor, length: match.range.location - cursor))
             cursor = NSMaxRange(match.range)
             let token = raw.substring(with: match.range) as NSString
@@ -333,27 +319,30 @@ final class ReaderHTML {
             let name = token.substring(with: parts.range(at: 2)).lowercased()
             let closing = parts.range(at: 1).length > 0
             let hides = Self.hidden.contains(name)
-            var ends = inline
+            var closesWithBlock = inline
             if hides || Self.blocks.contains(name) {
-                var end: Int?
-                var balanced = closing && (!inline || (!hides && elements.contains { $0.tag == name }))
-                if !closing, !unclosed.contains(name) {
-                    end = closingEnd(of: name, from: cursor)
-                    balanced = end != nil || closesLater(name)
-                    if !balanced { unclosed.insert(name) }
+                while nextToken < tokens.count, tokens[nextToken].range.location < match.range.location {
+                    nextToken += 1
                 }
+                let isPaired = nextToken < tokens.count && tokens[nextToken].range.location == match.range.location
+                let end = isPaired ? ends[nextToken] : nil
+                let balanced =
+                    closing ? !inline || (!hides && elements.contains { $0.tag == name }) : end != nil
                 if !balanced && (inline || hides) {
                     // Prose can name a type or a tag, such as List<Object>.
                     literal(match.range)
                     continue
                 }
                 if hides {
-                    guard !closing else { continue }
-                    if end == nil { ignored = name }
-                    cursor = end ?? raw.length
+                    guard let end else { continue }
+                    guard end.run == run else {
+                        hiddenUntil = end
+                        return
+                    }
+                    cursor = tokens[end.token].range.upperBound
                     continue
                 }
-                ends = inline || !balanced
+                closesWithBlock = inline || !balanced
             }
             var fields: [String: String] = [:]
             var altRange: NSRange?
@@ -391,7 +380,7 @@ final class ReaderHTML {
             case _ where breaks && closing:
                 close(name)
             case _ where breaks:
-                open(name, fields, inline: ends)
+                open(name, fields, inline: closesWithBlock)
                 if name == "td" || name == "th", let row = elements.lastIndex(where: { $0.tag == "tr" }) {
                     if elements[row].cells > 0 {
                         text.append(NSAttributedString(string: "\t", attributes: styled(base)))
@@ -451,7 +440,7 @@ final class ReaderHTML {
             default: break
             }
         }
-        if ignored == nil { literal(NSRange(location: cursor, length: raw.length - cursor)) }
+        literal(NSRange(location: cursor, length: raw.length - cursor))
     }
 
     private static func dimension(_ value: String?) -> CGFloat? {

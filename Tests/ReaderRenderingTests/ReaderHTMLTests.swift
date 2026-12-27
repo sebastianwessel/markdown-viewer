@@ -264,7 +264,7 @@ final class ReaderHTMLTests: XCTestCase {
 
             Last
             """
-        XCTAssertEqual(try rendered(source).text.string, "A  word.\nFallback\nLast\n")
+        XCTAssertEqual(try rendered(source).text.string, "A  word.\nLast\n")
     }
 
     @MainActor
@@ -320,5 +320,78 @@ final class ReaderHTMLTests: XCTestCase {
             let style = doc.text.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle
             XCTAssertEqual(style?.alignment, alignment, text)
         }
+    }
+
+    @MainActor
+    func testHiddenElementsStayHiddenAcrossBlankLinesAndNeverLoadImages() throws {
+        for tag in ["style", "script", "iframe", "object"] {
+            for body in [
+                ".a{}\n\n.b{}", "a\n\n![Secret](https://example.com/a.png)\n\nb", "a\n\n# Secret\n\n- b\n\n> c",
+                "a\n\n<img src=\"https://example.com/a.png\">\n\n| a |\n|---|\n| b |",
+            ] {
+                let source = "Before\n\n<div>\n<\(tag)>\n\(body)\n</\(tag)>\n</div>\n\n# After\n"
+                let doc = try rendered(source)
+                XCTAssertEqual(doc.text.string, "Before\nAfter\n", source)
+                XCTAssertTrue(doc.downloads.isEmpty, source)
+                XCTAssertEqual(doc.headings.map(\.title), ["After"], source)
+                XCTAssertEqual(ReaderDraftOutline(source: source).headings, doc.headings, source)
+            }
+        }
+        // The rest of an indented script is an indented code block.
+        let indented = "<div>\n    <script>\n        a\n\n        secret\n    </script>\n</div>\n\nAfter"
+        XCTAssertEqual(try rendered(indented).text.string, "After\n")
+        let nested = """
+            <div>
+            <object data="a">
+
+            <object data="b"></object>
+
+            ![Secret](https://example.com/a.png)
+
+            </object>
+            </div>
+
+            After
+            """
+        XCTAssertEqual(try rendered(nested).text.string, "After\n")
+        XCTAssertTrue(try rendered(nested).downloads.isEmpty)
+        let comment = "<script>x = \"<!--\"</script><p>Shown</p>\n\nAfter"
+        XCTAssertEqual(try rendered(comment).text.string, "Shown\nAfter\n")
+    }
+
+    @MainActor
+    func testExamplesAndCommentsDoNotCloseATagInProse() throws {
+        for later in [
+            "```html\n<object></object>\n```", "```html\n</object>\n```", "`</object>`", "<!-- </object> -->",
+            "    <object></object>", "<object data=\"x\"></object>",
+        ] {
+            let source = "<p>Returns List<Object> values.</p>\n\nMiddle\n\n\(later)\n"
+            let text = try rendered(source).text.string
+            XCTAssertTrue(text.hasPrefix("Returns List<Object> values.\nMiddle\n"), text)
+        }
+        let script = "<p>Use the <script> tag.</p>\n\n    <script src=x></script>\n"
+        XCTAssertTrue(try rendered(script).text.string.hasPrefix("Use the <script> tag.\n"))
+    }
+
+    @MainActor
+    func testRepeatedTagsArePairedInOnePass() throws {
+        let count = 20_000
+        for source in [
+            String(repeating: "a <td> ", count: count) + "</td>",
+            "<table>" + String(repeating: "<td>", count: count) + "\n\n</td>",
+            String(repeating: "a <object> ", count: count), String(repeating: "a <td> ", count: count),
+        ] {
+            let parsed = try AttributedString(
+                markdown: source, options: .init(appliesSourcePositionAttributes: true))
+            let tags = ReaderHTMLTags(parsed, source: source, lines: MarkdownSourceLines(source))
+            XCTAssertGreaterThanOrEqual(tags.steps, count)
+            XCTAssertLessThanOrEqual(tags.steps, count + 2)
+        }
+        // The count covers pairing. A generous limit covers its use while rendering.
+        let start = ContinuousClock.now
+        let source = String(repeating: "a <td> ", count: count) + "</td>"
+        _ = try MarkdownDocument(source: source, directory: nil)
+        _ = ReaderDraftOutline(source: "# " + source)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(20))
     }
 }

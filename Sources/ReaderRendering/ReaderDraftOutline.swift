@@ -12,12 +12,22 @@ public struct ReaderDraftOutline: Sendable {
         var math = MarkdownMath()
         guard !Task.isCancelled, let parsed = try? math.parse(notes.body, original: lines) else { return }
         var identifiers = ReaderHeading.Identifiers()
+        let tags = ReaderHTMLTags(parsed, source: source, lines: lines)
+        var hidden: ReaderHTMLTags.Position?
         for (intent, range) in parsed.runs[\.presentationIntent] {
             guard !Task.isCancelled else { return }
             let block = MarkdownBlock(intent)
-            guard !block.code, block.heading != nil || !notes.definitions.isEmpty else { continue }
+            if let end = hidden {
+                if range.upperBound <= end.run { continue }
+                if block.code { hidden = nil }
+            }
+            // Raw HTML has no intent. It can hide the headings after it.
+            guard !block.code,
+                block.heading != nil || !notes.definitions.isEmpty || hidden != nil || intent == nil
+            else { continue }
             let title = Self.title(
-                parsed[range], block: block, source: source, lines: &lines, math: math, notes: &notes)
+                parsed[range], block: block, source: source, lines: &lines, math: math, notes: &notes, tags: tags,
+                hidden: &hidden)
             guard let level = block.heading else { continue }
             let positions = parsed[range].runs.compactMap(\.markdownSourcePosition).filter { $0.startLine > 0 }
             guard let first = positions.first, let last = positions.last,
@@ -33,34 +43,35 @@ public struct ReaderDraftOutline: Sendable {
     /// Read other blocks too, since footnotes are numbered through the document.
     private static func title(
         _ block: AttributedSubstring, block kind: MarkdownBlock, source: String, lines: inout MarkdownSourceLines,
-        math: MarkdownMath, notes: inout FootnoteSection
+        math: MarkdownMath, notes: inout FootnoteSection, tags: ReaderHTMLTags,
+        hidden: inout ReaderHTMLTags.Position?
     ) -> String {
         var title = ""
-        var ignored: String?
         var opened = Set<String>()
         var line = 0
         for run in block.runs {
             let inline = run.inlinePresentationIntent ?? []
             let content = String(block[run.range].characters)
-            if inline.contains(.inlineHTML) {
-                guard let tag = ReaderHTML.pairedTag(content) else { continue }
-                if ignored != nil {
-                    if tag.closing, tag.name == ignored { ignored = nil }
-                } else if tag.closing {
+            let start = run.range.lowerBound
+            if inline.contains(.inlineHTML), hidden == nil {
+                guard let tag = ReaderHTMLTags.tokens(in: content).first else { continue }
+                let end = tags.ends(at: start).first ?? nil
+                if tag.closing {
                     if tag.hides || !opened.contains(tag.name) { title += content }
-                } else if !block[run.range.upperBound...].runs.contains(where: {
-                    $0.inlinePresentationIntent?.contains(.inlineHTML) == true
-                        && String(block[$0.range].characters).lowercased().hasPrefix("</" + tag.name)
-                }) {
+                } else if end == nil {
                     title += content
                 } else if tag.hides {
-                    ignored = tag.name
+                    hidden = end
                 } else {
                     opened.insert(tag.name)
                 }
                 continue
             }
-            guard ignored == nil, !inline.contains(.blockHTML) else { continue }
+            if !inline.intersection([.inlineHTML, .blockHTML]).isEmpty {
+                hidden = tags.hidden(after: start, from: hidden)
+                continue
+            }
+            guard hidden == nil else { continue }
             let position = run.markdownSourcePosition.map { kind.table == nil ? $0 : lines.tablePosition($0) }
             if let position, position.startLine > 0 { line = position.startLine }
             // Text after an email autolink has no position of its own.

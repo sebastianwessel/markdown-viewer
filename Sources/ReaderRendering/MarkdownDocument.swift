@@ -65,15 +65,11 @@ final class MarkdownDocument {
         var identifiers = ReaderHeading.Identifiers()
         var markerWidths: [Int: CGFloat] = [:]
         var previousWasList = false
-        var closingTags: [String: String.Index] = [:]
-        func closesHTML(_ name: String, after start: String.Index) -> Bool {
-            if let known = closingTags[name], known >= start { return known < source.endIndex }
-            let next = source.range(of: "</" + name, options: .caseInsensitive, range: start..<source.endIndex)
-            closingTags[name] = next?.lowerBound ?? source.endIndex
-            return next != nil
-        }
+        let tags = ReaderHTMLTags(parsed, source: source, lines: sourceLines)
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
+            let resumes = html.hidesContent
+            if html.hides(range, code: block.code) { continue }
             let style = ReaderTextStyle.paragraphStyle(for: block, first: text.length == 0)
             if previousWasList && block.listItem == nil { style.paragraphSpacingBefore = max(10, style.paragraphSpacingBefore) }
             previousWasList = block.listItem != nil
@@ -88,7 +84,7 @@ final class MarkdownDocument {
             }
             if let first = parsed[range].runs.first {
                 let inline = first.inlinePresentationIntent ?? []
-                if !inline.contains(.inlineHTML) && !inline.contains(.blockHTML) {
+                if !resumes && !inline.contains(.inlineHTML) && !inline.contains(.blockHTML) {
                     html.beginBody(in: text, base: [.font: bodyFont, .foregroundColor: NSColor.labelColor])
                 }
             }
@@ -174,20 +170,23 @@ final class MarkdownDocument {
                 followsBreak = !inline.intersection([.softBreak, .lineBreak]).isEmpty
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
                     var sourceRange = position.flatMap { self.sourceRange(of: $0) }
-                    if inline.contains(.blockHTML) { sourceRange = completeHTML(content, at: sourceRange) }
+                    let ends = tags.ends(at: run.range.lowerBound)
+                    if inline.contains(.blockHTML) {
+                        sourceRange = completeHTML(content, at: sourceRange)
+                    } else if let range = sourceRange, source[range] != content {
+                        sourceRange = nil
+                    }
+                    // Every tag must meet its own end, even if the source mapping is imperfect.
+                    if !ends.isEmpty, let range = sourceRange,
+                        ReaderHTMLTags.tokens(in: String(source[range])).count != ends.count
+                    {
+                        sourceRange = nil
+                    }
                     if let sourceRange { sourceCursor = max(sourceCursor, sourceRange.upperBound) }
                     let htmlText = sourceRange.map { String(source[$0]) } ?? content
                     html.consume(htmlText, rawBase: sourceRange.map { NSRange($0, in: source).location },
-                        base: base, in: text, inline: inline.contains(.inlineHTML),
-                        closesLater: { name in
-                            guard inline.contains(.inlineHTML) else {
-                                return closesHTML(name, after: sourceRange?.upperBound ?? sourceCursor)
-                            }
-                            return parsed[run.range.upperBound..<range.upperBound].runs.contains {
-                                $0.inlinePresentationIntent?.contains(.inlineHTML) == true
-                                    && String(parsed[$0.range].characters).lowercased().hasPrefix("</" + name)
-                            }
-                        }
+                        base: base, in: text, inline: inline.contains(.inlineHTML), run: run.range.lowerBound,
+                        ends: ends
                     ) { image, link, attrs in
                         let start = self.text.length
                         let attachment: MediaAttachment
@@ -230,6 +229,8 @@ final class MarkdownDocument {
                     continue
                 }
                 if html.hidesContent { continue }
+                // Don't leave an empty line where a hidden element ended.
+                if resumes, text.length == start, content.allSatisfy(\.isWhitespace) { continue }
                 html.beginBody(in: text, base: base)
                 let attributes = html.styled(base)
                 let offset = text.length
@@ -321,7 +322,7 @@ final class MarkdownDocument {
             if let table, let column = block.cell {
                 table.measure(in: text, range: NSRange(location: start, length: text.length - start), column: column)
             } else if text.length == start
-                ? intent != nil : text.mutableString.character(at: text.length - 1) != 10
+                ? intent != nil && !resumes : text.mutableString.character(at: text.length - 1) != 10
             {
                 // Closing tags and comments form raw blocks that show nothing.
                 append("\n", attributes: [.paragraphStyle: style, .font: bodyFont])
