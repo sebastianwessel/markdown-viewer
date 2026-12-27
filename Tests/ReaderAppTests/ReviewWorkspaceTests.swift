@@ -292,6 +292,52 @@ final class ReviewWorkspaceTests: XCTestCase {
         }
     }
 
+    func testTogglingOneRequestKeepsRowsSelectionAndKeyboardFocus() throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drafts = try ["First", "Second"].map { try request(in: folder, file: $0 + ".md", comment: $0) }
+        var selection = ReviewSelection(root: folder, drafts: drafts)
+        let list = ReviewWorkspaceList()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = list
+        list.onToggle = {
+            selection.toggle($0)
+            list.display(selection)
+        }
+        list.display(selection)
+        list.layoutSubtreeIfNeeded()
+        list.selectRowIndexes([3], byExtendingSelection: false)
+        let views = try (0..<4).map { try XCTUnwrap(list.view(atColumn: 0, row: $0, makeIfNecessary: true)) }
+        let checkbox = try XCTUnwrap(descendants(NSButton.self, in: views[1]).first)
+        // Buttons only accept focus in a test session that navigates all controls.
+        let responder: NSView = window.makeFirstResponder(checkbox) ? checkbox : list
+        XCTAssertTrue(window.makeFirstResponder(responder))
+        try press(checkbox)
+        XCTAssertEqual(selection.included, [1])
+        XCTAssertEqual(checkbox.state, .off)
+        list.layoutSubtreeIfNeeded()
+        for row in 0..<4 {
+            XCTAssertTrue(list.view(atColumn: 0, row: row, makeIfNecessary: false) === views[row], "row \(row)")
+        }
+        XCTAssertTrue(window.firstResponder === responder)
+        XCTAssertEqual(list.selectedRow, 3)
+        selection.toggleAll()
+        list.display(selection)
+        XCTAssertEqual(checkbox.state, .on)
+        // Removing a request changes the layout and reuses the remaining rows' cells.
+        selection.setResolved(true, for: ReviewItem(path: "First.md", note: drafts[0].note, range: nil), allowNew: false)
+        list.display(selection)
+        XCTAssertEqual(list.numberOfRows, 2)
+        XCTAssertEqual(list.selectedRow, 1)
+        let remaining = try XCTUnwrap(list.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSTableCellView)
+        XCTAssertEqual(remaining.textField?.stringValue, "Second")
+    }
+
     func testPrepareAndReturnUsesExactPreviewAndRecoversFromErrors() async throws {
         _ = NSApplication.shared
         let folder = try makeFolder()
