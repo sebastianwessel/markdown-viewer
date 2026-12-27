@@ -147,7 +147,7 @@ final class BranchOverview: ObservableObject {
     }
 
     func start(
-        answer: @escaping @Sendable (String) async throws -> String = { try await AppleAssistant.answer($0) }
+        answer: @escaping @Sendable (String) async throws -> String = { try await AssistantInference().generate($0) }
     ) {
         guard !running, !preview.isEmpty, !selected.isEmpty else { return }
         let pending = preview.filter { $0.prompt == nil || selected.contains($0.path) }

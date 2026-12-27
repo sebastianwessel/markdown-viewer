@@ -122,8 +122,8 @@
         }
     }
 
-    /// One verified native process per request. Authentication stays with the
-    /// selected tool. The reader passes neither a file path nor a workspace.
+    /// CLI requests launch one verified process. Console requests use a session
+    /// credential and a fixed endpoint. Neither gets a workspace or file paths.
     enum AssistantRunner {
         enum Failure: Error {
             case installation, process, timeout
@@ -212,6 +212,7 @@
             var selection = [String]()
             if let model = options.model { selection += ["--model", model] }
             switch installation.provider {
+            case .opencode: throw Failure.installation
             case .claude:
                 if let effort = options.effort { selection += ["--effort", effort] }
                 return ReviewAssistantClaude.arguments + selection
@@ -227,6 +228,7 @@
         static func answer(_ prompt: String, using installation: AssistantInstallation) async throws -> String {
             let command: AssistantCommand.Type
             switch installation.provider {
+            case .opencode: return try await OpenCodeSession.shared.answer(prompt, using: installation)
             case .claude: command = ReviewAssistantClaude.self
             case .codex: command = ReviewAssistantCodex.self
             }
@@ -236,8 +238,9 @@
             } catch {
                 throw Failure.installation
             }
+            guard let executable = installation.executable else { throw Failure.installation }
             let data = try await execute(
-                installation.executable, arguments: try arguments(for: installation), input: prompt,
+                executable, arguments: try arguments(for: installation), input: prompt,
                 provider: installation.provider)
             try Task.checkCancellation()
             do {
@@ -247,7 +250,7 @@
             }
         }
 
-        private static let outputLimit = 2 * 1024 * 1024
+        static let outputLimit = 2 * 1024 * 1024
 
         /// Read only new stdout bytes. pread leaves the child's write position
         /// untouched. Buffer incomplete JSON records, including split UTF-8.
@@ -277,6 +280,7 @@
                     let line = pending[cursor..<index]
                     cursor = index + 1
                     switch provider {
+                    case .opencode: return nil
                     case .codex:
                         // exec may send only the completed message on some versions.
                         guard let event = try? decoder.decode(ReviewAssistantCodex.Event.self, from: line),
@@ -367,6 +371,7 @@
             provider: AssistantProvider? = nil
         ) async throws -> Data {
             try Task.checkCancellation()
+            guard provider != .opencode else { throw Failure.installation }
             let files = FileManager.default
             let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try files.createDirectory(

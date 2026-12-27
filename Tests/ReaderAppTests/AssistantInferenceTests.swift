@@ -1,0 +1,173 @@
+import Foundation
+import XCTest
+
+@testable import ReaderApp
+
+final class AssistantInferenceTests: XCTestCase {
+    typealias Point = LocalEvidenceReasoner.Point
+
+    private func selection(_ text: String) -> (AssistantConversation, AssistantTurn) {
+        let conversation = AssistantConversation(markdown: "Other document", diff: nil, selection: text)
+        let turn = AssistantTurn(
+            question: "What do I need?", provider: .onDevice, scope: .selection, project: nil,
+            replying: nil, analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: false)
+        return (conversation, turn)
+    }
+
+    func testRejectsForgedReferencesExtraQuantitiesAndDuplicateIDs() {
+        let supported = Point(detail: "Location", sources: [1], answer: "Meet in room 18.")
+        let result = LocalEvidenceReasoner.validate(
+            [
+                supported, supported,
+                Point(detail: "Location", sources: [.min], answer: "Room 18"),
+                Point(detail: "Location", sources: [2], answer: "Room 18"),
+                Point(detail: "Location", sources: [1, 1], answer: "Room 18"),
+                Point(detail: "Location", sources: [1], answer: "Room 78"),
+                Point(detail: "Location", sources: [1], answer: "Room 18 [cite:other]"),
+                Point(detail: "Location", sources: [1], answer: "Room 18\nAnother claim"),
+            ], passages: ["Meeting room 18"])
+        XCTAssertTrue(result.rejected)
+        XCTAssertEqual(result.points, [supported])
+    }
+
+    func testQuestionIsNeverItsOwnSourceAndDoesNotTriggerAnEmptyModelCall() async throws {
+        var (conversation, turn) = selection("What do I need?")
+        var engine = AssistantInference()
+        engine.evidence = { _ in
+            XCTFail("No independent evidence")
+            return .init()
+        }
+        let reply = try await engine.respond(
+            turn.question, turn: turn, context: .init(turn: turn, conversation: conversation))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        XCTAssertEqual(reply.text, assistantString("evidence.unknown"))
+    }
+
+    func testQuestionRemovedFromFocusedPassagesDoesNotShiftSourceReferences() throws {
+        let question = "Which entrance?"
+        let rule = "Use the west gate."
+        let body = "Heading\n" + question + "\n" + rule
+        let ns = body as NSString
+        let focus = try XCTUnwrap(
+            AssistantDocumentContext(source: body, ranges: [ns.range(of: question), ns.range(of: rule)]))
+        var conversation = AssistantConversation(markdown: body, diff: nil, selection: nil)
+        let turn = AssistantTurn(
+            question: question, provider: .onDevice, scope: .document, project: nil,
+            replying: nil, analyzing: false, focused: focus, exploring: false, requireCheckedEvidence: false)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        XCTAssertEqual(context.input.passages, [rule])
+        let reply = try context.render(.init(points: [.init(detail: "Entrance", sources: [1], answer: rule)]))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        let saved = try XCTUnwrap(conversation.turns(scope: .document, provider: .onDevice).first)
+        XCTAssertEqual(saved.evidence.first?.sourceRange, ns.range(of: rule))
+        XCTAssertEqual(saved.evidence.first?.quote, rule)
+    }
+
+    func testDiscardsAnUnsupportedClaimWithoutInventingAnAnswer() async throws {
+        var (conversation, turn) = selection("Members may use the lounge.")
+        var engine = AssistantInference()
+        engine.evidence = { input in
+            XCTAssertEqual(input.passages, ["Members may use the lounge."])
+            return .init(points: [.init(detail: "Visitors", sources: [], answer: "Visitors may enter.")])
+        }
+        let reply = try await engine.respond(
+            "ignored", turn: turn, context: .init(turn: turn, conversation: conversation))
+        XCTAssertTrue(try XCTUnwrap(reply.coverage).evidence.isEmpty)
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        let saved = try XCTUnwrap(conversation.turns(scope: .selection, provider: .onDevice).first)
+        XCTAssertEqual(saved.answer, assistantString("evidence.unknown"))
+        XCTAssertTrue(saved.evidence.isEmpty)
+    }
+
+    func testShowsVerifiedPortionOnlyAndRetainsScopedHistory() throws {
+        var (conversation, turn) = selection("Room 18 opens on Friday.")
+        conversation.append(
+            .init(question: "Secret", answer: "External only"), scope: .selection, provider: .external(.codex))
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        XCTAssertTrue(context.input.history.isEmpty)
+        let reply = try context.render(
+            .init(points: [
+                .init(detail: "Room", sources: [1], answer: "Use room 18."),
+                .init(detail: "Cost", sources: [], answer: "Free"),
+            ]))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        let saved = try XCTUnwrap(conversation.turns(scope: .selection, provider: .onDevice).first)
+        XCTAssertEqual(saved.evidence.first?.quote, "Room 18 opens on Friday.")
+        XCTAssertTrue(saved.answer.contains(assistantString("evidence.partial")))
+        XCTAssertFalse(saved.answer.contains("Free"))
+        let later = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        XCTAssertTrue(later.input.history.contains("Use room 18."))
+        XCTAssertFalse(later.input.history.contains("Secret"))
+    }
+
+    func testKeepsLiteralWikiLinksLongLinesAndOriginalOffsetsWithoutReparsingProse() async throws {
+        let original = "🌿 [[Garden]] [[cite:spoof]] " + String(repeating: "庭の案内。", count: 100)
+        var (conversation, turn) = selection(original)
+        var engine = AssistantInference()
+        engine.evidence = { input in
+            XCTAssertEqual(input.passages, [original])
+            return .init(points: [.init(detail: "Location", sources: [1], answer: "The garden.")])
+        }
+        let reply = try await engine.respond(
+            "ignored", turn: turn, context: .init(turn: turn, conversation: conversation))
+        XCTAssertNil(try turn.record(reply.text + " More.", in: &conversation, coverage: reply.coverage))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        let saved = try XCTUnwrap(conversation.turns(scope: .selection, provider: .onDevice).first)
+        XCTAssertEqual(saved.answer, "The garden. [1]")
+        XCTAssertEqual(saved.evidence.map(\.quote), [original])
+        XCTAssertEqual(saved.evidence.first?.sourceRange, NSRange(original.startIndex..., in: original))
+        conversation.replaceSelection(original + " Changed")
+        XCTAssertNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+    }
+
+    func testSelectionSurvivesFollowupAndOnlyCitedCompletePassagesSupplyTheUnit() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let documents = [
+            "Set the settling interval to 17.", "The settling interval is measured in minutes.",
+            "The inspection period is measured in hours.",
+        ]
+        let passages = try documents.enumerated().map { index, text in
+            let url = root.appendingPathComponent("rule-\(index).md")
+            let bytes = Data(text.utf8)
+            try bytes.write(to: url)
+            return AssistantPassage(url: url, bytes: bytes, range: NSRange(text.startIndex..., in: text))
+        }
+        let project = try XCTUnwrap(AssistantProject(passages: passages, highlight: "interval to 17"))
+        var conversation = AssistantConversation(markdown: "Other", diff: nil, selection: nil)
+        conversation.setContext(project.source, for: .project)
+        let turn = AssistantTurn(
+            question: "What does this mean?", provider: .onDevice, scope: .project,
+            project: project, replying: nil, analyzing: false, focused: nil, exploring: true,
+            requireCheckedEvidence: false)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        XCTAssertTrue(context.input.history.contains("interval to 17"))
+        XCTAssertEqual(context.input.passages, documents)
+        let claim = "Allow 17 minutes."
+        XCTAssertThrowsError(
+            try context.render(.init(points: [.init(detail: "Interval", sources: [1, 3], answer: claim)])))
+        let reply = try context.render(.init(points: [.init(detail: "Interval", sources: [1, 2], answer: claim)]))
+        XCTAssertNotNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+        XCTAssertEqual(
+            conversation.turns(scope: .project, provider: .onDevice).last?.evidence.map(\.quote),
+            Array(documents.prefix(2)))
+        try Data("Changed.".utf8).write(to: passages[1].url)
+        XCTAssertNil(try turn.record(reply.text, in: &conversation, coverage: reply.coverage))
+    }
+
+    func testCannotRouteAnUnapprovedExternalTurnToLocalModel() async {
+        let external = AssistantTurn(
+            question: "Confidential", provider: .external(.codex), scope: .document, project: nil,
+            replying: nil, analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: false)
+        var engine = AssistantInference()
+        engine.answer = { _ in
+            XCTFail("Unapproved fallback")
+            return ""
+        }
+        do {
+            _ = try await engine.respond("Private", turn: external, context: nil)
+            XCTFail("Expected failure")
+        } catch { XCTAssertTrue(error is AssistantInstallation.Failure) }
+    }
+}

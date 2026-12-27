@@ -44,6 +44,7 @@ final class AssistantPanel: NSPanel {
     let providers = NSPopUpButton()
     #if !APP_STORE
         let modelPicker = AssistantModelPicker()
+        let useLocal = NSButton()
         let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
     #endif
     let sharing = ReaderActionButton()
@@ -176,7 +177,17 @@ final class AssistantPanel: NSPanel {
         notice.spacing = ReaderChrome.gap
         notice.addArrangedSubview(progress)
         notice.addArrangedSubview(status)
-        notice.addArrangedSubview(recovery)
+        #if APP_STORE
+            notice.addArrangedSubview(recovery)
+        #else
+            useLocal.bezelStyle = .rounded
+            useLocal.isHidden = true
+            let remedies = NSStackView(views: [recovery, useLocal])
+            remedies.orientation = .vertical
+            remedies.alignment = .centerX
+            remedies.spacing = 4
+            notice.addArrangedSubview(remedies)
+        #endif
         notice.isHidden = true
         root.panel = self
         root.body = body
@@ -527,9 +538,9 @@ extension AssistantPanel {
         case .setup:
             heading.stringValue = assistantString("Set up an assistant")
             #if APP_STORE
-                detail.stringValue = exploring ? assistantString("No assistant available.") : localHint
+                detail.stringValue = localHint
             #else
-                detail.stringValue = (exploring ? "" : localHint + "\n") + assistantString("setupHelp")
+                detail.stringValue = localHint + "\n" + assistantString("setupHelp")
             #endif
         case .choose:
             heading.stringValue = assistantString("Choose an assistant")

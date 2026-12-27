@@ -194,13 +194,25 @@ final class AssistantReviewNavigation: NSObject {
     /// Rebuild the view and callbacks only for a newly selected thread.
     func activate(
         scope: AssistantConversation.Scope, provider: AssistantModel?, project: AssistantProject?,
-        source: String, isCurrent: @autoclosure () -> Bool, configure: (AssistantOverview) -> Void
+        source: String, defaults: UserDefaults = .standard, isCurrent: @autoclosure () -> Bool,
+        configure: (AssistantOverview) -> Void
     ) {
-        guard memoryKey?.scope != scope || memoryKey?.provider != provider else { return }
+        #if APP_STORE
+            let sessionID: UUID? = nil
+            let routedModel: String? = nil
+        #else
+            let console = provider == .external(.opencode)
+            let sessionID = console ? OpenCodeSession.shared.installation?.sessionID : nil
+            let routedModel = console ? AssistantModelOptions.load(for: .opencode, defaults: defaults).model : nil
+        #endif
+        guard
+            memoryKey?.scope != scope || memoryKey?.provider != provider
+                || memoryKey?.sessionID != sessionID || memoryKey?.routedModel != routedModel
+        else { return }
         let revisionKey = scope == .project ? project?.revision : nil
         let key = AssistantMemory.Key(
             document: document, revision: revision, scope: scope, provider: provider,
-            digest: revisionKey ?? SHA256.hash(data: Data(source.utf8)))
+            digest: revisionKey ?? SHA256.hash(data: Data(source.utf8)), sessionID: sessionID, routedModel: routedModel)
 
         detach()
         memoryKey = key

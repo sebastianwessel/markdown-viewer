@@ -2,7 +2,7 @@
 "exploreSelection" = "Explorer la sélection";
 "selectionHelp" = "Interrogez l’assistant sur la sélection et jusqu’à 11 passages associés. Utilisez la boussole pour examiner les sources au préalable.";
 "selectionOnlyHelp" = "Demandez à votre assistant d’expliquer uniquement le texte sélectionné. Les autres fichiers ne seront pas consultés.";
-"choosePassage" = "Sélectionnez du texte et cliquez sur « Explorer » à côté de la sélection pour trouver des passages liés.";
+"choosePassage" = "Sélectionnez du texte et choisissez « Explorer » à côté pour demander une explication. Pour vérifier d’abord les sources, utilisez la boussole de la barre d’outils.";
 "impact" = "Examiner les répercussions";
 "linked" = "Lien dans ce fichier";
 "backlink" = "Lien vers cette page";

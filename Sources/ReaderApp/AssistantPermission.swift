@@ -53,7 +53,12 @@
 
         func alert(context: String, content: String, once: Bool = false, files: String = "") -> NSAlert {
             let alert = NSAlert()
-            let destination = provider == .claude ? "Anthropic" : "OpenAI"
+            let destination: String
+            switch provider {
+            case .claude: destination = "Anthropic"
+            case .codex: destination = "OpenAI"
+            case .opencode: destination = provider.title
+            }
             alert.messageText = assistantString(once ? "Share once with %@?" : "Share this chat with %@?")
                 .replacingOccurrences(
                     of: "%@", with: destination)
@@ -63,7 +68,9 @@
                 assistantString(
                     "Your question, selected content and recent messages can include personal data. Your organization may route or log requests."
                 ),
-                assistantString("Your account determines storage and fees. You can’t take back a sent message."),
+                provider == .opencode
+                    ? openCodeString("cost")
+                    : assistantString("Your account determines storage and fees. You can’t take back a sent message."),
             ].joined(separator: "\n\n")
             if !once {
                 alert.informativeText +=
@@ -165,9 +172,12 @@
             }
 
             @objc private func openDataUse() {
-                let path =
-                    provider == .claude
-                    ? "https://code.claude.com/docs/en/data-usage" : "https://openai.com/policies/privacy-policy/"
+                let path: String
+                switch provider {
+                case .claude: path = "https://code.claude.com/docs/en/data-usage"
+                case .codex: path = "https://openai.com/policies/privacy-policy/"
+                case .opencode: path = "https://opencode.ai/docs/console/models/#privacy"
+                }
                 if let url = URL(string: path) { NSWorkspace.shared.open(url) }
             }
         }

@@ -327,7 +327,7 @@ final class FreshKnowledgeTests: XCTestCase {
             let panel = chat.assistant.panel
             let primary = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
             guard !primary.isHiddenOrHasHiddenAncestor, primary.isEnabled,
-                chat.assistant.explorationProvider == .codex,
+                chat.assistant.explorationProvider == .external(.codex),
                 primary.title == passageString(list.selected.isEmpty ? "explainPin" : "explainPassages")
             else { throw CocoaError(.fileReadNoPermission) }
             XCTAssertFalse(called || approved || chat.hasConversation)

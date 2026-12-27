@@ -1,5 +1,41 @@
 # Verification
 
+## Structured local answers
+
+27 December 2026 · MD-CONNECTED-REVIEW · macOS 27.2.1, SDK 27.3, Swift 6.4.4. Both Macs had 64 GB of unified memory. The default Foundation Models sessions identified themselves as AFM 3 Core (M1 Max, 4,096 tokens) and AFM 3 Core Advanced (M5 Pro, 8,192).
+
+**Method.** The replay in `scripts/run-local-reasoning.sh` supplied the same 30 questions and passages as the [earlier experiment](#apple-evidence-roles), plus 20 new questions from four fictional handbooks in eight languages. Both Macs received identical input. For each question a single session broke the request into details and chose constrained source IDs for each answer. The alternative first generated subquestions in a separate session, then supplied those alongside all the original evidence. Neither method removed sources. Method order alternated. Timings include generation and local quantity checks, exclude discovery and UI, and count one run per cell.
+
+Independent agents graded the three collections with machine and method labels hidden. Identical responses to a question shared one grade. This produced 180 distinct responses across 200 runs. Complete means every required detail was supported with the right citation, relevant missing facts acknowledged and no material extra claims. The table also requires the requested English. Supported counts individual instructions regardless of language. Misleading counts replies with an unsupported or materially misleading claim. Scores are descriptive judgments on small fixtures, without human adjudication.
+
+| System and method | Original complete / 30 | New complete / 20 | Two-source complete / 34 | Supported / 77 | Misleading / 50 | English / 50 | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 Max, single | 18 | 9 | 21 | 58 | 12 | 46 | 3.59 |
+| M1 Max, plan then answer | 20 | 6 | 17 | 59 | 12 | 46 | 4.32 |
+| M5 Pro, single | 15 | 9 | 20 | 62 | 24 | 49 | 1.75 |
+| M5 Pro, plan then answer | 13 | 6 | 16 | 59 | 26 | 50 | 2.45 |
+
+**Decision.** Keep one structured call for questions about passages. Planning cost more time and lost four complete two-source answers on each machine. On the original 30, the earlier single writer produced 2 complete English replies on M1 and 1 on M5. Language adherence accounts for some of the improvement. The M5 cited more individual instructions but also applied rules to the wrong audience and introduced more unsupported advice. Neither system should approve a change. Source checks bind references and quantities. They cannot establish that a conclusion follows.
+
+**Search is a separate measurement.** On the M1 Max, local Explore scanned four new folders with 55 Markdown files total. Median measured scan time was 38.5 ms. Both selection widths included 27 of 31 required passages and 10 others. Fourteen of 18 answerable or partly answerable questions had all sources, including 9 of 13 requiring two. Both negative controls selected a distractor. The missing photo ID, refund deadline, ribbon location and north gate were among the first three results but left unchecked. The answer table supplied the required passages directly and cannot be read as end-to-end search accuracy.
+
+**Integration.** After the comparison the reader added schema and instruction budgeting, stricter output syntax checks, chat language preference handling and a distinct single explanation for an automatic selection. A live M1 Max run initially rejected a combined quantity attributed to only the value. With the single-explanation schema the real Explore selection action returned “Set the request timeout to 30 seconds.” and both original quotations. A separate novel two-passage probe correctly combined the museum entrance rule and location. The hardware table predates these integration refinements. The M5 Pro ran the portable study only.
+
+**From search to a recorded answer.** On the M1 Max we selected each new checklist question and asked it in Explore using the automatic checks. The first run allowed the model to cite the question itself. The replay excluded exact copies of the typed question before numbering the evidence. Both runs selected identical files in the same order. Independent agents graded each run against the same rubric. The timings include local discovery, generation and conversation recording with concurrent builds. They are observations, not latency targets.
+
+| M1 Max, 20 new questions | Complete | Supported / 31 | Misleading | Replies citing question | No reply | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Question available as evidence | 3 | 16 | 12 | 10 | 1 | 4.31 |
+| Question excluded | 7 | 16 | 9 | 0 | 1 | 3.75 |
+
+The replay correctly explained the two permissions for an interview and the workshop waiting list. It still transferred a Sunday allowance to Saturday, invented a fee exemption and missed a conflicting refund deadline. One response was rejected. More complete replies did not increase the number of individually supported instructions. The two sets of judgments are not a controlled estimate of generalization or a substitute for checking the sources.
+
+**Language and transfer.** In the mounted Atlas selection test the first German explanation cited only the value. The reader rejected it. After asking for the meaning of the marked phrase with both original and defining passages, the live English and German checks returned the correct duration with both sources. A separate local document test used German for the first answer, switched to French on request and continued in French. It passed the language and citation checks despite awkward grammar and an overview that asked about a time zone already specified as UTC.
+
+A separate model-only check on five additional English, French, Spanish and German phrase pairs showed why the related-source check is necessary. Only the instruction about delivering art to an annex included both the instruction and its location. The other four cited only the selection. They omitted the entrance location, a student ID requirement and a reservation requirement, or invented a seller when describing the return period. Explore rejects a pin-only explanation if the reader checked more passages. A second experimental wording recovered some relationships but failed the combined duration in both languages and was discarded. Never treat a successful language or citation assertion as a content grade.
+
+**Engineering checks.** The direct coverage run executed 1,658 tests including 22 skips with no failures. The Store configuration passed 468 tests with one opt-in skip. The subsequent direct rerun after final citation, focus and question filtering changes ran 56 targeted tests with one skip, including a real Atlas response, followed by two successful German-interface live tests. The larger suites preceded the last refinements. The benchmark export reproduced both machines’ 50 inputs. Packaging checks covered the locally signed direct ZIP and sandbox app and extension. The Store test checked that the direct inference transport and its settings resources were absent. Workflow and localization checks covered nine languages. OpenCode used simulated requests and responses with no paid traffic. Codex and Claude were not called in the Apple comparison. Remaining evidence includes the full integrated replay on M5 Pro, older system versions, a live authorized Console account, assistive technology and language review by people.
+
 ## Complementary Explore sources
 
 27 December 2026 · MD-CONNECTED-REVIEW · Direct app, Apple M1 Max, macOS 27.2.1, Swift 6.4.4
@@ -43,7 +79,26 @@ Two reviewers divided the questions, grading shuffled answers without approach l
 
 **Failures.** The original selector took a median 0.66 seconds, retained 40 of 46 required passages and five of 30 distractors. It dropped a required passage on six questions and kept the wrong rule in all five negative cases. With translated inputs it kept 39 required passages and five distractors. A guest was given a members-only grace period. Translating a Japanese reply reversed who must show a registration document. Checking the existence of a reference cannot catch either mistake.
 
-**Limits.** Input translation used installed Apple Translation packs and took 102.80 seconds for the batch, excluded from model timings. The last row reuses the original split answers and sums each generation and separate translation duration before taking the median. Translation alone took a median 1.49 seconds. Single runs with concurrent builds describe this Mac only. The probe checks English output and short passages. It cannot establish multilingual UI quality or safety for edits. Repeat on the larger model with frozen evidence and review wrong-audience cases before changing provider defaults.
+**Limits.** Input translation used installed Apple Translation packs and took 102.80 seconds for the batch, excluded from model timings. The last row reuses the original split answers and sums each generation and separate translation duration before taking the median. Translation alone took a median 1.49 seconds. Single runs with concurrent builds describe this Mac only. The probe checks English output and short passages. It cannot establish multilingual UI quality or safety for edits. The paired run below uses the same evidence on a second Mac.
+
+### M5 Pro replay
+
+27 December 2026 · macOS 27.2.1, 64 GiB, SDK 27.3 on both Macs. The standalone probe reported **AFM 3 Core Advanced with 8,192 tokens** on the M5 Pro. The returned archive passed its integrity check. All 30 questions, source texts, source order and requested language matched the M1 run. Each question had both results. No translation was requested on the M5. Two grading agents divided the cases by collection and scored shuffled responses with the method hidden, using the original rubric. The hardware was known.
+
+| M5 Pro approach | Supported facts / 46 | Complete / 30 | Misleading / 30 | In English / 30 | Complete in English / 30 | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Writer alone | 41 | 3 | 17 | 10 | 1 | 1.56 |
+| Select then write | 30 | 3 | 13 | 7 | 0 | 1.73 |
+
+The M5 finished 59 of 60 paired responses faster. Summed request times went from 161.18 to 99.56 seconds, excluding compilation and transport. One run per machine cannot separate model, hardware and load effects. The bigger context was never needed for these short examples.
+
+**Where the answer went wrong.** The M5 writer filled the optional missing-information field in all 60 responses, including the 50 on answerable questions. The M1 did so in 28. In the Japanese radio example the M5 correctly cited where to collect the radio and whom to return it to, then said both were unclear. In both German school-class answers it assigned the allowance for individuals to the entire class. The latter error survives removal of the gap field.
+
+**Selection and citations.** The M5 selector kept 37 of 46 required passages and eight of 30 distractors. Only 16 of 25 answerable questions retained all evidence. Both Macs kept the distractor on all five unanswered controls. Five M5 two-step outputs cited a passage outside the writer’s input. Four received only passage 2 and cited 1. The fifth received 2 and 3 and cited 1 and 2. This pattern is consistent with renumbering. A valid ZIP and successful generation do not establish citation correctness.
+
+**Diagnostic replay.** Two graders scored just the cited statements, with both hardware and method hidden. Identical bodies for the same question were graded once and mapped back to all runs (88 unique bodies for 120 responses). On the 25 answerable questions, complete content on the M5 went from 1 to 14 for the writer alone and from 1 to 13 with selection. On the M1 the corresponding counts went from 4 to 7 and from 15 to 19. Without the gap text none of the five unsupported questions in any run received an explicit abstention. This comparison reuses existing output. It does not measure a new prompt, and hiding the entire field would lose valid uncertainty.
+
+**Next test.** Ask for supported answers to the requested parts only, with an explicit unanswered state per part. Constrain references to the offered choices, map them to the frozen sources in code and validate the claim against the original. Compare against the same examples and unseen controls with an empty answer, partial support and a rule for a different group. Keep model selection automatic within the local destination. Leave Explore’s provider policy unchanged during research.
 
 ## Wider Explore default
 

@@ -11,7 +11,7 @@
         private(set) var hasValidChoice = true
         var onChange: (() -> Void)?
         var onExternalChange: (() -> Void)?
-        private static let changed = Notification.Name("AssistantModelPicker.changed")
+        static let changed = Notification.Name("AssistantModelPicker.changed")
         private weak var customSheet: NSAlert?
         private weak var formatHint: NSTextField?
         var compactsInComposer = false
@@ -77,12 +77,20 @@
             guard isEnabled, let provider, let defaults, choice != options,
                 choice.save(for: provider, defaults: defaults)
             else { return }
+            if provider == .opencode {
+                // A different Console model can route the next request to a different company.
+                let permission = AssistantPermission(provider: provider, defaults: defaults)
+                if permission.mode.allowsRoutineRequests { permission.mode = .ask }
+            }
             configure(provider: provider, defaults: defaults)
             NotificationCenter.default.post(name: Self.changed, object: defaults, userInfo: ["provider": provider])
             onChange?()
         }
 
-        static func description(for options: AssistantModelOptions) -> String {
+        static func description(for options: AssistantModelOptions, provider: AssistantProvider? = nil) -> String {
+            if provider == .opencode {
+                return assistantString("model.name") + " · " + (options.model ?? assistantString("model.invalid"))
+            }
             let model = modelTitle(options)
             let effort = options.effort.map { assistantString("effort." + $0) } ?? assistantString("model.default")
             return assistantString("model.name") + " · " + model + "\n" + assistantString("effort.name") + " · "
@@ -99,13 +107,17 @@
             menu.autoenablesItems = false
             let standard = assistantString("model.default")
             let effort = options.effort.map { assistantString("effort." + $0) }
-            let label = assistantString("model.options") + " · " + provider.title
+            let isConsole = provider == .opencode
+            let label = assistantString(isConsole ? "model.name" : "model.options") + " · " + provider.title
             setAccessibilityLabel(label)
-            let detail = Self.description(for: options)
+            let detail = Self.description(for: options, provider: provider)
             setAccessibilityValue(detail)
             toolTip = detail + "\n" + assistantString("model.cost")
             setAccessibilityHelp(assistantString("model.cost"))
-            let caption = [Self.modelTitle(options), effort].compactMap { $0 }.joined(separator: " · ")
+            let caption =
+                hasValidChoice
+                ? [Self.modelTitle(options), effort].compactMap { $0 }.joined(separator: " · ")
+                : assistantString("model.invalid")
             menu.addItem(withTitle: caption, action: nil, keyEquivalent: "")
             menu.addItem(.sectionHeader(title: assistantString("model.name")))
             func option(_ title: String, _ value: String?, _ selected: String?, in list: NSMenu, action: Selector) {
@@ -114,7 +126,9 @@
                 item.representedObject = value
                 item.state = value == selected ? .on : .off
             }
-            option(standard, nil, options.model, in: menu, action: #selector(chooseModel(_:)))
+            if !isConsole {
+                option(standard, nil, options.model, in: menu, action: #selector(chooseModel(_:)))
+            }
             var suggestions = AssistantModelOptions.suggestedModels(for: provider)
             if let current = options.model, !current.isEmpty, !suggestions.contains(current) {
                 suggestions.append(current)
@@ -122,24 +136,26 @@
             for name in suggestions {
                 option(name, name, options.model, in: menu, action: #selector(chooseModel(_:)))
             }
-            menu.addItem(withTitle: assistantString("model.custom"), action: #selector(custom), keyEquivalent: "")
-                .target = self
-            menu.addItem(.separator())
-            let reasoning = NSMenu()
-            reasoning.autoenablesItems = false
-            option(standard, nil, options.effort, in: reasoning, action: #selector(chooseEffort(_:)))
-            for level in AssistantModelOptions.efforts(for: provider) {
-                option(
-                    assistantString("effort." + level), level, options.effort, in: reasoning,
-                    action: #selector(chooseEffort(_:)))
-            }
-            let reasoningTitle = assistantString("effort.name") + " · " + (effort ?? standard)
-            menu.addItem(withTitle: reasoningTitle, action: nil, keyEquivalent: "").submenu = reasoning
-            if options != AssistantModelOptions() {
-                menu.addItem(
-                    withTitle: assistantString("model.reset"), action: #selector(resetOptions), keyEquivalent: ""
-                )
-                .target = self
+            if !isConsole {
+                menu.addItem(withTitle: assistantString("model.custom"), action: #selector(custom), keyEquivalent: "")
+                    .target = self
+                menu.addItem(.separator())
+                let reasoning = NSMenu()
+                reasoning.autoenablesItems = false
+                option(standard, nil, options.effort, in: reasoning, action: #selector(chooseEffort(_:)))
+                for level in AssistantModelOptions.efforts(for: provider) {
+                    option(
+                        assistantString("effort." + level), level, options.effort, in: reasoning,
+                        action: #selector(chooseEffort(_:)))
+                }
+                let reasoningTitle = assistantString("effort.name") + " · " + (effort ?? standard)
+                menu.addItem(withTitle: reasoningTitle, action: nil, keyEquivalent: "").submenu = reasoning
+                if options != AssistantModelOptions() {
+                    menu.addItem(
+                        withTitle: assistantString("model.reset"), action: #selector(resetOptions), keyEquivalent: ""
+                    )
+                    .target = self
+                }
             }
             menu.addItem(.separator())
             menu.addItem(.sectionHeader(title: assistantString("model.cost")))

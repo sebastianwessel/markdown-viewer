@@ -7,7 +7,10 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 ## Team knowledge maintenance
 
 - [x] [Compare Apple Intelligence with and without a separate evidence selector](verification.md#apple-evidence-roles), including language adherence and installed translation.
-- [ ] Repeat the frozen [on-device study](apple-on-device.md#reproduce-the-comparison) on an M5 Pro. Record the reported model and assess missing conditions, wrong audiences and translations before changing defaults.
+- [x] [Compare the M5 Pro with the M1 Max](verification.md#m5-pro-replay) on the same passages and inspect invented gaps, language adherence and incorrect references.
+- [x] [Compare structured local answers on both Apple models](verification.md#structured-local-answers) with explicit evidence per detail, partial questions and wrong-audience alternatives.
+- [ ] Reduce wrong-audience transfers and missed conditions on new documents. Check meaning against the source separately from citation validity. Test automatic selection and generation together on both variants.
+- [ ] Verify a paid OpenCode Console request with a compatible account and explicit permission, including cancellation and disconnect during generation.
 
 - [x] [Recover supporting passages for questions with several parts](verification.md#complementary-explore-sources). Check missed sources and unrelated selections separately, then grade answers against the cited passages.
 

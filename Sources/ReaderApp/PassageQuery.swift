@@ -73,7 +73,7 @@ struct PassageQuery {
 
     init(
         source: String, subject: String?, range: NSRange?, outline: ReaderDraftOutline, evidence: [String],
-        isolateTask: Bool = false, useLanguageModels: Bool = true
+        isolateTask: Bool = false, useLanguageModels: Bool = true, embeddingProvider: LocalEmbeddingProvider = .apple
     ) {
         let selection = subject ?? source
         partial = subject != nil && selection.utf8.count > 8192
@@ -156,7 +156,7 @@ struct PassageQuery {
         let query = Self.embeddingText(heading: title, context: context, anchor: anchorInLine, quotes: quotes)
         embeddings =
             useLanguageModels && !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
-            ? PassageEmbeddings(query: query) : nil
+            ? PassageEmbeddings(query: query, provider: embeddingProvider) : nil
     }
 
     /// Keep a long heading or an unrelated opening sentence from using up

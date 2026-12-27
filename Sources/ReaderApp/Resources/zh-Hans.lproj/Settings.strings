@@ -34,7 +34,7 @@
 "state.unavailable" = "无法检查。请确认网络连接后重试。";
 "gitUnavailable" = "无法在此 Mac 上检查 Git。请检查 Apple 的命令行工具，然后重新扫描。";
 "newChat" = "新对话";
-"noAssistants" = "无可用助理。请在“工具”中检查设置。";
+"noAssistants" = "暂无可用助理。请检查 Apple 智能或设置外部助理。";
 "noDestination" = "“%@”不可用。请选择其他助理。";
 "newChatDestination" = "新对话将使用%@。";
 "blockedDestination" = "已关闭与%@的共享。";
@@ -43,6 +43,6 @@
 "standalone" = "单独安装";
 "bundled" = "随%@安装";
 "desktopOnly" = "仅有桌面应用";
-"cliHelp" = "仅安装桌面应用还不够。助理需要经过验证的命令行工具（CLI）。";
+"cliHelp" = "Codex 和 Claude Code 需要经过验证的命令行工具（CLI）。如果桌面应用未附带该工具，请单独安装。";
 "prepareLocal" = "阅读时准备摘要";
 "prepareLocalHelp" = "“在这台 Mac 上”可为已保存且不超过 8 KiB 的文件生成摘要。";

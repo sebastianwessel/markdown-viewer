@@ -2,11 +2,19 @@ import Foundation
 
 enum AssistantProvider: String, CaseIterable, Sendable {
     case claude, codex
+    #if !APP_STORE
+        case opencode
+    #endif
+
+    static let commandLine: [Self] = [.claude, .codex]
 
     var title: String {
         switch self {
         case .claude: return "Claude Code"
         case .codex: return "Codex"
+        #if !APP_STORE
+            case .opencode: return "OpenCode Console"
+        #endif
         }
     }
 
@@ -17,6 +25,7 @@ enum AssistantProvider: String, CaseIterable, Sendable {
             switch self {
             case .claude: return URL(string: "https://code.claude.com/docs/en/quickstart")!
             case .codex: return URL(string: "https://developers.openai.com/codex/cli/")!
+            case .opencode: return URL(string: "https://opencode.ai/docs/console/models/")!
             }
         }
     #endif
@@ -24,9 +33,10 @@ enum AssistantProvider: String, CaseIterable, Sendable {
 
 struct AssistantInstallation: Equatable, Sendable {
     let provider: AssistantProvider
-    let executable: URL
+    let executable: URL?
     #if !APP_STORE
         var options = AssistantModelOptions()
+        var sessionID: UUID?
     #endif
 
     enum Failure: Error { case untrusted }
@@ -46,10 +56,12 @@ struct AssistantInstallation: Equatable, Sendable {
         #if APP_STORE
             return []
         #else
-            return AssistantProvider.allCases.compactMap { provider in
+            var found = AssistantProvider.commandLine.compactMap { provider -> Self? in
                 guard !Task.isCancelled, case .installed(let url) = location(of: provider) else { return nil }
                 return AssistantInstallation(provider: provider, executable: url)
             }
+            if !Task.isCancelled, let connection = OpenCodeSession.shared.installation { found.append(connection) }
+            return found
         #endif
     }
 
@@ -59,7 +71,7 @@ struct AssistantInstallation: Equatable, Sendable {
         #if APP_STORE
             throw Failure.untrusted
         #else
-            guard executable.isFileURL,
+            guard let executable, executable.isFileURL,
                 executable.resolvingSymlinksInPath().path == executable.path,
                 ToolLocation.isNativeExecutable(executable)
             else { throw Failure.untrusted }
@@ -69,6 +81,7 @@ struct AssistantInstallation: Equatable, Sendable {
             switch provider {
             case .claude: (identifier, team) = ("com.anthropic.claude-code", "Q6L2SF6YDW")
             case .codex: (identifier, team) = ("codex", "2DC432GLL2")
+            case .opencode: throw Failure.untrusted
             }
             // Require both the vendor's Developer ID Application certificate and
             // the CLI's actual signing identifier, not the desktop bundle ID.
@@ -110,6 +123,7 @@ struct AssistantInstallation: Equatable, Sendable {
         static func source(
             of provider: AssistantProvider, executable: URL?, applications: [URL]? = nil
         ) -> Source? {
+            guard provider != .opencode else { return nil }
             let folders = applications ?? applicationFolders
             for folder in folders {
                 for app in desktopApps(provider) {
@@ -133,6 +147,7 @@ struct AssistantInstallation: Equatable, Sendable {
             prefixes: [URL] = ToolLocation.prefixes, applications: [URL]? = nil,
             authenticate: (AssistantInstallation) throws -> Void = { try $0.verify() }
         ) -> ToolLocation {
+            guard provider != .opencode else { return .missing }
             let apps =
                 applications ?? [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
             let fixed = [home.appendingPathComponent(".local")] + prefixes

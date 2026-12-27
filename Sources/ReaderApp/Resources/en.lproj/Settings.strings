@@ -34,7 +34,7 @@
 "state.unavailable" = "Couldn’t check. Check the connection and try again.";
 "gitUnavailable" = "Couldn’t check Git on this Mac. Check Apple’s Command Line Tools, then rescan.";
 "newChat" = "New chat";
-"noAssistants" = "No assistants available. Open Tools to check setup.";
+"noAssistants" = "No assistant available. Check Apple Intelligence or set up an external assistant.";
 "noDestination" = "%@ is unavailable. Choose another assistant.";
 "newChatDestination" = "New chats start with %@.";
 "blockedDestination" = "Sharing with %@ is off.";
@@ -43,6 +43,6 @@
 "standalone" = "Installed separately";
 "bundled" = "In %@";
 "desktopOnly" = "Desktop app only";
-"cliHelp" = "A desktop app alone isn’t enough. Assistant needs a verified command-line tool (CLI).";
+"cliHelp" = "Codex and Claude Code need a verified command-line tool (CLI). If the desktop app doesn’t include one, install it separately.";
 "prepareLocal" = "Prepare summaries while reading";
 "prepareLocalHelp" = "On This Mac summarizes saved files up to 8 KiB.";

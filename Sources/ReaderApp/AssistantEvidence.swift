@@ -148,10 +148,10 @@ struct AssistantEvidence: Equatable, Sendable {
     }
 
     /// Keep a definition and a value together only when both passages were
-    /// quoted in full. A clipped qualifier or an extra source needs review.
+    /// quoted in full. Unrelated candidates do not change this pair.
     private static func supportsDefinedDuration(_ claim: String, references: [Self], passages: [NSRange]) -> Bool {
-        guard references.count == 2, passages.count == 2,
-            Set(references.map(\.sourceRange)) == Set(passages)
+        guard references.count == 2, references[0].sourceRange != references[1].sourceRange,
+            references.allSatisfy({ passages.contains($0.sourceRange) })
         else { return false }
         let quotes = references.map(\.quote)
         return PassageFacts.supportsDefinedDuration(claim, value: quotes[0], definition: quotes[1])

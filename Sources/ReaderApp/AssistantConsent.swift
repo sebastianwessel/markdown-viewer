@@ -39,8 +39,10 @@ struct AssistantConsent {
                 files: String, permission: AssistantPermission
             ) -> NSAlert? {
                 guard decision == .askChat || decision == .askOnce else { return nil }
-                let context = [label, AssistantModelPicker.description(for: installation.options)]
-                    .filter { !$0.isEmpty }.joined(separator: "\n")
+                let context = [
+                    label, AssistantModelPicker.description(for: installation.options, provider: installation.provider),
+                ]
+                .filter { !$0.isEmpty }.joined(separator: "\n")
                 return permission.alert(context: context, content: content(), once: decision == .askOnce, files: files)
             }
         }

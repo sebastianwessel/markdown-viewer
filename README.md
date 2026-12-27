@@ -64,7 +64,9 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 ### Ask about a passage
 
-Select text and choose **Explore**. With [Codex or Claude Code connected](docs/reader-guide.md#control-sharing-across-documents), Explore can send the passage and up to eleven related excerpts in one request. Open the toolbar compass to review the sources first or [compare the passages on a map](docs/reader-guide.md#follow-a-decision-across-files). The local search works without an account. For document questions, **On This Mac** uses Apple Intelligence where available.
+Select a passage and choose **Explore** for an explanation. With a folder open, use the toolbar compass to [compare related passages](docs/reader-guide.md#follow-a-decision-across-files) before asking. Search works locally without an account. Check the original wording behind each citation.
+
+**On This Mac** is the first choice for new chats when Apple Intelligence is ready. Markdown Viewer remembers your choice. The direct download also offers [Codex, Claude Code and OpenCode Console](docs/reader-guide.md#manage-providers-and-sharing). External requests share text and may cost money.
 
 [Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Choose a model](docs/reader-guide.md#choose-a-model) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
 

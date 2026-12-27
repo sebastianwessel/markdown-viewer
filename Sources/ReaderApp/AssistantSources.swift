@@ -228,6 +228,8 @@ final class AssistantMemory {
         let scope: AssistantConversation.Scope
         let provider: AssistantModel?
         let digest: SHA256.Digest
+        var sessionID: UUID?
+        var routedModel: String?
     }
 
     static let shared = AssistantMemory()

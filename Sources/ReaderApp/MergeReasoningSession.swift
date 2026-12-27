@@ -71,6 +71,14 @@
             return approval == nil ? assistantString("model.invalid") : nil
         }
 
+        func openCodeChanged() {
+            guard selected == .external(.opencode) else { return }
+            stop()
+            answer = nil
+            message = nil
+            retry = false
+        }
+
         func permissionChanged(_ change: Notification) {
             guard change.object as? UserDefaults === services.defaults,
                 let provider = change.userInfo?["provider"] as? AssistantProvider,
@@ -126,12 +134,7 @@
                 operation.beginAnswer()
                 self.objectWillChange.send()
                 do {
-                    let reply: String
-                    if let approval {
-                        reply = try await self.services.answer(prompt, approval.installation)
-                    } else {
-                        reply = try await self.services.localAnswer(prompt)
-                    }
+                    let reply = try await self.services.inference.generate(prompt, approved: approval?.installation)
                     guard self.request === operation, !Task.isCancelled, self.context.isCurrent(),
                         button?.window === host, host.isVisible
                     else {

@@ -2,7 +2,7 @@
 "exploreSelection" = "Explore Selection";
 "selectionHelp" = "Ask your assistant about the selection and up to 11 related passages. Use the compass to review sources first.";
 "selectionOnlyHelp" = "Ask your assistant to explain just the selected text. Explore won’t search other files.";
-"choosePassage" = "Select text, then choose Explore next to the selection to find related passages.";
+"choosePassage" = "Select text and choose Explore beside it to ask for an explanation. Use the toolbar compass to check sources first.";
 "impact" = "Review Impact";
 "linked" = "Linked from this file";
 "backlink" = "Links back here";

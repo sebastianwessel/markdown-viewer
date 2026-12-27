@@ -68,11 +68,15 @@ enum AssistantModel: Hashable, Sendable {
     static let lastUsedKey = "PreferredAssistant"
     #if !APP_STORE
         static let defaultKey = "DefaultAssistant"
-
-        static func preferred(in defaults: UserDefaults) -> String? {
-            defaults.string(forKey: defaultKey) ?? defaults.string(forKey: lastUsedKey)
-        }
     #endif
+
+    static func preferred(in defaults: UserDefaults) -> String? {
+        #if APP_STORE
+            onDevice.preference
+        #else
+            defaults.string(forKey: defaultKey) ?? defaults.string(forKey: lastUsedKey)
+        #endif
+    }
 
     var title: String {
         switch self {
@@ -250,9 +254,11 @@ struct AssistantConversation: Sendable {
     mutating func append(
         question: String, answer: String, scope: Scope, provider: AssistantModel, analysis: Bool = false,
         focused: AssistantDocumentContext? = nil, project: AssistantProject? = nil, exploring: Bool = false,
-        requireCheckedEvidence: Bool = false
+        requireCheckedEvidence: Bool = false, coverage: AssistantInference.Reply.Coverage? = nil
     ) -> Turn? {
-        guard let context = contexts[scope], Self.hasContent(question), Self.hasContent(answer) else { return nil }
+        guard let context = contexts[scope], Self.hasContent(question),
+            Self.hasContent(answer)
+        else { return nil }
         if let focused {
             guard scope == .document, !analysis, focused.matches(context) else { return nil }
         }
@@ -260,11 +266,26 @@ struct AssistantConversation: Sendable {
             guard scope == .project, project.source.utf8.elementsEqual(context.utf8) else { return nil }
         }
         guard !exploring || project?.excerptsOnly == true else { return nil }
-        let body = focused == nil ? answer : assistantString("focused.label") + "\n\n" + answer
-        let parsed = AssistantEvidence.parse(
-            body, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil, analysis: analysis,
-            allowedRanges: focused?.ranges, requireAllCitations: exploring, project: project)
+        let parsed: (answer: String, evidence: [AssistantEvidence])
+        if let coverage {
+            guard provider == .onDevice, !analysis, project?.current != false,
+                coverage.matches(answer: answer, context: context, scope: scope, project: project, focused: focused)
+            else { return nil }
+            if coverage.evidence.isEmpty {
+                var turn = Turn(question: question, answer: answer)
+                turn.focused = focused != nil
+                append(turn, scope: scope, provider: provider)
+                return turn
+            }
+            parsed = (answer, coverage.evidence)
+        } else {
+            let body = focused == nil ? answer : assistantString("focused.label") + "\n\n" + answer
+            parsed = AssistantEvidence.parse(
+                body, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil, analysis: analysis,
+                allowedRanges: focused?.ranges, requireAllCitations: exploring, project: project)
+        }
         guard Self.hasContent(parsed.answer) else { return nil }
+        let partial = coverage?.partial == true
         if exploring {
             guard let project,
                 AssistantEvidence.groundedLines(
@@ -283,7 +304,8 @@ struct AssistantConversation: Sendable {
             else { return nil }
         }
         var turn = Turn(
-            question: question.trimmingCharacters(in: .whitespacesAndNewlines), answer: parsed.answer,
+            question: question.trimmingCharacters(in: .whitespacesAndNewlines),
+            answer: parsed.answer + (partial ? "\n\n" + assistantString("evidence.partial") : ""),
             evidence: parsed.evidence)
         turn.analysis = analysis
         turn.focused = focused != nil
@@ -352,7 +374,7 @@ struct AssistantConversation: Sendable {
         let isPatch = scope == .diff || scope == .diffExcerpts
         let freshSummary = isPatch && query == scope.summaryQuestion
         if explainPassages || exploring {
-            guard provider?.externalProvider != nil, scope == .project, instructions == nil, focused == nil else {
+            guard provider != nil, scope == .project, instructions == nil, focused == nil else {
                 return ""
             }
         }
@@ -470,6 +492,14 @@ struct AssistantConversation: Sendable {
             )
         }
         return parts.joined(separator: "\n\n")
+    }
+
+    func localHistory(for scope: Scope) -> String {
+        let thread = turns(scope: scope, provider: .onDevice)
+        let earlier = history(for: thread)
+        guard !earlier.isEmpty else { return "" }
+        return earlier.joined(separator: "\n") + "\n"
+            + AssistantLanguage.followup(after: thread.suffix(earlier.count / 2))
     }
 
     /// Include a contiguous suffix of whole exchanges. Account for localized

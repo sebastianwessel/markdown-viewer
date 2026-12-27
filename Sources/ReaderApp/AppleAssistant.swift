@@ -342,7 +342,7 @@ nonisolated enum AppleAssistant {
         case unavailable, context, language, declined, busy, failed
 
         /// A model's diagnostics and refusal explanations can contain document text.
-        fileprivate static func classify(_ error: Error) -> Self {
+        static func classify(_ error: Error) -> Self {
             #if compiler(>=6.4)
                 if #available(macOS 27, *) {
                     if error is SystemLanguageModel.Error { return .unavailable }

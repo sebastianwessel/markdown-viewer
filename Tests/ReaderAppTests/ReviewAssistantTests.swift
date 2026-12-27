@@ -858,6 +858,166 @@ final class ReviewAssistantTests: XCTestCase {
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
 
+        func testOpenCodeModelSwitchClearsHistoryAndRequiresAnotherApproval() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let models = AssistantModelOptions.suggestedModels(for: .opencode)
+            let first = try XCTUnwrap(models.first)
+            let second = try XCTUnwrap(models.first { $0 != first })
+            XCTAssertTrue(AssistantModelOptions(model: first).save(for: .opencode, defaults: defaults))
+            let chat = try await makeChat(
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())],
+                defaults: defaults)
+            let panel = chat.panel
+            let sharing = AssistantPermission(provider: .opencode, defaults: defaults)
+            var confirmations = 0
+            var destinations = [String]()
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { prompt, selected in
+                destinations.append(try XCTUnwrap(selected.options.model))
+                XCTAssertFalse(prompt.contains("Earlier response"))
+                return "Earlier response"
+            }
+            type("Private question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            try press(XCTUnwrap(panel.modelPicker.menu?.item(withTitle: second)))
+            XCTAssertFalse(panel.transcript.textView.string.contains("Earlier response"))
+            type("A different question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 2)
+            sharing.mode = .connected
+            let settings = AssistantModelPicker()
+            settings.configure(provider: .opencode, defaults: defaults)
+            type("Unsent text", in: chat)
+            try press(XCTUnwrap(settings.menu?.item(withTitle: first)))
+            XCTAssertEqual(sharing.mode, .ask)
+            XCTAssertFalse(panel.transcript.textView.string.contains("Earlier response"))
+            XCTAssertEqual(panel.question.string, "Unsent text")
+            XCTAssertEqual(destinations, [first, second])
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 3)
+            XCTAssertEqual(destinations, [first, second, first])
+        }
+
+        func testOpenCodeModelSwitchDuringConfirmationCannotSendOldApproval() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let models = AssistantModelOptions.suggestedModels(for: .opencode)
+            let first = try XCTUnwrap(models.first)
+            let second = try XCTUnwrap(models.first { $0 != first })
+            XCTAssertTrue(AssistantModelOptions(model: first).save(for: .opencode, defaults: defaults))
+            let chat = try await makeChat(
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())],
+                defaults: defaults)
+            let settings = AssistantModelPicker()
+            settings.configure(provider: .opencode, defaults: defaults)
+            let choice = try XCTUnwrap(settings.menu?.item(withTitle: second))
+            let change = try XCTUnwrap(choice.action)
+            var confirmations = 0
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                XCTAssertTrue(NSApp.sendAction(change, to: settings, from: choice))
+                return .alertFirstButtonReturn
+            }
+            type("Unsent draft", in: chat)
+            try press(chat.panel.submit)
+            try await wait { chat.panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertEqual(chat.panel.question.string, "Unsent draft")
+            XCTAssertEqual(chat.panel.modelPicker.options.model, second)
+        }
+
+        func testChangingOpenCodeSessionRetiresOldAnswersAndApproval() async throws {
+            let chat = try await localChat()
+            defer { chat.close() }
+            let panel = chat.panel
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .opencode).first)
+            XCTAssertTrue(AssistantModelOptions(model: model).save(for: .opencode, defaults: chat.services.defaults))
+            chat.services.discover = {
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())]
+            }
+            chat.rescan()
+            try await wait { panel.ready }
+            panel.providers.selectItem(withTitle: AssistantProvider.opencode.title)
+            try press(panel.providers)
+            var confirmations = 0
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            var prompts = [String]()
+            chat.services.answer = { prompt, selected in
+                XCTAssertEqual(selected.provider, .opencode)
+                prompts.append(prompt)
+                return "Old account answer."
+            }
+            type("Old account question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertTrue(panel.transcript.textView.string.contains("Old account answer."))
+            type("Unsent text", in: chat)
+            NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil)
+            try await wait { panel.ready }
+            XCTAssertEqual(panel.question.string, "Unsent text")
+            XCTAssertFalse(panel.transcript.textView.string.contains("Old account answer."))
+            XCTAssertEqual(prompts.count, 1)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(prompts.count, 2)
+            XCTAssertEqual(confirmations, 2)
+            XCTAssertFalse(try XCTUnwrap(prompts.last).contains("Old account"))
+        }
+
+        func testLocalRetryPreservesTheQuestionAndLeavesExternalHistoryBehind() async throws {
+            let chat = try await localChat()
+            defer { chat.close() }
+            let panel = chat.panel
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            panel.providers.selectItem(withTitle: codex.provider.title)
+            try press(panel.providers)
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                if requests == 1 { return "External history." }
+                throw AssistantRunner.Failure.usageLimit
+            }
+            var local = 0
+            chat.services.localAnswer = { prompt in
+                local += 1
+                XCTAssertTrue(prompt.contains("Deploy Friday."))
+                XCTAssertTrue(prompt.contains("Which day?"))
+                XCTAssertFalse(prompt.contains("Private document"))
+                XCTAssertFalse(prompt.contains("External history."))
+                XCTAssertFalse(prompt.contains("First question"))
+                return "Friday. [[cite:Deploy Friday.]]"
+            }
+            type("First question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            type("  Which day?  ", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(local, 0)
+            XCTAssertFalse(panel.useLocal.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(panel.question.string, "  Which day?  ")
+            try press(panel.useLocal)
+            try await wait { panel.ready }
+            XCTAssertEqual(requests, 2)
+            XCTAssertEqual(local, 1)
+            XCTAssertEqual(panel.providers.titleOfSelectedItem, AssistantModel.onDevice.title)
+            XCTAssertTrue(panel.transcript.textView.string.contains("Friday."))
+            XCTAssertFalse(panel.transcript.textView.string.contains("External history."))
+        }
+
         func testExpandingAnExcerptDraftRequiresApprovalEvenWithAConnectedProvider() async throws {
             let source = String(repeating: "Public instruction.\n", count: 500) + "Additional details."
             let chat = try await localChat(markdown: source)

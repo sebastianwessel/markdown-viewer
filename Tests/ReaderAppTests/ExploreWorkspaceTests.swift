@@ -39,7 +39,16 @@ final class ExploreWorkspaceTests: XCTestCase {
             """.utf8
         ).write(to: folder.appendingPathComponent("bookings.md"))
         let owner = try ReaderWindow(root: folder, document: document)
-        #if !APP_STORE
+        #if APP_STORE
+            let suite = UUID().uuidString
+            owner.relatedPassages.chatServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+            owner.relatedPassages.chatServices.availability = { .available }
+            owner.relatedPassages.chatServices.localAnswer = { _ in
+                XCTFail("Opening Explore must not initiate an answer")
+                return ""
+            }
+        #else
             try prepareExploreProvider(owner)
         #endif
         owner.localReview.cancel()
@@ -103,10 +112,8 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertTrue(list.view.window === owner.window)
         XCTAssertTrue(owner.relatedPassages.isPinned)
         XCTAssertEqual(list.rows.first?.quote, phrase)
-        #if !APP_STORE
-            try await waitFor { owner.relatedPassages.chat?.assistant.panel.ready == true }
-            XCTAssertFalse(owner.relatedPassages.chat?.hasConversation == true)
-        #endif
+        try await waitFor { owner.relatedPassages.chat?.assistant.panel.ready == true }
+        XCTAssertFalse(owner.relatedPassages.chat?.hasConversation == true)
         XCTAssertNil(owner.activeAssistant)
         return list
     }
@@ -123,6 +130,37 @@ final class ExploreWorkspaceTests: XCTestCase {
         view.cacheDisplay(in: view.bounds, to: image)
         let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
         try png.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
+    }
+
+    func testLocalSelectionChecksOnlyDisplayedEvidenceAndRestoresWithoutAnotherRequest() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let controller = owner.relatedPassages
+        #if !APP_STORE
+            controller.chatServices.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
+        #endif
+        var requests = 0
+        controller.chatServices.localAnswer = { [phrase, evidence] prompt in
+            requests += 1
+            XCTAssertTrue(prompt.contains(phrase))
+            XCTAssertTrue(prompt.contains(evidence))
+            XCTAssertFalse(prompt.contains("Instrument repairs"))
+            return "Use Studio Birch. [[cite:\(evidence)]]"
+        }
+        let list = try await explore(owner)
+        let assistant = try XCTUnwrap(controller.chat?.assistant)
+        XCTAssertEqual(assistant.explorationProvider, .onDevice)
+        XCTAssertEqual(requests, 0)
+        XCTAssertTrue(list.selected.contains(try XCTUnwrap(list.rows.firstIndex { $0.quote == evidence })))
+        list.onExplain?()
+        try await waitFor { assistant.lastExplorationTurn != nil }
+        XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, evidence)
+        XCTAssertEqual(requests, 1)
+        list.dismiss?()
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true && assistant.panel.ready }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, evidence)
     }
 
     func testExpandFollowsAvailableSpaceWhenFilesAreHiddenAndShown() async throws {
@@ -203,10 +241,8 @@ final class ExploreWorkspaceTests: XCTestCase {
         try await waitFor { !resumed.rows.isEmpty }
         XCTAssertEqual(resumed.bookmark().rows, original.rows)
         XCTAssertEqual(text.selectedRange(), other)
-        #if !APP_STORE
-            try await waitFor { controller.chat?.assistant.panel.ready == true }
-            try sources(in: resumed).performClick(nil)
-        #endif
+        try await waitFor { controller.chat?.assistant.panel.ready == true }
+        try sources(in: resumed).performClick(nil)
         resumed.view.layoutSubtreeIfNeeded()
         try click("pin", in: resumed)
         XCTAssertEqual(text.selectedRange(), range)
@@ -497,6 +533,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             let controller = owner.relatedPassages
             let installed = controller.chatServices.discover
             controller.chatServices.discover = { [] }
+            controller.chatServices.availability = { .disabled }
             let list = try await explore(owner)
             let chat = try XCTUnwrap(controller.chat)
             XCTAssertFalse(list.canDiscuss)
@@ -717,7 +754,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertEqual(action.title, passageString("explainPassages"))
             XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
             XCTAssertFalse(panel.question.isHiddenOrHasHiddenAncestor)
-            XCTAssertEqual(chat.assistant.explorationProvider, .codex)
+            XCTAssertEqual(chat.assistant.explorationProvider, .external(.codex))
             list.view.layoutSubtreeIfNeeded()
             XCTAssertEqual(chat.view.bounds.width, list.view.bounds.width, accuracy: 1)
             let scope = try sources(in: list)

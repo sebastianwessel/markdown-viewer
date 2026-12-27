@@ -97,12 +97,13 @@ struct RelatedPassageIndex: Sendable {
     static func scan(
         root: URL, document: URL, source: String, focus: String,
         focusRange: NSRange? = nil, previous: PassageLibrary? = nil, limit: Int = 512, includeAdditional: Bool = false,
-        impact: Bool = false, includeOrigin: Bool = false
+        impact: Bool = false, includeOrigin: Bool = false, embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
         let context = AssistantRelatedContext(document: document, source: source, root: root, included: [document])
         return try scan(
             context, focus: focus, focusRange: focusRange, previous: previous, limit: limit,
-            forAssistant: false, includeAdditional: includeAdditional, impact: impact, includeOrigin: includeOrigin)
+            forAssistant: false, includeAdditional: includeAdditional, impact: impact, includeOrigin: includeOrigin,
+            embeddingProvider: embeddingProvider)
     }
 
     /// The file chooser retains weak candidates for manual selection and excludes diagrams.
@@ -110,7 +111,8 @@ struct RelatedPassageIndex: Sendable {
     static func scan(
         _ context: AssistantRelatedContext, focus: String?, focusRange: NSRange? = nil, previous: PassageLibrary? = nil,
         limit: Int = 512, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
-        impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true
+        impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true,
+        embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
         let (root, document, source) = (context.root, context.document, context.source)
         guard AssistantProjectSearch.canSuggest(in: root), source.utf8.count <= 512 * 1024 else {
@@ -161,7 +163,7 @@ struct RelatedPassageIndex: Sendable {
         }
         var query = PassageQuery(
             source: source, subject: focus, range: focusRange, outline: origin.outline, evidence: evidence,
-            isolateTask: task != nil, useLanguageModels: useLanguageModels)
+            isolateTask: task != nil, useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
         var ranked = [Candidate]()
         var reserve = [RelatedPassage]()
         func retain(_ line: PassageLibrary.Line, in page: PassageLibrary.Page, semantic: Bool) {
@@ -261,7 +263,7 @@ struct RelatedPassageIndex: Sendable {
             // dominate similarity across an entire list of questions.
             let isolated =
                 includeAdditional && task != nil && !ranked.contains { $0.score >= 5 }
-                ? focus.map { PassageEmbeddings(query: String($0.prefix(600))) } : nil
+                ? focus.map { PassageEmbeddings(query: String($0.prefix(600)), provider: embeddingProvider) } : nil
             var nearest = [(page: PassageLibrary.Page, line: PassageLibrary.Line, score: Double)]()
             let order = ranked.indices.sorted { ranked[$0].priority > ranked[$1].priority }
             sampling: for offset in 0..<(ranked.map { $0.samples.count }.max() ?? 0) {
@@ -308,7 +310,8 @@ struct RelatedPassageIndex: Sendable {
             let extra = ranked.flatMap { $0.additionalMatches(graph: query.graph) }
             let original = matches.count
             matches += extra
-            try query.topic?.rerank(&matches, task: task != nil, useLanguageModels: useLanguageModels)
+            try query.topic?.rerank(
+                &matches, task: task != nil, useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
             matches =
                 matches.prefix(original).sorted {
                     $0.score == $1.score ? $0.url.path < $1.url.path : $0.score > $1.score

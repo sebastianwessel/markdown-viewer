@@ -73,11 +73,7 @@ extension ReaderWindow {
 @MainActor
 final class RelatedPassageController: NSObject, NSPopoverDelegate {
     var selectionHelp: String? {
-        #if APP_STORE
-            nil
-        #else
-            passageString(root == nil ? "selectionOnlyHelp" : "selectionHelp")
-        #endif
+        passageString(root == nil ? "selectionOnlyHelp" : "selectionHelp")
     }
 
     private weak var owner: ReaderWindow?
@@ -540,16 +536,14 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         if !impact, heading == nil, let pin = owner.captureExploreAnchor() {
             if matches(pin) {
                 if isPinned, list != nil { owner.revealExploration() } else { resumeWorkspace() }
-                #if !APP_STORE
-                    if explainSelection, isPinned, chat?.hasConversation != true {
-                        workspace?.discussing = true
-                        pendingExplanation.prepare(revision, defaults: chatServices.defaults)
-                        if let chat, list?.sourcesReady == true {
-                            if chat.assistant.explorationProvider != nil { discuss(true) }
-                            explainSelectionIfReady(chat)
-                        }
+                if explainSelection, isPinned, chat?.hasConversation != true {
+                    workspace?.discussing = true
+                    pendingExplanation.prepare(revision, defaults: chatServices.defaults)
+                    if let chat, list?.sourcesReady == true {
+                        if chat.assistant.explorationProvider != nil { discuss(true) }
+                        explainSelectionIfReady(chat)
                     }
-                #endif
+                }
                 return
             }
             if let chat, chat.hasConversation {
@@ -666,11 +660,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         workspace?.retainedScope = retained
         workspace?.needsRanking = needsRanking
         present(request(for: pin))
-        #if !APP_STORE
-            if explain, isPinned {
-                pendingExplanation.prepare(revision, defaults: chatServices.defaults)
-            }
-        #endif
+        if explain, isPinned {
+            pendingExplanation.prepare(revision, defaults: chatServices.defaults)
+        }
     }
 
     private func present(_ request: Request, restoring: RelatedPassageList.Bookmark? = nil, resuming: Bool = false) {
@@ -734,9 +726,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         if let pin = request.pinned {
             content.pin(pin)
             content.canDiscuss = false
-            #if !APP_STORE
-                content.preparingChat = workspace?.discussing == true
-            #endif
+            content.preparingChat = workspace?.discussing == true
             content.onExplain = { [weak self] in
                 #if !APP_STORE
                     if let self, let list, let chat, list.offerSetup, !chat.assistant.explorationAvailable {
@@ -943,7 +933,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             chat.pause()
             list?.unmount()
             list?.explainTitle = nil
-            if !chat.assistant.explorationAvailable { chat.assistant.rescan() }
+            if chat.assistant.explorationProvider == nil { chat.assistant.rescan() }
         }
         lookupFix?.cancel()
         list?.currentFix = nil
@@ -964,43 +954,41 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             }
             savedResults = nil
             guard isPinned, let workspace, !list.rows.isEmpty else { return }
-            #if !APP_STORE
-                if let chat = workspace.chat, !chat.assistant.explorationIsCurrent {
-                    workspace.discussing = false
-                    list.unmount()
-                    list.notice(passageString("updated"))
-                    if chat.hasConversation {
-                        list.canDiscuss = chat.assistant.explorationAvailable
-                        return
-                    }
-                    chat.close()
-                    workspace.chat = nil
+            if let chat = workspace.chat, !chat.assistant.explorationIsCurrent {
+                workspace.discussing = false
+                list.unmount()
+                list.notice(passageString("updated"))
+                if chat.hasConversation {
+                    list.canDiscuss = chat.assistant.explorationAvailable
+                    return
                 }
-                if let chat = workspace.chat {
-                    mountChat()
-                    explainSelectionIfReady(chat)
-                } else {
-                    if prior?.rows.isEmpty != false {
-                        if workspace.retainedScope || (!workspace.needsRanking && !workspace.evidence.isEmpty) {
-                            let retained = list.rows.indices.filter { index in
-                                workspace.evidence.contains { row in
-                                    row.url == list.rows[index].url && row.range == list.rows[index].range
-                                        && row.bytes == list.rows[index].bytes && row.reason != .ambiguous
-                                }
+                chat.close()
+                workspace.chat = nil
+            }
+            if let chat = workspace.chat {
+                mountChat()
+                explainSelectionIfReady(chat)
+            } else {
+                if prior?.rows.isEmpty != false {
+                    if workspace.retainedScope || (!workspace.needsRanking && !workspace.evidence.isEmpty) {
+                        let retained = list.rows.indices.filter { index in
+                            workspace.evidence.contains { row in
+                                row.url == list.rows[index].url && row.range == list.rows[index].range
+                                    && row.bytes == list.rows[index].bytes && row.reason != .ambiguous
                             }
-                            let prepared = workspace.retainedScope ? retained : Array(retained.prefix(3))
-                            list.suggest(Set(prepared))
-                            if workspace.retainedScope && prepared.count != workspace.evidence.count {
-                                list.notice(passageString("changed"))
-                                return
-                            }
-                        } else {
-                            list.suggest(list.recommended)
                         }
+                        let prepared = workspace.retainedScope ? retained : Array(retained.prefix(3))
+                        list.suggest(Set(prepared))
+                        if workspace.retainedScope && prepared.count != workspace.evidence.count {
+                            list.notice(passageString("changed"))
+                            return
+                        }
+                    } else {
+                        list.suggest(list.recommended)
                     }
-                    openChat(workspace.anchor, passages: checkedPassages, presenting: false)
                 }
-            #endif
+                openChat(workspace.anchor, passages: checkedPassages, presenting: false)
+            }
             updateReviewFix()
             if restored && list.sourcesReady { decision?.perform() }
         }
@@ -1123,8 +1111,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             list.explainTitle = nil
             if assistant.panel.ready {
                 list.preparingChat = false
-                if workspace.anchor.root == nil, !assistant.explorationAvailable {
-                    list.notice(assistantString("No assistant available."))
+                if !assistant.explorationAvailable {
+                    list.notice(assistant.localHint)
                 }
             }
             // A provider scan can temporarily leave the destination unknown.
@@ -1283,32 +1271,30 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     private func explainSelectionIfReady(_ chat: ExploreChat) {
-        #if !APP_STORE
-            let assistant = chat.assistant
-            guard worker == nil, let list, list.sourcesReady else { return }
-            // The compass and an explicit explanation share discovery. Either
-            // can return to the local sources before a provider becomes ready.
-            guard assistant.panel.ready else {
-                guard pendingExplanation.isPending || list.preparingChat else { return }
-                list.showActivity(assistantString("Looking for assistants…")) { [weak self, weak chat] in
-                    guard let self, let chat, self.chat === chat, self.worker == nil else { return }
-                    self.cancelSelectionExplanation()
-                    self.workspace?.discussing = false
-                    self.list?.finishActivity()
-                    self.list?.notice(assistantString("Stopped."))
-                }
-                return
+        let assistant = chat.assistant
+        guard worker == nil, let list, list.sourcesReady else { return }
+        // The compass and an explicit explanation share discovery. Either
+        // can return to the local sources before a provider becomes ready.
+        guard assistant.panel.ready else {
+            guard pendingExplanation.isPending || list.preparingChat else { return }
+            list.showActivity(assistantString("Looking for assistants…")) { [weak self, weak chat] in
+                guard let self, let chat, self.chat === chat, self.worker == nil else { return }
+                self.cancelSelectionExplanation()
+                self.workspace?.discussing = false
+                self.list?.finishActivity()
+                self.list?.notice(assistantString("Stopped."))
             }
-            list.finishActivity()
-            guard pendingExplanation.isPending, let owner, let window = owner.window,
-                pendingExplanation.take(in: window, defaults: chatServices.defaults) == revision,
-                window.isVisible,
-                assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),
-                let anchor = workspace?.anchor, owner.documentURL == anchor.document,
-                isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
-            else { return }
-            assistant.explainExploration()
-        #endif
+            return
+        }
+        list.finishActivity()
+        guard pendingExplanation.isPending, let owner, let window = owner.window,
+            pendingExplanation.take(in: window, defaults: chatServices.defaults) == revision,
+            window.isVisible,
+            assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),
+            let anchor = workspace?.anchor, owner.documentURL == anchor.document,
+            isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
+        else { return }
+        assistant.explainExploration()
     }
 
     func open(_ item: RelatedPassage, heading: String? = nil, bookmark: RelatedPassageList.Bookmark? = nil) {

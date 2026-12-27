@@ -4,38 +4,64 @@ import Foundation
 import NaturalLanguage
 import Synchronization
 
-/// One query against one installed Natural Language sentence model. A miss
-/// leaves the caller's link and term evidence intact. No assets are requested.
-final class PassageEmbeddings: Sendable {
-    private let model: Mutex<NLEmbedding?>
-    private let query: [Double]?
-    var available: Bool { query != nil }
+/// Discovery may inspect private text before any sharing decision. Providers
+/// run entirely on device, with no network, downloads or persistent text storage.
+/// A missing capability or unsupported passage leaves lexical ranking intact.
+struct LocalEmbeddingProvider: Sendable {
+    typealias Similarity = @Sendable (String) -> Double?
 
-    init(query text: String) {
-        guard !Task.isCancelled, text.contains(where: \.isLetter),
-            let language = NLLanguageRecognizer.dominantLanguage(for: text),
-            let embedding = NLEmbedding.sentenceEmbedding(for: language)
-        else {
-            query = nil
-            model = Mutex(nil)
-            return
-        }
-        query = Self.vector(for: text, using: embedding, detected: language)
-        model = Mutex(embedding)
+    /// Word distances are optional and used synchronously within one tie-break pass.
+    struct WordDistances {
+        let contains: (String) -> Bool
+        let distance: (String, String) -> Double
+    }
+
+    let sentenceSimilarity: @Sendable (String) -> Similarity?
+    let wordDistances: @Sendable (NLLanguage) -> WordDistances?
+
+    static let apple = Self(
+        sentenceSimilarity: { AppleSentenceEmbeddings.similarity(for: $0) },
+        wordDistances: { language in
+            guard !Task.isCancelled, let model = NLEmbedding.wordEmbedding(for: language) else { return nil }
+            return WordDistances(
+                contains: { model.contains($0) },
+                distance: { model.distance(between: $0, and: $1) })
+        })
+}
+
+/// A query is prepared once. Do not retain the provider or expose vectors to ranking.
+struct PassageEmbeddings: Sendable {
+    private let score: LocalEmbeddingProvider.Similarity?
+    var available: Bool { score != nil }
+
+    init(query text: String, provider: LocalEmbeddingProvider = .apple) {
+        score = Task.isCancelled ? nil : provider.sentenceSimilarity(text)
     }
 
     func similarity(to passage: String) throws -> Double? {
         try Task.checkCancellation()
-        guard let query else { return nil }
+        let similarity = score?(passage)
+        try Task.checkCancellation()
+        guard let similarity, similarity.isFinite else { return nil }
+        return max(0, min(1, similarity))
+    }
+}
+
+private enum AppleSentenceEmbeddings {
+    static func similarity(for text: String) -> LocalEmbeddingProvider.Similarity? {
+        guard text.contains(where: \.isLetter),
+            let language = NLLanguageRecognizer.dominantLanguage(for: text),
+            let embedding = NLEmbedding.sentenceEmbedding(for: language),
+            let query = vector(for: text, using: embedding, detected: language)
+        else { return nil }
         // Never use the same NLEmbedding concurrently. Separate searches can
         // still run in parallel, including cache misses in different windows.
-        let candidate = try model.withLock { model -> [Double]? in
-            try Task.checkCancellation()
-            return model.flatMap { Self.vector(for: passage, using: $0) }
+        let model = Mutex(embedding)
+        return { passage in
+            let candidate = model.withLock { vector(for: passage, using: $0) }
+            guard let candidate, candidate.count == query.count else { return nil }
+            return vDSP.dot(query, candidate)
         }
-        try Task.checkCancellation()
-        guard let candidate, candidate.count == query.count else { return nil }
-        return max(0, min(1, vDSP.dot(query, candidate)))
     }
 
     /// Cache normalized vectors only. An edit, different model revision or

@@ -26,6 +26,15 @@ final class ReaderSettingsTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         let buttons = descendants(content).compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
         for button in buttons {
+            // A restored window can be shorter than the grouped form. Controls
+            // must still fit horizontally and scroll fully into view.
+            let initial = button.convert(button.bounds, to: content)
+            XCTAssertGreaterThanOrEqual(initial.minX, content.bounds.minX, button.title)
+            XCTAssertLessThanOrEqual(initial.maxX, content.bounds.maxX, button.title)
+            if !content.bounds.contains(initial) {
+                button.scrollToVisible(button.bounds)
+                content.layoutSubtreeIfNeeded()
+            }
             let frame = button.convert(button.bounds, to: content)
             XCTAssertTrue(content.bounds.contains(frame), "\(button.title) \(frame) in \(content.bounds)")
             XCTAssertGreaterThan(button.frame.width, 0)
@@ -114,8 +123,10 @@ final class ReaderSettingsTests: XCTestCase {
                     let status = try XCTUnwrap(fields.first { $0.accessibilityLabel() == provider.title })
                     let found = provider == .codex && availability == .available
                     let source = AssistantInstallation.source(of: provider, executable: found ? tool.executable : nil)
-                    XCTAssertEqual(status.stringValue, source?.label ?? localized("notFound", table: "Settings"))
-                    XCTAssertEqual(status.toolTip, found ? tool.executable.path : nil)
+                    let missing =
+                        provider == .opencode ? openCodeString("missing") : localized("notFound", table: "Settings")
+                    XCTAssertEqual(status.stringValue, source?.label ?? missing)
+                    XCTAssertEqual(status.toolTip, found ? tool.executable?.path : nil)
                     XCTAssertGreaterThanOrEqual(status.frame.width, status.intrinsicContentSize.width)
                 }
             #endif
@@ -145,6 +156,21 @@ final class ReaderSettingsTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testSessionKeyActionIsReachableAtMinimumSizeWithoutConnecting() async throws {
+            _ = NSApplication.shared
+            let settings = ReaderSettings()
+            defer { settings.window.close() }
+            settings.scan = { (.unsupported, []) }
+            try mountAtMinimumSize(settings.window)
+            settings.navigation.visit(.assistant)
+            await settings.discovery?.value
+            let buttons = try controls(settings, .assistant)
+            let access = try XCTUnwrap(buttons.compactMap { $0 as? OpenCodeAccessButton }.first)
+            XCTAssertEqual(access.title, openCodeString("add"))
+            XCTAssertEqual(access.accessibilityHelp(), openCodeString("cost"))
+            XCTAssertNil(OpenCodeSession.shared.installation)
+        }
+
         func testNewChatStatusRespectsMissingAndBlockedProviders() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
@@ -291,7 +317,7 @@ final class ReaderSettingsTests: XCTestCase {
                     $0.accessibilityLabel() == localized("defaultAssistant", table: "Settings")
                 } as? NSPopUpButton)
             XCTAssertEqual(picker.titleOfSelectedItem, localized("lastUsed", table: "Settings"))
-            XCTAssertEqual(picker.numberOfItems, 4)
+            XCTAssertEqual(picker.numberOfItems, AssistantProvider.allCases.count + 2)
             for provider in AssistantProvider.allCases {
                 picker.selectItem(withTitle: provider.title)
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
@@ -357,6 +383,8 @@ final class ReaderSettingsTests: XCTestCase {
                 XCTAssertEqual(permission.mode, .connected)
                 let panel = settings.window
                 panel.setContentSize(NSSize(width: panel.contentMinSize.width, height: content.bounds.height))
+                content.layoutSubtreeIfNeeded()
+                button.scrollToVisible(button.bounds)
                 content.layoutSubtreeIfNeeded()
                 let frame = button.convert(button.bounds, to: content)
                 XCTAssertTrue(content.bounds.contains(frame), "\(frame) outside \(content.bounds)")

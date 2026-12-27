@@ -27,7 +27,7 @@
 
         private func mount(
             checked: Bool = true, preferred: AssistantModel = .external(.codex),
-            installed: [AssistantProvider] = [.codex, .claude]
+            installed: [AssistantProvider] = [.codex, .claude], local: AppleAssistant.Availability = .available
         ) async throws -> (ExploreChat, RelatedPassage) {
             try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires an AppKit desktop.")
             _ = NSApplication.shared
@@ -65,10 +65,7 @@
             AssistantPermission(provider: .codex, defaults: defaults).mode = .always
             var services = ReviewAssistant.Services()
             services.defaults = defaults
-            services.availability = {
-                XCTFail("Explore must not query local model readiness")
-                return .available
-            }
+            services.availability = { local }
             services.discover = {
                 installed.map { .init(provider: $0, executable: URL(fileURLWithPath: "/stub/" + $0.rawValue)) }
             }
@@ -212,8 +209,68 @@
             XCTAssertFalse(transcript.string.contains("Claude answer"))
         }
 
-        func testNoExternalToolDoesNotEnableLocalChatOrCopy() async throws {
-            let (chat, _) = try await mount(preferred: .onDevice, installed: [])
+        func testLocalOnlyExploreUsesCheckedPassagesAndNoSharing() async throws {
+            let (chat, passage) = try await mount(preferred: .onDevice, installed: [])
+            let assistant = chat.assistant
+            let panel = assistant.panel
+            XCTAssertTrue(assistant.explorationAvailable)
+            XCTAssertEqual(assistant.explorationProvider, .onDevice)
+            XCTAssertEqual(panel.providers.itemTitles, [AssistantModel.onDevice.title])
+            XCTAssertTrue(panel.sharing.isHidden)
+            XCTAssertTrue(panel.modelPicker.isHidden)
+            var requests = 0
+            assistant.services.localAnswer = { [pin, reference] prompt in
+                requests += 1
+                XCTAssertTrue(prompt.contains(pin))
+                XCTAssertTrue(prompt.contains(reference))
+                XCTAssertFalse(prompt.contains("Private itinerary"))
+                XCTAssertFalse(prompt.contains("Unchecked notes"))
+                XCTAssertFalse(prompt.contains("Private extension"))
+                return "Use the side entrance. [[cite:@2|\(reference)]]"
+            }
+            try explain(chat)
+            try await wait { panel.ready }
+            XCTAssertEqual(requests, 1)
+            let turn = try XCTUnwrap(assistant.lastExplorationTurn)
+            let resolved = try XCTUnwrap(assistant.project?.resolve(try XCTUnwrap(turn.evidence.first)))
+            XCTAssertEqual(resolved.0, passage.url)
+            XCTAssertEqual(resolved.1, passage.range)
+        }
+
+        func testFailedExternalExplainCanBeRetriedLocallyOnlyAfterExplicitClick() async throws {
+            let (chat, _) = try await mount()
+            let assistant = chat.assistant
+            let panel = assistant.panel
+            var external = 0
+            var local = 0
+            assistant.services.confirm = { _, _ in .alertFirstButtonReturn }
+            assistant.services.answer = { _, _ in
+                external += 1
+                throw AssistantRunner.Failure.network
+            }
+            assistant.services.localAnswer = { [reference] prompt in
+                local += 1
+                XCTAssertTrue(prompt.contains(reference))
+                return "Use the side entrance. [[cite:@2|\(reference)]]"
+            }
+            try explain(chat)
+            try await wait { panel.ready }
+            XCTAssertEqual(external, 1)
+            XCTAssertEqual(local, 0)
+            XCTAssertFalse(panel.useLocal.isHidden)
+            XCTAssertEqual(panel.useLocal.title, assistantString("local.retry"))
+            XCTAssertFalse(panel.recovery.isHidden)
+            try press(panel.useLocal)
+            try await wait { panel.ready }
+            XCTAssertEqual(external, 1)
+            XCTAssertEqual(local, 1)
+            XCTAssertEqual(assistant.explorationProvider, .onDevice)
+            XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, reference)
+            XCTAssertTrue(panel.useLocal.isHidden)
+        }
+
+        func testNoAvailableModelKeepsExplorePrivateAndUnsent() async throws {
+            let (chat, _) = try await mount(preferred: .onDevice, installed: [], local: .disabled)
             let assistant = chat.assistant
             let panel = assistant.panel
             XCTAssertFalse(assistant.explorationAvailable)
@@ -231,7 +288,7 @@
         }
 
         func testConnectionCoversOnlyRequestedCheckedExcerptsAndOnlyForItsProvider() async throws {
-            for provider in AssistantProvider.allCases {
+            for provider in AssistantProvider.commandLine {
                 let (chat, passage) = try await mount(preferred: .external(provider))
                 let assistant = chat.assistant
                 let panel = assistant.panel
@@ -343,12 +400,12 @@
         }
 
         func testExploreAvailabilityChangesWithoutSendingOrAdoptingAnotherProvider() async throws {
-            let (chat, _) = try await mount(preferred: .onDevice, installed: [.claude])
+            let (chat, _) = try await mount(preferred: .external(.claude), installed: [.claude])
             let assistant = chat.assistant
             let panel = assistant.panel
-            XCTAssertEqual(assistant.explorationProvider, .claude)
-            XCTAssertEqual(panel.providers.itemTitles, [AssistantProvider.claude.title])
-            var changes = [AssistantProvider?]()
+            XCTAssertEqual(assistant.explorationProvider, .external(.claude))
+            XCTAssertEqual(panel.providers.itemTitles, [AssistantModel.onDevice.title, AssistantProvider.claude.title])
+            var changes = [AssistantModel?]()
             assistant.explorationReadinessChanged = { [weak assistant] in
                 changes.append(assistant?.explorationProvider)
             }
@@ -359,7 +416,7 @@
             XCTAssertTrue(panel.suggestEdits.isHidden)
             assistant.explainExploration()
             permission.mode = .ask
-            XCTAssertEqual(changes, [nil, .claude])
+            XCTAssertEqual(changes, [nil, .external(.claude)])
             chat.pause()
             assistant.services.discover = {
                 [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))]
@@ -371,8 +428,8 @@
             XCTAssertEqual(changes.suffix(1), [nil])
             panel.providers.selectItem(withTitle: AssistantProvider.codex.title)
             try press(panel.providers)
-            XCTAssertEqual(assistant.explorationProvider, .codex)
-            XCTAssertEqual(changes.compactMap { $0 }.last, .codex)
+            XCTAssertEqual(assistant.explorationProvider, .external(.codex))
+            XCTAssertEqual(changes.compactMap { $0 }.last, .external(.codex))
             assistant.explainExploration()
             XCTAssertFalse(chat.hasConversation)
             chat.focus()
@@ -391,7 +448,12 @@
             let (chat, _) = try await mount(preferred: .external(.claude), installed: [.codex])
             let assistant = chat.assistant
             let panel = assistant.panel
-            XCTAssertEqual(assistant.explorationProvider, .codex)
+            XCTAssertNil(assistant.explorationProvider)
+            XCTAssertFalse(panel.useLocal.isHidden)
+            XCTAssertEqual(panel.useLocal.title, assistantString("local.switch"))
+            try press(panel.useLocal)
+            XCTAssertEqual(assistant.explorationProvider, .onDevice)
+            XCTAssertFalse(chat.hasConversation)
             panel.question.string = "My draft."
             assistant.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
             assistant.explainExploration()
@@ -489,7 +551,7 @@
                 let action = try XCTUnwrap(panel.providers.action)
                 _ = NSApp.sendAction(action, to: panel.providers.target, from: panel.providers)
                 XCTAssertEqual(panel.providers.titleOfSelectedItem, AssistantProvider.codex.title)
-                XCTAssertEqual(assistant.explorationProvider, .codex)
+                XCTAssertEqual(assistant.explorationProvider, .external(.codex))
                 XCTAssertEqual(panel.question.string, draft)
                 XCTAssertTrue(assistant.sharedContent.contains(draft))
             }
@@ -497,7 +559,7 @@
             assistant.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
             panel.providers.selectItem(withTitle: AssistantProvider.claude.title)
             try press(panel.providers)
-            XCTAssertEqual(assistant.explorationProvider, .claude)
+            XCTAssertEqual(assistant.explorationProvider, .external(.claude))
             XCTAssertFalse(assistant.sharedContent.contains(draft))
             XCTAssertTrue(panel.question.string.isEmpty)
             XCTAssertFalse(panel.question.undoManager?.canUndo == true)

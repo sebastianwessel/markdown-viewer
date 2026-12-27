@@ -14,22 +14,6 @@ struct AssistantTurn {
     let exploring: Bool
     let requireCheckedEvidence: Bool
 
-    @MainActor
-    func askLocally(
-        _ text: String, using services: ReviewAssistant.Services
-    ) async throws -> String {
-        try Task.checkCancellation()
-        let answer =
-            replying?.canEdit == true
-            ? services.localProposal : analyzing ? services.localAnalysis : services.localAnswer
-        let chat = !analyzing && replying == nil && ![.diff, .diffExcerpts].contains(scope)
-        return try await AppleAssistant.$questionAnswering.withValue(chat) {
-            try await AppleAssistant.$projectSource.withValue(chat ? project?.source : nil) {
-                try await answer(text)
-            }
-        }
-    }
-
     /// Never display unverified prose in Explore, even on a follow-up.
     var allowsPreview: Bool { !exploring || replying?.canEdit == true }
 
@@ -62,7 +46,11 @@ struct AssistantTurn {
     }
 
     /// Keep model callbacks outside the mutation of the transcript.
-    func record(_ answer: String, in conversation: inout AssistantConversation) throws -> Result? {
+    func record(
+        _ answer: String, in conversation: inout AssistantConversation,
+        coverage: AssistantInference.Reply.Coverage? = nil
+    ) throws -> Result? {
+        if coverage != nil && (analyzing || replying != nil || provider != .onDevice) { return nil }
         if let replying, replying.canEdit {
             guard let source = conversation.contexts[scope] else { return nil }
             let result = try replying.review(answer, answer: question, source: source, project: project)
@@ -79,7 +67,7 @@ struct AssistantTurn {
             let turn = conversation.append(
                 question: replying?.message(question) ?? question, answer: answer, scope: scope,
                 provider: provider, analysis: analyzing, focused: focused, project: project,
-                exploring: exploring, requireCheckedEvidence: requireCheckedEvidence)
+                exploring: exploring, requireCheckedEvidence: requireCheckedEvidence, coverage: coverage)
         else { return nil }
         guard analyzing else { return .chat }
         let partial = [.diffExcerpts, .excerpt, .checkpoint].contains(scope) || project?.excerptsOnly == true

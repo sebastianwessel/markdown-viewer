@@ -60,7 +60,8 @@ for bundle, suffix, exe, permission, manifest in [
         check((resources / (lang + ".lproj") / "Mermaid.strings").is_file(), f"Missing {lang} diagram messages in {bundle}")
         check((resources / (lang + ".lproj") / "Localizable.strings").is_file(), f"Missing {lang} in {bundle}")
 binary = (app / "Contents/MacOS/ReaderApp").read_bytes()
-for marker in [b"AutomaticallyCheckForUpdates", b"/releases/latest", b"/usr/bin/xcode-select", b"--no-refresh", b"--no-session-persistence", b"--ignore-user-config", b"CodexCLI.app"]:
+check(not list((app / "Contents/Resources").glob("*.lproj/OpenCode.strings")), "Unexpected OpenCode controls in Store build")
+for marker in [b"/inference/openai/v1/", b"AutomaticallyCheckForUpdates", b"/releases/latest", b"/usr/bin/xcode-select", b"--no-refresh", b"--no-session-persistence", b"--ignore-user-config", b"CodexCLI.app"]:
     check(marker not in binary, f"Direct distribution code in sandboxed app: {marker!r}")
 check(b"/privacy.html" in binary, "Missing Help menu privacy policy")
 print("Verified sandboxed app and Quick Look extension, identities, sandbox permissions, manifests and channel boundaries.")

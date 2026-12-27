@@ -122,11 +122,7 @@ extension ReaderWindow {
     }
 
     private var standaloneExploreDocument: Bool {
-        #if APP_STORE
-            return false
-        #else
-            return openedProjectRoot == nil && eligibleExploreDocument && availableOriginalURL != nil
-        #endif
+        return openedProjectRoot == nil && eligibleExploreDocument && availableOriginalURL != nil
     }
 
     var canExploreSelection: Bool {

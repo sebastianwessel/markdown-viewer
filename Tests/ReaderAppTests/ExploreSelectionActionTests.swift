@@ -53,6 +53,55 @@
             return release
         }
 
+        func testLiveLocalExplanationFromSelectedText() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_VIEWER_TEST_APPLE_MODEL"] == "1",
+                "Opt in to the local model on a Mac with Apple Intelligence.")
+            let owner = try reader(.ask)
+            let controller = owner.relatedPassages
+            controller.chatServices.defaults.removeObject(forKey: AssistantModel.defaultKey)
+            controller.chatServices.availability = { AppleAssistant.availability() }
+            controller.chatServices.discover = { [] }
+            let run = try XCTUnwrap(AssistantInference().evidence)
+            let finished = expectation(description: "Local model completed")
+            controller.chatServices.inference.evidence = { input in
+                defer { finished.fulfill() }
+                print("Local evidence", input)
+                let response = try await run(input)
+                print("Local response", response)
+                return response
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            await fulfillment(of: [finished], timeout: 180)
+            try await waitFor { controller.chat?.assistant.lastExplorationTurn != nil }
+            let assistant = try XCTUnwrap(controller.chat?.assistant)
+            XCTAssertEqual(assistant.explorationProvider, .onDevice)
+            let turn = try XCTUnwrap(assistant.lastExplorationTurn)
+            print("Local result", turn.answer, turn.evidence.map(\.quote))
+            XCTAssertTrue(turn.evidence.contains { $0.quote.contains(self.definition) })
+        }
+
+        func testFirstSelectionPrefersAvailableLocalModelEvenWithConnectedExternal() async throws {
+            let owner = try reader(.connected, standalone: true)
+            let controller = owner.relatedPassages
+            controller.chatServices.defaults.removeObject(forKey: AssistantModel.defaultKey)
+            var calls = 0
+            controller.chatServices.localAnswer = { [pin, definition] prompt in
+                calls += 1
+                XCTAssertTrue(prompt.contains("timeout to 30"))
+                XCTAssertFalse(prompt.contains(pin))
+                XCTAssertFalse(prompt.contains(definition))
+                return "The unit is unclear. [[cite:timeout to 30]]"
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor { controller.chat?.assistant.lastExplorationTurn != nil }
+            let assistant = try XCTUnwrap(controller.chat?.assistant)
+            XCTAssertEqual(assistant.explorationProvider, .onDevice)
+            XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, "timeout to 30")
+            XCTAssertEqual(calls, 1)
+            XCTAssertNil(owner.openedProjectRoot)
+        }
+
         func testStandaloneExploreExplainsOnlyTheMarkedWordsWithoutFolderAccess() async throws {
             let owner = try reader(.ask, standalone: true)
             let controller = owner.relatedPassages
@@ -462,7 +511,7 @@
             release.signal()
             try await waitFor { controller.chat?.assistant.panel.ready == true }
             let chat = try XCTUnwrap(controller.chat)
-            XCTAssertEqual(chat.assistant.explorationProvider, .codex)
+            XCTAssertEqual(chat.assistant.explorationProvider, .external(.codex))
             XCTAssertFalse(chat.hasConversation)
         }
 
@@ -476,7 +525,8 @@
             try XCTUnwrap(controller.selectionAction()).perform()
             try await waitFor { controller.chat?.assistant.panel.ready == true }
             let chat = try XCTUnwrap(controller.chat)
-            XCTAssertEqual(chat.assistant.explorationProvider, .claude)
+            XCTAssertNil(chat.assistant.explorationProvider)
+            XCTAssertFalse(chat.assistant.panel.useLocal.isHidden)
             XCTAssertFalse(chat.hasConversation)
         }
 
@@ -520,7 +570,7 @@
                     list.reload?()
                 }
                 try await waitFor { list.explainTitle != nil }
-                XCTAssertEqual(chat.assistant.explorationProvider, .codex)
+                XCTAssertEqual(chat.assistant.explorationProvider, .external(.codex))
                 XCTAssertFalse(chat.hasConversation)
             }
         }

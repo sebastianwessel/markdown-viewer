@@ -121,20 +121,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     #endif
     struct Services {
         var availability: @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() }
-        var localAnalysis: (String) async throws -> String = AppleAssistant.analyze
-        var localProposal: (String) async throws -> String = AppleAssistant.propose
-        var localAnswer: (String) async throws -> String = AppleAssistant.answer {
-            didSet {
-                localAnalysis = localAnswer
-                localProposal = localAnswer
-            }
-        }
+        var inference = AssistantInference()
         var defaults: UserDefaults = .standard
         #if APP_STORE
             let discover: @Sendable () -> [AssistantInstallation] = { [] }
         #else
             var discover: @Sendable () -> [AssistantInstallation] = { AssistantInstallation.discover() }
-            var answer: (String, AssistantInstallation) async throws -> String = AssistantRunner.answer
             var confirm: @MainActor (NSAlert, NSWindow) async -> NSApplication.ModalResponse = { alert, panel in
                 // AppKit can assign Return and Escape when laying out the alert.
                 // Keep sharing opt-in even if Return repeats from the editor.
@@ -360,6 +352,23 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     #endif
 
+    #if !APP_STORE
+        // Changing a destination alone never sends. Only the button that
+        // names a retry can repeat a failed question on this Mac.
+        @objc private func useLocalAssistant() {
+            guard panel.ready, !panel.useLocal.isHidden, canChangeProvider, !stale,
+                destination.availability == .available, provider != .onDevice, !editingDraft,
+                panel.question.window?.attachedSheet == nil
+            else { return }
+            if let attempt = composer.failure?.localRetry {
+                retry(attempt.turn, command: attempt.command, locally: true)
+            } else {
+                panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
+                changeProvider()
+            }
+        }
+    #endif
+
     @objc private func recover() {
         guard !closed, panel.ready, !panel.recovery.isHidden else { return }
         if !stale {
@@ -496,20 +505,21 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             try await verify()
             let answer: String
             if provider == .onDevice {
-                answer = try await self.services.localAnswer(check.prompt)
+                answer = try await self.services.inference.generate(check.prompt)
             } else {
                 #if !APP_STORE
                     guard let permission = self.permission, permission.mode != .never, let selected = self.selected
                     else { return nil }
+                    let model = AssistantModelPicker.description(for: selected.options, provider: selected.provider)
                     let alert = permission.alert(
                         context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count)
-                            + "\n" + AssistantModelPicker.description(for: selected.options),
+                            + "\n" + model,
                         content: check.prompt, once: true)
                     guard await self.services.confirm(alert, window) == .alertFirstButtonReturn,
                         permission.mode != .never, self.selected == selected
                     else { return nil }
                     try await verify()
-                    answer = try await self.services.answer(check.prompt, selected)
+                    answer = try await self.services.inference.generate(check.prompt, approved: selected)
                 #else
                     return nil
                 #endif
@@ -784,7 +794,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var canEditExploration: (() -> Bool)?
     var requiresExploreSourcePreview = false
     private struct ExplorationReadiness: Equatable {
-        let provider: AssistantProvider?
+        let provider: AssistantModel?
         let available: Bool
         let ready: Bool
         let sharing: String?
@@ -793,17 +803,21 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var lastExplorationReadiness: ExplorationReadiness?
 
     var explorationAvailable: Bool {
-        !closed && validateExploration != nil && destination.hasExternal
+        !closed && validateExploration != nil && destination.hasModels
     }
 
-    var explorationProvider: AssistantProvider? {
+    var localHint: String { destination.localHint }
+
+    var explorationProvider: AssistantModel? {
+        guard explorationAvailable, !stale, scope == .project, !destination.scanning, request == nil,
+            let provider
+        else { return nil }
+        if provider == .onDevice { return provider }
         #if APP_STORE
             return nil
         #else
-            guard explorationAvailable, !stale, scope == .project, !destination.scanning, request == nil,
-                let selected, permission?.mode != .never
-            else { return nil }
-            return selected.provider
+            guard selected != nil, permission?.mode != .never else { return nil }
+            return provider
         #endif
     }
 
@@ -823,15 +837,16 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         explorationReadinessChanged?()
     }
 
-    // Discovery may display a fallback provider in a new, empty composer.
-    // Only a known destination or an explicit approval may receive the selection.
+    // A selection command cannot authorize a different recipient while
+    // discovery is in flight. Local inference needs no sharing approval.
     func canExplainSelection(preferred: String?) -> Bool {
+        guard let model = explorationProvider else { return false }
+        if let preferred { return preferred == model.preference }
+        if model == .onDevice { return true }
         #if APP_STORE
             return false
         #else
-            guard let provider = explorationProvider else { return false }
-            if let preferred { return preferred == AssistantModel.external(provider).preference }
-            return panel.providers.numberOfItems == 1 || requiresApproval
+            return panel.providers.itemArray.count(where: \.isEnabled) == 1 || requiresApproval
         #endif
     }
 
@@ -1090,6 +1105,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             panel.modelPicker.onExternalChange = { [weak self] in self?.refreshModelChoice() }
             NotificationCenter.default.addObserver(
                 self, selector: #selector(sharingChanged(_:)), name: AssistantPermission.changed, object: nil)
+            for name in [Notification.Name.openCodeSessionChanged, AssistantModelPicker.changed] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(openCodeSessionChanged(_:)), name: name, object: nil)
+            }
+            connect(panel.useLocal, #selector(useLocalAssistant))
         #endif
         connect(panel.providers, #selector(changeProvider))
         connect(panel.reset, #selector(newChat))
@@ -1468,7 +1488,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         dismissSharingPreview()
         navigation.activate(
             scope: scope, provider: provider, project: project, source: fullSource,
-            isCurrent: isCurrent, configure: configureOverview)
+            defaults: services.defaults, isCurrent: isCurrent, configure: configureOverview)
         let turns = conversation.turns(scope: scope, provider: provider)
         panel.question.placeholder =
             replying == nil
@@ -1583,6 +1603,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let blocked = false
         #else
             let blocked = permission?.mode == .never
+            let localRetry = composer.failure?.localRetry != nil
+            panel.useLocal.isHidden =
+                !canChangeProvider || stale || editingDraft || provider == .onDevice
+                || destination.availability != .available
+                || !(provider == nil || blocked || destination.needsModelChoice || localRetry)
+            if !panel.useLocal.isHidden {
+                panel.useLocal.title = assistantString(localRetry ? "local.retry" : "local.switch")
+            }
         #endif
         let discovery = destination.scanning ? assistantString("Looking for assistants…") : nil
         let activity = afterDiscovery.isPending ? discovery : request?.activity
@@ -1712,6 +1740,43 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 positioning: nil, at: NSPoint(x: 0, y: panel.sharing.bounds.minY - 4), in: panel.sharing)
         }
 
+        // A replacement connection can change accounts. A model change
+        // can also send the next question to a different downstream vendor.
+        @objc private func openCodeSessionChanged(_ notification: Notification) {
+            guard !closed else { return }
+            let modelChanged = notification.name == AssistantModelPicker.changed
+            if modelChanged {
+                guard notification.object as? UserDefaults === services.defaults,
+                    notification.userInfo?["provider"] as? AssistantProvider == .opencode
+                else { return }
+            }
+            let model = AssistantModel.external(.opencode)
+            consent.revoke(.opencode)
+            for scope in conversation.scopes { conversation.clear(scope: scope, provider: model) }
+            priorDraftFindings[model] = nil
+            if latestEdit?.provider == model { latestEdit = nil }
+            if provider == model {
+                cancelDeferredCommand()
+                if let request {
+                    request.cancel()
+                    finish(request.awaitingPermission ? nil : request.stoppedNotice)
+                }
+                proposalReview?.close()
+                searchSheet?.close()
+                proposals.reset()
+                navigation.resetConversation()
+                decisionDraft = nil
+                replying = nil
+                quotedDraft = quotedDraft && !draft.isEmpty
+                confirmDraftScope = !draft.isEmpty
+                panel.question.resetDraftHistory()
+                if modelChanged { resetNotice() }
+            }
+            guard !modelChanged, request == nil else { return }
+            destination.cancel()
+            rescan()
+        }
+
         @objc private func sharingChanged(_ notification: Notification) {
             guard !closed, let defaults = notification.object as? UserDefaults, defaults === services.defaults,
                 let changed = notification.userInfo?["provider"] as? AssistantProvider
@@ -1790,22 +1855,27 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         return true
     }
 
-    private func retry(_ turn: AssistantTurn, command: Bool) {
-        guard request == nil, !editingDraft, canRunCommand, !copyOnly, isShowingChat,
+    private func retry(_ turn: AssistantTurn, command: Bool, locally: Bool = false) {
+        guard request == nil, !editingDraft, locally || canRunCommand, !copyOnly, isShowingChat,
             provider == turn.provider, scope == turn.scope, panel.question.window?.attachedSheet == nil
         else { return }
         guard isCurrent, turn.project?.revision == (scope == .project ? project?.revision : nil),
             turn.focused?.matches(selectedSource) != false
         else { return invalidate() }
+        guard command ? canReplaceDraft : draft.utf8.elementsEqual(turn.question.utf8) else { return }
+        if locally {
+            guard turn.replying == nil, canChangeProvider, destination.availability == .available else { return }
+            panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
+            changeProvider()
+            guard provider == .onDevice, canRunCommand else { return }
+        }
         // Recreate only the action, never a saved payload or prior approval.
         // The usual send path rebuilds the prompt and validates the sources.
         if command {
-            guard canReplaceDraft else { return }
             analyzing = turn.analyzing
             explainingPassages = turn.requireCheckedEvidence
             prepareQuestion(turn.question)
         } else {
-            guard draft.utf8.elementsEqual(turn.question.utf8) else { return }
             focusedRequest = turn.focused
             sendOrStop()
             if request == nil { focusedRequest = nil }
@@ -1855,7 +1925,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if focusedRequest != nil { confirmDraftScope = true }
         let services = self.services
         if model == .onDevice {
-            start(turn, text: text, host: host) { try await turn.askLocally(text, using: services) }
+            let context = AssistantEvidenceContext(turn: turn, conversation: conversation)
+            start(turn, text: text, host: host) {
+                try await services.inference.respond(text, turn: turn, context: context)
+            }
             return
         }
         #if !APP_STORE
@@ -1875,7 +1948,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                     if alert != nil { owner.consent.confirmed(approval) }
                     return true
                 },
-                generate: { try await services.answer(text, approval.installation) })
+                generate: {
+                    try await services.inference.respond(
+                        text, turn: turn, context: nil, approved: approval.installation)
+                })
         #endif
     }
 
@@ -1884,7 +1960,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private func start(
         _ turn: AssistantTurn, text: String, host: NSWindow, alert: NSAlert? = nil,
         authorize: @escaping @MainActor (ReviewAssistant) -> Bool = { _ in true },
-        generate: @escaping @MainActor () async throws -> String
+        generate: @escaping @MainActor () async throws -> AssistantInference.Reply
     ) {
         request = AssistantRequest(turn: turn, input: composer.input, alert: alert) { [weak self] operation in
             guard let self, request === operation else { return }
@@ -1911,7 +1987,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
     }
 
-    private func run(_ operation: AssistantRequest, generate: @MainActor () async throws -> String) async {
+    private func run(_ operation: AssistantRequest, generate: @MainActor () async throws -> AssistantInference.Reply)
+        async
+    {
         let turn = operation.turn
         services.defaults.set(turn.provider.preference, forKey: AssistantModel.lastUsedKey)
         navigation.showConversation(preservingBrief: true)
@@ -1942,7 +2020,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 invalidate()
                 return
             }
-            guard let result = try turn.record(answer, in: &conversation) else {
+            guard let result = try turn.record(answer.text, in: &conversation, coverage: answer.coverage) else {
                 finish(nil, failure: AssistantFailure(nil, turn: turn, command: runningCommand))
                 return
             }

@@ -34,7 +34,7 @@
 "state.unavailable" = "Verifica non riuscita. Controlla la connessione e riprova.";
 "gitUnavailable" = "Impossibile verificare Git sul Mac. Controlla gli strumenti da riga di comando di Apple e ripeti la scansione.";
 "newChat" = "Nuova chat";
-"noAssistants" = "Nessun assistente disponibile. Verifica la configurazione in Strumenti.";
+"noAssistants" = "Nessun assistente disponibile. Verifica Apple Intelligence o configura un assistente esterno.";
 "noDestination" = "%@ non è disponibile. Scegli un altro assistente.";
 "newChatDestination" = "Le nuove chat iniziano con %@.";
 "blockedDestination" = "Condivisione con %@ disattivata.";
@@ -43,6 +43,6 @@
 "standalone" = "Installazione separata";
 "bundled" = "In %@";
 "desktopOnly" = "Solo app desktop";
-"cliHelp" = "L’app desktop da sola non basta. L’assistente richiede un programma a riga di comando (CLI) verificato.";
+"cliHelp" = "Codex e Claude Code richiedono uno strumento a riga di comando (CLI) verificato. Se l’app desktop non lo include, installalo separatamente.";
 "prepareLocal" = "Prepara riepiloghi durante la lettura";
 "prepareLocalHelp" = "“Su questo Mac” riassume i file salvati fino a 8 KiB.";

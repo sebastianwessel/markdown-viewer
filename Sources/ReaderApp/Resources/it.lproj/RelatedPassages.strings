@@ -2,7 +2,7 @@
 "exploreSelection" = "Esplora selezione";
 "selectionHelp" = "Chiedi all’assistente di spiegare la selezione e fino a 11 passaggi correlati. Usa la bussola per controllare prima le fonti.";
 "selectionOnlyHelp" = "Chiedi all’assistente di spiegare solo il testo selezionato. Non verranno esaminati altri file.";
-"choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per trovare passaggi correlati.";
+"choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per chiedere una spiegazione. Per controllare prima le fonti, usa la bussola nella barra degli strumenti.";
 "impact" = "Valuta l’impatto";
 "linked" = "Link in questo file";
 "backlink" = "Link a questa pagina";

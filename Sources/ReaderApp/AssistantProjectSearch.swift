@@ -73,12 +73,14 @@ struct AssistantProjectSearch: Sendable {
         }
     }
 
-    static func scan(_ context: AssistantRelatedContext, focus: String?, limit: Int = 512, evidence: [String] = [])
-        throws -> Self
-    {
+    static func scan(
+        _ context: AssistantRelatedContext, focus: String?, limit: Int = 512, evidence: [String] = [],
+        embeddingProvider: LocalEmbeddingProvider = .apple
+    ) throws -> Self {
         let checkout = GitInspection.root(containing: context.root)
         let index = try RelatedPassageIndex.scan(
-            context, focus: focus, limit: limit, forAssistant: true, evidence: evidence)
+            context, focus: focus, limit: limit, forAssistant: true, evidence: evidence,
+            embeddingProvider: embeddingProvider)
         let matches = index.matches.map { passage in
             Match(
                 id: passage.url, bytes: passage.bytes, excerpt: String(passage.quote.prefix(320)),

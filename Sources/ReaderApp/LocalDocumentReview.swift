@@ -21,7 +21,7 @@ final class LocalDocumentReview {
     var ready: () -> Bool = {
         NSClassFromString("XCTestCase") == nil && AppleAssistant.availability() == .available
     }
-    var generate: (String) async throws -> String = AppleAssistant.analyze
+    var generate: (String) async throws -> String = AssistantInference().analysis
 
     static func preferred(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) == nil || defaults.bool(forKey: key)

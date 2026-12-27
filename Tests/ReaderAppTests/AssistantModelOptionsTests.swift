@@ -19,7 +19,7 @@
         }
 
         func testDefaultAndSelectedArgumentsKeepSandboxAndStdinIntact() throws {
-            for provider in AssistantProvider.allCases {
+            for provider in AssistantProvider.commandLine {
                 let base = provider == .codex ? ReviewAssistantCodex.arguments : ReviewAssistantClaude.arguments
                 XCTAssertEqual(try AssistantRunner.arguments(for: installation(provider, .init())), base)
                 XCTAssertFalse(base.contains("--model"))
@@ -30,6 +30,7 @@
                         let request = installation(provider, .init(model: model, effort: effort))
                         let arguments = try AssistantRunner.arguments(for: request)
                         switch provider {
+                        case .opencode: XCTFail("Console is not a command-line installation")
                         case .codex:
                             let selection = ["--model", model, "-c", "model_reasoning_effort=\"\(effort)\"", "-"]
                             XCTAssertEqual(arguments, Array(base.dropLast()) + selection)

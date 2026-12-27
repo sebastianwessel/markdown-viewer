@@ -1,0 +1,10 @@
+"key" = "Chiave API";
+"add" = "Aggiungi chiave API…";
+"remove" = "Rimuovi chiave";
+"use" = "Usa per questa sessione";
+"missing" = "Nessuna chiave API";
+"session" = "Chiave aggiunta per questa sessione";
+"guide" = "Modelli e prezzi";
+"cost" = "OpenCode fattura a parte l’uso dell’API. OpenCode e il fornitore del modello scelto ricevono il testo condiviso.";
+"help" = "La chiave rimane in memoria finché non la rimuovi o esci dall’app. Scegli un modello prima dell’invio. Aggiungere la chiave non invia nulla.";
+"reconnect" = "Verifica la chiave API di OpenCode e l’accesso al modello in Impostazioni → Assistente.";

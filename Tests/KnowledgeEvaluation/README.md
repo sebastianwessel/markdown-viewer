@@ -43,6 +43,22 @@ Each JSON row contains the relative path, score, relationship, task support, nar
 
 For the independent `dispatches.tsv` set use `testMultilingualDispatches` and `EXPLORE_DISPATCHES_LOCAL=1` instead. It has three four-question agendas. The same approval requirement applies to `EXPLORE_DISPATCHES_LIVE=gpt-6.1-terra`. See [how to score both sets](checklist-grading.md) and [the measured results](../../specs/verification.md#complementary-explore-sources).
 
+The [Horizons study](horizons-grading.md) includes conflicting instructions, ambiguous terms and partly answerable questions in eight languages. Choose local retrieval alone or the opt-in Explore replay with Apple Intelligence.
+
+## Local reasoning on two Macs
+
+Use a macOS 27 SDK with Apple Intelligence ready for the live run. Run the same revision on each Mac. No CLI sign-in or paid call is required.
+
+```sh
+bash scripts/run-local-reasoning.sh --export > /tmp/study-input.json
+bash scripts/run-local-reasoning.sh --check
+bash scripts/run-local-reasoning.sh
+```
+
+The export reconstructs the questions and source order in [the manifest](reasoning-order.tsv) without generating text. Compare the decoded input arrays on both Macs. The live script writes a ZIP under build containing model metadata, input, timings, evidence and answers. It alternates one structured answer and a separate question plan followed by an answer. Both receive the same complete evidence including plausible alternatives. Only the planner sees the question in isolation. It never decides which sources remain visible.
+
+Before scoring, hide method and hardware, shuffle responses per question and retain original source IDs. Discard prose without a source. Include the missing-answer notice for unknowns and a partial notice if some parts were omitted. Count errors separately from abstentions. Use the [checklist](checklist-grading.md) and [Horizons](horizons-grading.md) rules, then restore labels. Report language, meaning, citation support and timing separately. This isolates reasoning from local search. For a live test of the app selection and citation path run `MD_VIEWER_TEST_APPLE_MODEL=1 xcrun swift test --force-resolved-versions --filter testLiveLocalExplanationFromSelectedText`.
+
 ## Wider Explore defaults in larger folders
 
 [portfolios.tsv](portfolios.tsv) supplies independent questions, required passages and distracting alternatives in six languages. Each of three generated folders has eight question files, 21 handbook files and 150 archived shift reports. Each report reuses an alternative in another context. A dash omits a fact. The test puts individual sentences into separate files, never the TSV or its labels. Cases with no required passage should elicit a clear statement that the answer is unknown.

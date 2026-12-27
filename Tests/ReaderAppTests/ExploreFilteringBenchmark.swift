@@ -5,7 +5,7 @@
 
     @testable import ReaderApp
 
-    /// A paid experiment, never a CI check. Only the frozen fictional libraries may leave this machine.
+    /// Opt-in retrieval and provider experiments. Only frozen fictional libraries may leave this machine.
     final class ExploreFilteringBenchmark: XCTestCase {
         private enum Arm: String, CaseIterable {
             case current, filtered, wide
@@ -38,6 +38,7 @@
             let searchMS: Double
             let pool: [String]
             var selected = [String]()
+            var localMS: Double?
             var filter: Call?
             var final: Call?
             var answer: String?
@@ -57,7 +58,7 @@
             let start = ProcessInfo.processInfo.systemUptime
             try installation.verify()
             let data = try await AssistantRunner.execute(
-                installation.executable, arguments: try AssistantRunner.arguments(for: installation),
+                try XCTUnwrap(installation.executable), arguments: try AssistantRunner.arguments(for: installation),
                 input: prompt, provider: .codex)
             let answer = try ReviewAssistantCodex.decode(data)
             let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000
@@ -85,6 +86,52 @@
             for invalid in ["[1]", "[2,2]", "[6]", "[2,3,4,5]", "2", "use [3]"] {
                 XCTAssertNil(selection(invalid, pool: pool))
             }
+        }
+
+        /// Replay a typed Explore question through the actual provider boundary,
+        /// automatic checks, citation validation and transcript. No answer key.
+        private func localAnswer(
+            rows: [RelatedPassage], selected: [Int], id: String, searchMS: Double, addresses: [String]
+        ) async throws -> Result {
+            let indices = [0] + selected
+            let project = try XCTUnwrap(
+                AssistantProject(
+                    passages: indices.map {
+                        AssistantPassage(url: rows[$0].url, bytes: rows[$0].bytes, range: rows[$0].range)
+                    }))
+            var result = Result(
+                id: id, arm: "apple", language: AssistantLanguage.name, searchMS: searchMS,
+                pool: selected.map { addresses[$0] })
+            result.selected = result.pool
+            var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+            conversation.setContext(project.source, for: .project)
+            let turn = AssistantTurn(
+                question: rows[0].quote, provider: .onDevice, scope: .project,
+                project: project, replying: nil, analyzing: false, focused: nil, exploring: true,
+                requireCheckedEvidence: false)
+            let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+            let start = ProcessInfo.processInfo.systemUptime
+            do {
+                let reply = try await AssistantInference().respond(turn.question, turn: turn, context: context)
+                if try turn.record(reply.text, in: &conversation, coverage: reply.coverage) != nil,
+                    let saved = conversation.turns(scope: .project, provider: .onDevice).last
+                {
+                    result.answer = saved.answer
+                    for citation in saved.evidence {
+                        let index = try XCTUnwrap(project.files.firstIndex { $0.range == citation.sourceRange })
+                        XCTAssertEqual(rows[indices[index]].quote, citation.quote)
+                        result.quotes.append(citation.quote)
+                        result.citations.append(addresses[indices[index]])
+                    }
+                } else {
+                    result.failure = "rejected answer"
+                }
+            } catch {
+                try Task.checkCancellation()
+                result.failure = String(describing: type(of: error))
+            }
+            result.localMS = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            return result
         }
 
         private func evaluate(
@@ -210,11 +257,23 @@
                 digest: "015d275c9c4f5fc7cb5f4f44bbb5e9f44dffd6f3f369b0ef2f9ffe32f7e3a273")
         }
 
-        private func runLibrary(key: String, file: String, checklist: Bool, digest: String) async throws {
+        func testMultilingualHorizons() async throws {
+            try await runLibrary(
+                key: "EXPLORE_HORIZONS", file: "horizons.tsv", checklist: true,
+                digest: "811c6902470cefb8549c40c71228088e7bed4167bb7b00cea61dd9be7c998415",
+                localOnly: true)
+        }
+
+        private func runLibrary(
+            key: String, file: String, checklist: Bool, digest: String, localOnly: Bool = false
+        ) async throws {
             let env = ProcessInfo.processInfo.environment
-            let live = env[key + "_LIVE"] == LiveCodex.model
+            let live = !localOnly && env[key + "_LIVE"] == LiveCodex.model
             let local = env[key + "_LOCAL"] == "1"
-            try XCTSkipUnless(live || local)
+            let apple = env[key + "_APPLE"] == "1"
+            try XCTSkipUnless(live || local || apple)
+            guard !apple || !live else { throw CocoaError(.fileReadCorruptFile) }
+            if apple { try XCTSkipUnless(AppleAssistant.availability() == .available) }
             let manager = FileManager.default
             let output = URL(fileURLWithPath: try XCTUnwrap(env["EXPLORE_FILTER_OUTPUT"]), isDirectory: true)
             guard try manager.contentsOfDirectory(atPath: output.path).isEmpty else {
@@ -336,6 +395,12 @@
                     print(
                         "Portfolio \(id) files=\(files.count) bytes=\(files.values.reduce(0) { $0 + $1.count }) ms=\(ms) sampled=\(index.sampled)"
                     )
+                    if apple {
+                        let result = try await localAnswer(
+                            rows: rows, selected: wider, id: id, searchMS: ms, addresses: addresses)
+                        try JSONEncoder().encode(result).write(
+                            to: output.appendingPathComponent(id + "-apple.json"), options: .withoutOverwriting)
+                    }
                     guard let installation else { continue }
                     let arms: [Arm] =
                         checklist || env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1"

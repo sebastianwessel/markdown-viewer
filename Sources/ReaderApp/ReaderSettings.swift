@@ -137,6 +137,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             }
             root.providers = providers
             center.addObserver(
+                self, selector: #selector(refreshOpenCode), name: .openCodeSessionChanged, object: nil)
+            center.addObserver(
                 self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
             if let updates {
                 updateControls = SettingsView.UpdateControls(updates)
@@ -146,7 +148,13 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         #endif
 
         refresh()
-        let size = NSSize(width: 724, height: 552)
+        // The direct edition includes model, sharing and session controls for
+        // three providers. Keep the form scrollable on smaller displays.
+        #if APP_STORE
+            let size = NSSize(width: 724, height: 552)
+        #else
+            let size = NSSize(width: 724, height: 660)
+        #endif
         let panel = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -245,6 +253,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 refreshSharing()
                 for row in providers {
                     let tool = installations.first { $0.provider == row.provider }
+                    if row.provider == .opencode {
+                        row.installation = tool == nil ? .missing : .installed
+                        row.status.stringValue = openCodeString(tool == nil ? "missing" : "session")
+                        row.access?.refresh()
+                        continue
+                    }
                     let source = AssistantInstallation.source(of: row.provider, executable: tool?.executable)
                     let installation = tool.map {
                         SetupTool.Report(.installed, source: source, executable: $0.executable)
@@ -252,7 +266,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     toolSetup.reconcile(row.provider, installation: installation)
                     row.installation = tool == nil ? .missing : .installed
                     row.status.stringValue = source?.label ?? localized("notFound", table: "Settings")
-                    row.status.toolTip = tool?.executable.path
+                    row.status.toolTip = tool?.executable?.path
                 }
             #endif
         }
@@ -296,6 +310,11 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             setupOrigin = nil
             toolSetup.returnToAssistant = nil
             origin?.returnFromSetup()
+        }
+
+        @objc private func refreshOpenCode() {
+            stopScan()
+            scanAssistants()
         }
 
         @objc private func setDefaultAssistant() {
@@ -453,6 +472,7 @@ private struct SettingsView: View {
             var installation: SetupTool.Status?
             let status = NSTextField(labelWithString: "")
             let model = AssistantModelPicker()
+            let access: OpenCodeAccessButton?
             // An open AppKit menu must respect revocation immediately. SwiftUI
             // also needs this value when it mounts the row after a new scan.
             var canChooseModel = false {
@@ -463,6 +483,7 @@ private struct SettingsView: View {
             init(_ provider: AssistantProvider, defaults: UserDefaults) {
                 self.provider = provider
                 permission = AssistantPermission(provider: provider, defaults: defaults)
+                access = provider == .opencode ? OpenCodeAccessButton(permission: permission) : nil
                 status.font = .preferredFont(forTextStyle: .callout)
                 status.textColor = .secondaryLabelColor
                 status.setAccessibilityLabel(provider.title)
@@ -655,19 +676,37 @@ private struct SettingsView: View {
                     let provider = SetupTool(rawValue: tool.provider.rawValue)
                     let check = provider.flatMap { toolSetup?.lastChecks[$0] }
                     HStack(alignment: .top, spacing: ReaderChrome.gap) {
-                        ToolStatusIcon(status: check?.report.status ?? tool.installation)
-                            .frame(height: ReaderChrome.actionSize)
+                        Group {
+                            if tool.access != nil {
+                                Image(systemName: "key").foregroundStyle(.secondary).accessibilityHidden(true)
+                            } else {
+                                ToolStatusIcon(status: check?.report.status ?? tool.installation)
+                            }
+                        }.frame(height: ReaderChrome.actionSize)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: ReaderChrome.gap) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(tool.provider.cliTitle).fontWeight(.medium)
+                                    Text(tool.access == nil ? tool.provider.cliTitle : tool.provider.title).fontWeight(
+                                        .medium)
                                     SettingControl(tool.status).fixedSize()
                                 }
                                 Spacer(minLength: 0)
                                 SettingControl(tool.sharing).fixedSize()
                             }
+                            if let access = tool.access {
+                                Text(openCodeString("cost")).font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack {
+                                    Link(openCodeString("guide"), destination: tool.provider.setupGuide)
+                                    Spacer(minLength: 0)
+                                    SettingControl(access).fixedSize()
+                                }
+                            }
                             if tool.installation == .installed {
-                                LabeledContent(localized("model", table: "Settings")) {
+                                LabeledContent(
+                                    tool.access == nil
+                                        ? localized("model", table: "Settings") : assistantString("model.name")
+                                ) {
                                     SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
                                 }
                                 if let toolSetup, let provider {
