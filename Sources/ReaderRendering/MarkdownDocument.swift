@@ -150,22 +150,26 @@ final class MarkdownDocument {
                 }
                 let base = ReaderTextStyle.attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
-                let position = run.markdownSourcePosition.flatMap { position in
-                    guard position.startLine == 0 else { return position }
+                let position: AttributedString.MarkdownSourcePosition?
+                if run.markdownSourcePosition?.startLine == 0 {
                     // Foundation reports an empty position for the text after an email autolink.
-                    return followingText(content, at: sourceCursor, until: source.endIndex).flatMap(
+                    // The match is already exact, so table and continuation offsets don't apply.
+                    position = followingText(content, at: sourceCursor, until: source.endIndex).flatMap(
                         sourceLines.position)
-                }.map { position in
-                    if table != nil { return sourceLines.tablePosition(position) }
-                    if followsBreak {
-                        continuation = sourceLines.continuationOffset(for: content, at: position, after: sourceCursor)
+                } else {
+                    position = run.markdownSourcePosition.map { position in
+                        if table != nil { return sourceLines.tablePosition(position) }
+                        if followsBreak {
+                            continuation = sourceLines.continuationOffset(
+                                for: content, at: position, after: sourceCursor)
+                        }
+                        guard let continuation, position.startLine == continuation.line,
+                            position.endLine == continuation.line
+                        else { return position }
+                        return .init(
+                            startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
+                            endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
                     }
-                    guard let continuation, position.startLine == continuation.line,
-                        position.endLine == continuation.line
-                    else { return position }
-                    return .init(
-                        startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
-                        endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
                 }
                 followsBreak = !inline.intersection([.softBreak, .lineBreak]).isEmpty
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
@@ -284,7 +288,11 @@ final class MarkdownDocument {
                     }
                 }
                 if let position, let raw = sourceRange(of: position) {
-                    sourceCursor = max(sourceCursor, source[raw].range(of: content, options: .literal)?.upperBound ?? raw.upperBound)
+                    let spelling = table == nil ? content : content.replacingOccurrences(of: "|", with: "\\|")
+                    let end = [content, spelling].lazy.compactMap {
+                        source[raw].range(of: $0, options: .literal)?.upperBound
+                    }.first
+                    sourceCursor = max(sourceCursor, end ?? raw.upperBound)
                 }
                 taskPrefixLength = 0
             }
@@ -603,8 +611,10 @@ final class MarkdownDocument {
     private func mapTableText(
         _ content: String, at rendered: NSRange, position: AttributedString.MarkdownSourcePosition
     ) {
-        guard content.contains("|"), let origin = sourceRange(of: position),
-            source[origin] == content.replacingOccurrences(of: "|", with: "\\|")
+        // The position of text before an email autolink also covers the email.
+        guard content.contains("|"), let whole = sourceRange(of: position),
+            let origin = source[whole].range(
+                of: content.replacingOccurrences(of: "|", with: "\\|"), options: [.anchored, .literal])
         else {
             positions.append((rendered, .markdown(position, skippedPrefix: 0)))
             return

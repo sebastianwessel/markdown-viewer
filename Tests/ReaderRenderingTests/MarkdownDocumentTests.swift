@@ -137,4 +137,20 @@ final class MarkdownDocumentTests: XCTestCase {
             XCTAssertFalse(current.text.string.contains(ending + "\n"))
         }
     }
+
+    @MainActor
+    func testTextAfterAnEmailKeepsItsSourceOnWrappedLinesAndInEscapedCells() throws {
+        for source in [
+            "- item\n    contact me@x.org today **now**", "> - item\n>   contact me@x.org today **now**",
+            "| H | I |\n|---|---|\n| a\\|b me@x.org today | **now** |",
+        ] {
+            let doc = try MarkdownDocument(source: source, directory: nil)
+            for text in ["today", "now", "me@x.org"] {
+                let visible = doc.text.mutableString.range(of: text)
+                let origin = (source as NSString).range(of: text)
+                XCTAssertEqual(doc.sourceRange(for: visible), origin, source)
+                XCTAssertEqual(doc.displayRange(forSourceRange: origin), visible, source)
+            }
+        }
+    }
 }
