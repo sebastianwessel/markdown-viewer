@@ -819,7 +819,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         toolbarController.switchMode()
         updateReturnTitle()
         writer?.updateWritingToolbar()
-        updatePullToolbar()
+        updatePullToolbar(updatingModes: false)
         updateReviewActions()
         writingChanged?()
     }
@@ -846,6 +846,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func branchChanged(in root: URL) {
+        forgetRepository()
         guard root == repositoryRoot else { return }
         integritySession.reset()
         reviewSidebar.repositoryNavigation.refreshAfterGitChange(branchesChanged: true)
@@ -905,10 +906,28 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         if let documentURL { navigate(to: documentURL, fragment: fragment) }
     }
 
+    private struct RepositoryLookup {
+        let document: URL?
+        let folder: URL
+        let snapshot: URL?
+        let result: URL?
+    }
+    private var repositoryLookup: RepositoryLookup?
+
+    /// Finding the checkout reads every parent folder. Look again whenever a
+    /// checkout may have appeared or gone, not on each read of this property.
+    private func forgetRepository() { repositoryLookup = nil }
+
     var repositoryRoot: URL? {
         guard let root else { return nil }
-        return ReaderRepositoryStatus.repository(
-            containing: documentURL, folder: root, snapshot: history.current?.snapshotRoot)
+        let document = documentURL
+        let snapshot = history.current?.snapshotRoot
+        if let known = repositoryLookup, known.document == document, known.folder == root, known.snapshot == snapshot {
+            return known.result
+        }
+        let result = ReaderRepositoryStatus.repository(containing: document, folder: root, snapshot: snapshot)
+        repositoryLookup = .init(document: document, folder: root, snapshot: snapshot, result: result)
+        return result
     }
 
     private var isInRepository: Bool { documentURL != nil && repositoryRoot != nil }
@@ -952,6 +971,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func beginSharedPullStatusRefresh(in root: URL, branchesChanged: Bool) -> Int? {
+        forgetRepository()
         guard repositoryRoot == root else { return nil }
         reviewSidebar.repositoryNavigation.refreshAfterGitChange(branchesChanged: branchesChanged)
         feedbackSession.invalidateCheckout()
@@ -977,6 +997,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private func refreshFileStatuses() {
+        forgetRepository()
         repositoryStatus.cancel()
         guard !comparison.isActive else { return }
         let repo = repositoryRoot
@@ -994,6 +1015,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         guard let repo else { return }
         repositoryStatus.refresh(in: repo) { [weak self] files in
             guard let self, !comparison.isActive else { return }
+            forgetRepository()
             guard repositoryRoot == repo else { return refreshFileStatuses() }
             setStatuses(files, root: repo)
         }
@@ -1440,8 +1462,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private var paragraphFocus: TimelineController.Focus? {
-        guard isInRepository, !comparison.isActive, !comparison.isPreviewingHistory, writer == nil,
-            reader.textView.selectedRange().length > 0,
+        guard writer == nil, !comparison.isActive, !comparison.isPreviewingHistory,
+            reader.textView.selectedRange().length > 0, isInRepository,
             let source = readingSource,
             let range = reader.sourceRange(for: reader.textView.selectedRange()), range.length > 0
         else { return nil }
@@ -1540,6 +1562,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     @objc func refreshChanges(_ sender: Any?) {
         guard window?.attachedSheet == nil, canLeaveDocument() else { return }
+        forgetRepository()
         gitHub.refresh(root: repositoryRoot, force: true)
         comparison.stopReadingHistory()
         guard refreshReadingCopy() else { return }
@@ -1826,6 +1849,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         passageReturn = nil
         pendingEditorPosition = nil
         guard let entry = next.current else { return }
+        forgetRepository()
         if documentURL == nil, writer == nil, let window, window.contentLayoutRect.width >= 750 {
             outline.isCollapsed = false
         }
@@ -1862,7 +1886,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         guard let root else { return }
         toolbarController.showBrowser()
         gitHub.refresh(root: repositoryRoot)
-        updatePullToolbar()
+        // The review actions below lay out the finished toolbar once.
+        updatePullToolbar(updatingModes: false)
         let current = documentURL ?? root
         if repositoryStatus.root != repositoryRoot {
             repositoryStatus.cancel()
@@ -2494,8 +2519,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         return writer == nil || onOpenEmptyTab != nil || onOpenReviewTab != nil
     }
 
-    private func updatePullToolbar() {
-        toolbarController.refreshWorkspace()
+    private func updatePullToolbar(updatingModes: Bool = true) {
+        toolbarController.refreshWorkspace(updatingModes: updatingModes)
         window?.toolbar?.validateVisibleItems()
     }
 
@@ -3237,6 +3262,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        forgetRepository()
         if tabTitles?.group !== window?.tabGroup { refreshTabTitles() }
         showDocumentTabs()
         refreshTabHistory()

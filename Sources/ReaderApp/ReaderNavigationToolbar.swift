@@ -60,13 +60,13 @@ enum ReaderDocumentMode {
 extension NSToolbarItemGroup {
     /// Keep the native picker, its selected segment and its localized menu
     /// labels. Only the visible face of each segment changes as space permits.
-    func useCompactSymbols(_ symbols: [String], when compact: Bool) {
+    func useCompactSymbols(_ symbols: @autoclosure () -> [String], when compact: Bool) {
         guard (subitems.first?.image != nil) != compact else { return }
         // A collapsed AppKit picker otherwise caches the previous segment's
         // title until the user next selects an item.
         let representation = controlRepresentation
         controlRepresentation = .expanded
-        for (button, symbol) in zip(subitems, symbols) {
+        for (button, symbol) in zip(subitems, symbols()) {
             button.title = compact ? "" : button.label
             button.image = compact ? NSImage(systemSymbolName: symbol, accessibilityDescription: button.label) : nil
         }

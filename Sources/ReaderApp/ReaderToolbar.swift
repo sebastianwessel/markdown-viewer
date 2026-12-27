@@ -133,7 +133,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     }
 
     // A conversation covers its document without unmounting the toolbar.
-    func refreshWorkspace() {
+    func refreshWorkspace(updatingModes: Bool = true) {
         guard let reader, let item = workspaceItem else { return }
         let choices = destinations
         let destination = reader.workspaceDestination
@@ -146,7 +146,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         let selected = choices.firstIndex(of: destination) ?? 0
         if item.selectedIndex != selected { item.selectedIndex = selected }
         if destination != .work { find.leaveDocument() }
-        refreshModes()
+        if updatingModes { refreshModes() }
     }
 
     private func makeWorkspacePicker() -> NSToolbarItemGroup {
@@ -182,6 +182,20 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         reader.showWorkspace(choices[index])
     }
 
+    // Resizing lays the toolbar out on every step, but titles rarely change.
+    private var measuredLabels: (titles: [String], width: CGFloat) = ([], 0)
+
+    private func width(ofLabels titles: [String]) -> CGFloat {
+        if measuredLabels.titles != titles {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            let width = titles.reduce(CGFloat.zero) {
+                $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + ReaderChrome.actionSize
+            }
+            measuredLabels = (titles, width)
+        }
+        return measuredLabels.width
+    }
+
     @objc func updateNavigationLayout() {
         guard let window else { return }
         let sidebar = contents.isCollapsed ? 0 : contents.viewController.view.frame.width
@@ -196,10 +210,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         let available = toolbarWidth - find.expansionWidth
         let hasFileToolbar = documentURL != nil || writer != nil
         if let item = workspaceItem {
-            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-            let labelWidth = item.subitems.reduce(CGFloat.zero) {
-                $0 + ($1.label as NSString).size(withAttributes: [.font: font]).width + ReaderChrome.actionSize
-            }
+            let labelWidth = width(ofLabels: item.subitems.map(\.label))
             // Find can keep its full width after Escape. Budget for it when
             // choosing the workspace control so neither focus nor a visit
             // to Comments moves that control into the overflow menu.
