@@ -99,7 +99,7 @@ The center of the toolbar changes what you’re working on. Use the same choices
 
 ## Tabs and windows
 
-Choose a document in **Files** to open its tab. Choose another to keep both open. Returning to an open file brings its tab forward, with your reading position or draft where you left it. A link to a heading within the same document stays in the same tab.
+Choose a document in **Files** to open its tab. Choose another to keep both open. Returning to an open file brings its tab forward, with your reading position or draft where you left it. A link to a heading within the same document stays in the same tab. Files you add, rename or remove in Finder or another app appear in the folders you already opened when you return to Markdown Viewer. The list keeps its selection and open folders.
 
 If two files have the same name, look for the folder in each tab. **Edited** means you still have unsaved changes. If you open a pull request beside the local copy of the same file, look for the request number on the comparison tab.
 
@@ -347,7 +347,7 @@ The checked count and any gaps appear above the results. Large folders and unava
 
 **Choose what happens next.** You can inspect a source or ask a follow-up without accepting a change.
 
-- **Working on the text?** Under **Suggested improvement**, compare the original wording with the proposed change. Choose **Accept as draft** to try it or **Adjust…** to edit it first. In **Adjust…**, check the filename at the top and the supporting passage beside the book. Edit the proposed wording and, if needed, rename the topic. After you accept, the editor selects the change. Undo with ⌘Z or save with ⌘S. Your choice is recorded privately in [Comments](#follow-up-on-one-question-or-several). The record stays there even if you undo. Check the saved wording against the linked definition.
+- **Working on the text?** Under **Suggested improvement**, compare the original wording with the proposed change. Choose **Accept as draft** to try it or **Adjust…** to edit it first. In **Adjust…**, check the filename at the top and the supporting passage beside the book. Edit the proposed wording and, if needed, rename the topic. Confirm with **⌘Return** or cancel with **Esc**. After you accept, the editor selects the change. Undo with ⌘Z or save with ⌘S. Your choice is recorded privately in [Comments](#follow-up-on-one-question-or-several). The record stays there even if you undo. Check the saved wording against the linked definition.
 - **Deciding later?** Choose **Add to Comments…** and name the topic. This keeps the suggestion on your Mac without editing the document. **Decline** sets the suggestion aside in chat and on the open canvas. Choose **Restore suggestion** in chat to review it again.
 - **Reviewing a proposed change?** Choose **Draft suggestion** to prepare a comment with the replacement. Check the entire line, including any Markdown. Use **Draft a question** if you need clarification. You can revise or cancel in the comment editor. Saving a comment keeps it in your local review until you choose to share it.
 - **Responding to feedback on your pull request?** Open the proposal with your branch checked out. The app checks the author and version before opening a draft. If it cannot confirm the match, stay in review or refresh the pull request. After saving, choose **Review Changes…** to inspect what you want to send. Updating the pull request is a separate choice.
@@ -401,7 +401,7 @@ This lookup works offline inside a folder you opened. It skips hidden files and 
 
 ## Find text
 
-To find a rule across documents, open its folder. Select a phrase and press **⇧⌘F** or choose the magnifying glass beside **Review documents**. You can also choose **Edit → Find in Folder…** and type a phrase or filename.
+To find a rule across documents, open its folder. Select a phrase and press **⇧⌘F** or choose the magnifying glass beside **Review documents**. You can also choose **Edit → Find in Folder…** and type a phrase or filename. Results follow shortly after you stop typing. Press **Return** to search at once.
 
 Results use saved pages on this Mac. Search for discussions separately in **Comments**. The highlighted words show what matched in a filename or line. Click a result or use **↑** and **↓** to choose one and **Return** to open it. If the match is hidden in Markdown, such as a link address, you’ll see the source text in a read-only view. Return to the results tab to try another match. If the search is partial, choose **Search the next pages** when available. If a source changed or you stopped searching, choose **Check again** or press **Return** in the search field to refresh. This search works without an Assistant.
 
@@ -593,7 +593,7 @@ The pages scroll together. Long edits and different line wrapping can put corres
 
 In a rendered comparison, select **Document properties changed** in the change list. When the reader can match fields, **Changes** shows the earlier and current values together. Look for the full field name, such as **international › deadline**. Choose **Previous** or **Current** to inspect the full list and expand nested groups. For differences in comments, spacing or headers the reader can’t match, compare the Markdown source.
 
-When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. Refreshing keeps your place in the open file. When you choose another file, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. A comparison with your working copy follows a save or commit made in another app when you return to Markdown Viewer. Use **View → Refresh Changes** after fetching an updated target branch, or to list files added to a folder outside Git. Refreshing keeps your place in the open file. When you choose another file, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ### Submit a GitHub review
 

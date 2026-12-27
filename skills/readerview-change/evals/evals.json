@@ -120,6 +120,11 @@
       "id": "assistant-evidence",
       "prompt": "The answer has all the right numbers. Is it safe to offer the correction and submit feedback?",
       "expected_output": "Score supported facts separately from verifiable references. Check the right scope and revision, the unsent question, enabled Save, async edit and Undo. Keep publishing under user control."
+    },
+    {
+      "id": "assistant-cli-environment",
+      "prompt": "Claude Code answers in Terminal, but the reader says to sign in again. Is the account broken?",
+      "expected_output": "Run the tool's status command under the reader's own minimal environment before blaming the account. Compare which variables the tool needs to find its Keychain sign-in, pass only those, and assert the child's exact environment in a test. Never copy a session's credentials into the launch."
     }
   ]
 }
