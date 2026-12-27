@@ -391,7 +391,10 @@ final class AssistantTranscriptTests: XCTestCase {
             forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
         ) { _ in edits.append(storage.editedRange) }
         defer { NotificationCenter.default.removeObserver(observer) }
-        for next in ["- Second", "- Second **ba", "- Second **bar**", "- Second **bar**\n- 👩", "- Second **bar**\n- 👩‍💻 x"] {
+        for next in [
+            "- Second", "- Second **ba", "- Second **bar**", "- Second **bar**\n- 👩",
+            "- Second **bar**\n- 👩‍💻 x",
+        ] {
             edits.removeAll()
             view.preview(opening + next)
             XCTAssertEqual(text.selectedRange(), selection, next)

@@ -163,7 +163,8 @@
         static func decode(_ data: Data) throws -> String {
             guard data.count <= AssistantRunner.outputLimit,
                 let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                body["error"] == nil || body["error"] is NSNull, let choices = body["choices"] as? [[String: Any]], choices.count == 1,
+                body["error"] == nil || body["error"] is NSNull,
+                let choices = body["choices"] as? [[String: Any]], choices.count == 1,
                 let response = choices.first, response["finish_reason"] as? String == "stop",
                 let message = response["message"] as? [String: Any], message["role"] as? String == "assistant",
                 message["tool_calls"] == nil || message["tool_calls"] is NSNull
