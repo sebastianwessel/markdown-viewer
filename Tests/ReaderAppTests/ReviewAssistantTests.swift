@@ -845,6 +845,31 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
     }
 
+    func testReviewRegressionOverflowDoesNotResendIdenticalPrompt() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        var prompts = [String]()
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            if prompt.contains("Newer question") { throw AppleAssistant.Failure.context }
+            return String(repeating: "abc ", count: 4608)
+        }
+        for question in ["Oldest question", "Middle question"] {
+            type(question, in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+        }
+        type("Newer question", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 3, "The latest exchange was the only one already included")
+        XCTAssertEqual(panel.status.stringValue, AppleAssistant.Failure.context.message)
+        XCTAssertEqual(panel.question.string, "Newer question")
+    }
+
     func testLocalOverflowKeepsTheLatestExchangeInsteadOfBlockingTheChat() async throws {
         let chat = try await localChat()
         defer { chat.close() }
@@ -2222,6 +2247,7 @@ final class ReviewAssistantTests: XCTestCase {
                 (.unsupportedCLI, "setup.update"),
                 (.unsupportedModel, "model.rejected"),
                 (.context, "response.context"),
+                (.responseTooLarge, "response.tooLarge"),
                 (.process, "No answer received. Try again or choose another assistant."),
             ]
             for (failure, message) in cases {
@@ -2327,7 +2353,7 @@ final class ReviewAssistantTests: XCTestCase {
                     URL(fileURLWithPath: "/bin/cat"), arguments: [],
                     input: String(repeating: "a", count: AssistantRunner.transportLimit + 1))
                 XCTFail("Expected failure")
-            } catch AssistantRunner.Failure.process {}
+            } catch AssistantRunner.Failure.responseTooLarge {}
         }
 
     #else

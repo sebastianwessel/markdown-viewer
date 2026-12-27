@@ -56,6 +56,9 @@ struct AssistantFailure {
             case AssistantRunner.Failure.context:
                 message = assistantString("response.context")
                 recovery = nil
+            case AssistantRunner.Failure.responseTooLarge:
+                message = assistantString("response.tooLarge")
+                recovery = nil
             case AssistantRunner.Failure.permissionDenied:
                 message = assistantString("setup.denied")
                 recovery = .setup

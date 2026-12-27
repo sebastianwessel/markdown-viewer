@@ -389,7 +389,11 @@ final class AssistantTranscriptTests: XCTestCase {
         var edits = [NSRange]()
         let observer = NotificationCenter.default.addObserver(
             forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
-        ) { _ in edits.append(storage.editedRange) }
+        ) { notification in
+            guard let edited = notification.object as? NSTextStorage else { return }
+            let range = edited.editedRange
+            MainActor.assumeIsolated { edits.append(range) }
+        }
         defer { NotificationCenter.default.removeObserver(observer) }
         for next in [
             "- Second", "- Second **ba", "- Second **bar**", "- Second **bar**\n- 👩",

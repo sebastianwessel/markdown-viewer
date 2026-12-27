@@ -43,6 +43,7 @@
 "setup.changed" = "L’installation de l’assistant a changé.";
 "proposal.progress" = "Préparation des modifications proposées…";
 "response.timeout" = "L’assistant n’a pas répondu à temps.";
+"response.tooLarge" = "La réponse est trop longue pour être affichée. Demandez une réponse plus courte.";
 "response.context" = "Cette requête est trop longue pour le modèle choisi. Sélectionnez un passage plus court ou commencez une nouvelle conversation.";
 "setup.denied" = "Accès refusé. Vérifiez les autorisations de votre compte.";
 "setup.signIn" = "Connectez-vous à cet assistant, puis renvoyez votre question.";

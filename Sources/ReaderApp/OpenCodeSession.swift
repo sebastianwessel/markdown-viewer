@@ -131,10 +131,12 @@
                     throw Failure.network
                 }
                 try Self.validate(status: response.statusCode)
-                guard response.expectedContentLength <= AssistantRunner.outputLimit else { throw Failure.process }
+                guard response.expectedContentLength <= AssistantRunner.transportLimit else {
+                    throw Failure.responseTooLarge
+                }
                 var data = Data()
                 for try await byte in stream {
-                    guard data.count < AssistantRunner.outputLimit else { throw Failure.process }
+                    guard data.count < AssistantRunner.transportLimit else { throw Failure.responseTooLarge }
                     data.append(byte)
                 }
                 try Task.checkCancellation()
@@ -161,8 +163,8 @@
         }
 
         static func decode(_ data: Data) throws -> String {
-            guard data.count <= AssistantRunner.outputLimit,
-                let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard data.count <= AssistantRunner.transportLimit else { throw Failure.responseTooLarge }
+            guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                 body["error"] == nil || body["error"] is NSNull,
                 let choices = body["choices"] as? [[String: Any]], choices.count == 1,
                 let response = choices.first, response["finish_reason"] as? String == "stop",
@@ -170,9 +172,9 @@
                 message["tool_calls"] == nil || message["tool_calls"] is NSNull
                     || (message["tool_calls"] as? [Any])?.isEmpty == true,
                 message["function_call"] == nil || message["function_call"] is NSNull,
-                let content = message["content"] as? String, AssistantRunner.accepts(content)
+                let content = message["content"] as? String
             else { throw Failure.process }
-            return content
+            return try AssistantRunner.checkedAnswer(content)
         }
     }
 #endif

@@ -43,6 +43,7 @@
 "setup.changed" = "Die Installation des Assistenten hat sich geändert.";
 "proposal.progress" = "Änderungsvorschläge werden vorbereitet…";
 "response.timeout" = "Der Assistent hat nicht rechtzeitig geantwortet.";
+"response.tooLarge" = "Die Antwort ist zu lang für die Anzeige. Bitte um eine kürzere Antwort.";
 "response.context" = "Diese Anfrage ist für das ausgewählte Modell zu lang. Wähle eine kürzere Textstelle oder starte einen neuen Chat.";
 "setup.denied" = "Zugriff verweigert. Prüfe deine Kontoberechtigungen.";
 "setup.signIn" = "Melde dich bei diesem Assistenten an und sende deine Frage erneut.";

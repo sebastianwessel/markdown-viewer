@@ -107,10 +107,15 @@
             XCTAssertEqual(try ReviewAssistantClaude.decode(data), "Short answer")
             let long = String(repeating: "a", count: limit + 1)
             let claude = final.replacingOccurrences(of: "Short answer", with: long)
-            XCTAssertThrowsError(try ReviewAssistantClaude.decode(Data(claude.utf8)))
+            XCTAssertThrowsError(try ReviewAssistantClaude.decode(Data(claude.utf8))) {
+                XCTAssertEqual($0 as? AssistantRunner.Failure, .responseTooLarge)
+            }
             let codex = #"{"type":"item.completed","item":{"type":"agent_message","text":""# + long
             XCTAssertThrowsError(
-                try ReviewAssistantCodex.decode(Data((codex + "\"}}\n{\"type\":\"turn.completed\"}").utf8)))
+                try ReviewAssistantCodex.decode(Data((codex + "\"}}\n{\"type\":\"turn.completed\"}").utf8))
+            ) {
+                XCTAssertEqual($0 as? AssistantRunner.Failure, .responseTooLarge)
+            }
         }
 
         func testClassifiesOnlyStructuredFailuresAndIgnoresModelText() {

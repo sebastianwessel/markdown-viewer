@@ -96,7 +96,10 @@ struct AssistantInference {
                 do {
                     return Reply(text: try await generate(prompt))
                 } catch AppleAssistant.Failure.context {
-                    guard let shorter else { throw AppleAssistant.Failure.context }
+                    // The history budget may already have kept only the final exchange.
+                    guard let shorter, !shorter.isEmpty, shorter.utf8.count < prompt.utf8.count else {
+                        throw AppleAssistant.Failure.context
+                    }
                     return Reply(text: try await generate(shorter))
                 }
             }

@@ -55,6 +55,28 @@
             XCTAssertThrowsError(try session.request("", using: second))
         }
 
+        func testReviewRegressionOpenCodeEscapedAnswer() throws {
+            let text = String(repeating: "\\", count: AssistantRunner.outputLimit / 2 + 1)
+            let json = try JSONSerialization.data(withJSONObject: [
+                "choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": text]]]
+            ])
+            XCTAssertGreaterThan(json.count, AssistantRunner.outputLimit)
+            XCTAssertLessThan(json.count, AssistantRunner.transportLimit)
+            XCTAssertEqual(try OpenCodeSession.decode(json).utf8.count, text.utf8.count)
+        }
+
+        func testOversizedResponseDiffersFromMalformedData() throws {
+            let text = String(repeating: "é", count: AssistantRunner.outputLimit / 2 + 1)
+            let json = try JSONSerialization.data(withJSONObject: [
+                "choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": text]]]
+            ])
+            for oversized in [json, Data(count: AssistantRunner.transportLimit + 1)] {
+                XCTAssertThrowsError(try OpenCodeSession.decode(oversized)) {
+                    XCTAssertEqual($0 as? AssistantRunner.Failure, .responseTooLarge)
+                }
+            }
+        }
+
         func testConsoleReadsCompletedTextOnlyAndMapsErrorsWithoutRawDiagnostics() throws {
             let valid = #"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Final text"}}]}"#
             XCTAssertEqual(try OpenCodeSession.decode(Data(valid.utf8)), "Final text")
@@ -71,7 +93,9 @@
             ] {
                 XCTAssertThrowsError(try OpenCodeSession.decode(Data(invalid.utf8)))
             }
-            XCTAssertThrowsError(try OpenCodeSession.decode(Data(count: AssistantRunner.outputLimit + 1)))
+            XCTAssertThrowsError(try OpenCodeSession.decode(Data(count: AssistantRunner.outputLimit + 1))) {
+                XCTAssertEqual($0 as? AssistantRunner.Failure, .process)
+            }
             XCTAssertNoThrow(try OpenCodeSession.validate(status: 200))
             let failures: [Int: AssistantRunner.Failure] = [
                 302: .network, 401: .signIn, 403: .signIn, 402: .usageLimit, 429: .usageLimit, 504: .timeout,

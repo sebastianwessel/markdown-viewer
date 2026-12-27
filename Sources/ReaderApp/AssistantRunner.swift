@@ -32,10 +32,9 @@
             let lines = data.split(separator: 0x0A)
             guard let last = lines.last, let output = try? decoder.decode(Result.self, from: Data(last)),
                 output.type == "result" || (output.type == nil && lines.count == 1), !output.isError,
-                output.parentToolUseId == nil, output.subtype == nil || output.subtype == "success",
-                AssistantRunner.accepts(output.result)
+                output.parentToolUseId == nil, output.subtype == nil || output.subtype == "success"
             else { throw AssistantRunner.Failure.process }
-            return output.result
+            return try AssistantRunner.checkedAnswer(output.result)
         }
 
         struct Event: Decodable {
@@ -117,10 +116,10 @@
                 default: throw AssistantRunner.Failure.process
                 }
             }
-            guard finished, let answer, AssistantRunner.accepts(answer) else {
+            guard finished, let answer else {
                 throw AssistantRunner.Failure.process
             }
-            return answer
+            return try AssistantRunner.checkedAnswer(answer)
         }
     }
 
@@ -128,7 +127,7 @@
     /// credential and a fixed endpoint. Neither gets a workspace or file paths.
     enum AssistantRunner {
         enum Failure: Error {
-            case installation, process, timeout, context
+            case installation, process, timeout, context, responseTooLarge
             case permissionDenied, signIn, network, usageLimit, unsupportedCLI, unsupportedModel
 
             /// Never return or log provider diagnostics. They can contain private
@@ -262,8 +261,10 @@
         static let idleLimit = Duration.seconds(300)
         static let totalLimit = Duration.seconds(900)
 
-        static func accepts(_ answer: String) -> Bool {
-            answer.utf8.count <= outputLimit && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        static func checkedAnswer(_ answer: String) throws -> String {
+            guard answer.utf8.count <= outputLimit else { throw Failure.responseTooLarge }
+            guard !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.process }
+            return answer
         }
 
         /// Read only new stdout bytes. pread leaves the child's write position
@@ -361,9 +362,8 @@
                 while process.isRunning {
                     guard ContinuousClock.now < deadline else { throw Failure.timeout }
                     var stat = stat()
-                    guard fstat(output.fileDescriptor, &stat) == 0, stat.st_size <= transportLimit else {
-                        throw Failure.process
-                    }
+                    guard fstat(output.fileDescriptor, &stat) == 0 else { throw Failure.process }
+                    guard stat.st_size <= transportLimit else { throw Failure.responseTooLarge }
                     let size = Int(stat.st_size)
                     var written = size
                     if let diagnostics {
@@ -435,8 +435,8 @@
                     diagnostics: try stderr.read(upToCount: 64 * 1024) ?? Data())
             }
             try stdout.seek(toOffset: 0)
-            guard let data = try stdout.read(upToCount: transportLimit + 1), data.count <= transportLimit
-            else { throw Failure.process }
+            guard let data = try stdout.read(upToCount: transportLimit + 1) else { throw Failure.process }
+            guard data.count <= transportLimit else { throw Failure.responseTooLarge }
             return data
         }
     }

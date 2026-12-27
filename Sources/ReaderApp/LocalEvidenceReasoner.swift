@@ -160,7 +160,7 @@ enum LocalEvidenceReasoner {
     /// jointly cite the same claim.
     private static func checkAttributions(
         _ references: [InlineReference], text: String, passages: [String],
-        competing: [Int: Set<String>] = [:], defined: (value: String, definition: String)? = nil
+        competing: [Int: Set<String>] = [:], defined: PassageFacts.DefinedDuration? = nil
     ) -> Bool {
         guard references.count > 1 else { return competing.isEmpty }
         var groups = [InlineReference]()
@@ -200,9 +200,7 @@ enum LocalEvidenceReasoner {
         // joined duration belongs to that pair, whichever label follows it.
         func supported(_ claim: String, by ids: [Int]) -> Bool {
             PassageFacts.supportsQuantities(in: claim, excerpts: ids.map { passages[$0 - 1] })
-                || defined.map {
-                    PassageFacts.supportsDefinedDuration(claim, value: $0.value, definition: $0.definition)
-                } == true
+                || (!ids.isEmpty && defined?.supports(claim) == true)
         }
         var start = text.startIndex
         var previous = [Int]()
@@ -262,14 +260,17 @@ enum LocalEvidenceReasoner {
                 start = reference.range.upperBound
             }
             content += raw[start...]
-            let defined =
-                quotes.count == 2
-                ? [(value: quotes[0], definition: quotes[1]), (value: quotes[1], definition: quotes[0])].first {
-                    PassageFacts.supportsDefinedDuration(content, value: $0.value, definition: $0.definition)
-                } : nil
+            // Validate the entire point before allowing a join in a cited clause.
+            let direct = PassageFacts.supportsQuantities(in: content, excerpts: quotes)
+            var defined: PassageFacts.DefinedDuration?
+            if !direct, quotes.count == 2 {
+                defined =
+                    PassageFacts.DefinedDuration(value: quotes[0], definition: quotes[1])
+                    ?? PassageFacts.DefinedDuration(value: quotes[1], definition: quotes[0])
+            }
             guard content.contains(where: { $0.isLetter || $0.isNumber }),
                 !content.contains("["), !content.contains("]"),
-                PassageFacts.supportsQuantities(in: content, excerpts: quotes) || defined != nil
+                direct || defined?.supports(content) == true
             else {
                 response.rejected = true
                 continue

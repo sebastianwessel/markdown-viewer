@@ -30,6 +30,47 @@ final class AssistantInferenceTests: XCTestCase {
         XCTAssertEqual(result.points, [supported])
     }
 
+    func testReviewRegressionUnitDoesNotValidateAnUnrelatedRetry() {
+        let passages = ["Set the request timeout to 30.", "The request timeout is measured in seconds."]
+        func accepts(_ answer: String) -> Bool {
+            let result = LocalEvidenceReasoner.validate(
+                [Point(detail: "supported", sources: [1, 2], answer: answer)], passages: passages, finding: .supported)
+            return !result.rejected && result.points.map(\.answer) == [answer]
+        }
+        XCTAssertFalse(accepts("The timeout is 30 seconds [S1] and retries wait 30 seconds [S2]."))
+        XCTAssertFalse(accepts("The timeout is 30 seconds [S1] and retries wait 30 minutes [S2]."))
+        XCTAssertFalse(accepts("The timeout is 30 [S1] and retries wait 30 seconds [S2]."))
+        XCTAssertFalse(accepts("Retries wait 30 seconds [S1][S2]."))
+        XCTAssertFalse(accepts("[S1, S2] Retries wait 30 seconds."))
+        XCTAssertFalse(accepts("The request timeout is 30 seconds [S1]. The export timeout is 30 seconds [S2]."))
+        XCTAssertTrue(accepts("The timeout is 30 seconds [S1]. The unit is seconds [S2]."))
+        XCTAssertTrue(accepts("The timeout is 30 seconds [S1]. The request timeout remains 30 seconds [S2]."))
+    }
+
+    func testReviewRegressionGermanValueAndUnit() {
+        let german = ["Wartezeit: 30.", "Die Wartezeit wird in Sekunden angegeben."]
+        let answer = "Die Wartezeit beträgt 30 Sekunden [S1] [S2]."
+        let result = LocalEvidenceReasoner.validate(
+            [Point(detail: "supported", sources: [1, 2], answer: answer)], passages: german, finding: .supported)
+        XCTAssertFalse(result.rejected)
+    }
+
+    func testOneJoinedDurationCannotJustifyAnotherActionInAnyCitationOrder() {
+        let passages = ["La durée se mesure en minutes.", "durée : 12."]
+        let supported = Point(detail: "Length", sources: [2, 1], answer: "Allow 12 minutes [S2, S1].")
+        for answer in [
+            "[S2] Allow 12 minutes. [S1] Repeat every 12 minutes.",
+            "Allow 12 minutes [S1]. Repeat every 12 minutes [S2].",
+            "Allow 12 minutes and repeat every 12 minutes [S2, S1].",
+            "Allow 12 minutes [S2][S1]. Repeat every 12 minutes.",
+        ] {
+            let result = LocalEvidenceReasoner.validate(
+                [supported, Point(detail: "Frequency", sources: [1, 2], answer: answer)], passages: passages)
+            XCTAssertTrue(result.rejected, answer)
+            XCTAssertEqual(result.points, [supported], answer)
+        }
+    }
+
     func testDefinedDurationKeepsItsSeparateCitations() {
         let passages = ["Set the request timeout to 30.", "The request timeout is measured in seconds."]
         func accepts(_ answer: String) -> Bool {
@@ -306,7 +347,8 @@ final class AssistantInferenceTests: XCTestCase {
             question: "Next?", provider: .onDevice, scope: .document, project: nil,
             replying: nil, analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: false)
         for (failure, expected) in [
-            (AppleAssistant.Failure.context, ["full", "short"]), (.busy, ["full"]), (.declined, ["full"]),
+            (AppleAssistant.Failure.context, ["full history", "short"]), (.busy, ["full history"]),
+            (.declined, ["full history"]),
         ] {
             var prompts = [String]()
             var engine = AssistantInference()
@@ -316,7 +358,7 @@ final class AssistantInferenceTests: XCTestCase {
                 throw failure
             }
             do {
-                _ = try await engine.respond("full", shorter: "short", turn: turn, context: nil)
+                _ = try await engine.respond("full history", shorter: "short", turn: turn, context: nil)
                 XCTFail("Expected failure")
             } catch { XCTAssertEqual(error as? AppleAssistant.Failure, failure) }
             XCTAssertEqual(prompts, expected)

@@ -280,7 +280,7 @@ extension AppleAssistant {
         var summary: String
         @Guide(
             description:
-                "Only actual changes in the supplied files. Skip unchanged lines, labels and headings. Empty if unsure."
+                "Include the edits requested in each affected file, in file order. Skip unchanged text and uncertain edits."
         )
         var changes: [ProposedEdit]
     }
@@ -289,7 +289,11 @@ extension AppleAssistant {
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             let task =
-                "Return only the smallest edits explicitly requested by the author. Limit each edit to the exact same parameter and scope as the original passage. Leave all other parameters, examples, formatting and instructions untouched. Stop as soon as the requested changes are complete."
+                """
+                Return only the smallest edits explicitly requested by the author. Check each supplied file separately.
+                For each affected file, copy its exact original sentence and the author's exact replacement for that file.
+                Limit each edit to the same parameter and scope. Leave unrelated text and formatting untouched.
+                """
             let stream = session.streamResponse(
                 to: text + "\n\n" + task, generating: ProposedEdits.self, options: options)
             let edits = try await AssistantStream.collect(stream) { $0.rawContent.jsonString }

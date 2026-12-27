@@ -43,6 +43,7 @@
 "setup.changed" = "L’installazione dell’assistente è cambiata.";
 "proposal.progress" = "Preparazione delle modifiche suggerite…";
 "response.timeout" = "L’assistente non ha risposto in tempo.";
+"response.tooLarge" = "La risposta è troppo lunga per essere visualizzata. Chiedi una risposta più breve.";
 "response.context" = "La richiesta è troppo lunga per il modello scelto. Seleziona un passaggio più breve o inizia una nuova chat.";
 "setup.denied" = "Accesso negato. Verifica le autorizzazioni del tuo account.";
 "setup.signIn" = "Accedi a questo assistente e invia di nuovo la domanda.";

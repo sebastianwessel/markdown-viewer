@@ -43,6 +43,7 @@
 "setup.changed" = "已安装的助理有变动。";
 "proposal.progress" = "正在准备修改建议…";
 "response.timeout" = "助理未能及时响应。";
+"response.tooLarge" = "回复过长，无法显示。请要求助手简短回答。";
 "response.context" = "请求对所选模型而言过长。请缩短所选内容或开始新对话。";
 "setup.denied" = "访问被拒绝。请检查账号权限。";
 "setup.signIn" = "请登录此助理后重新发送问题。";
