@@ -143,12 +143,7 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     private func select(_ row: Int) {
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         table.scrollRowToVisible(row)
-        NSAccessibility.post(
-            element: table, notification: .announcementRequested,
-            userInfo: [
-                .announcement: choices[row].title,
-                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        NSAccessibility.announce(choices[row].title, from: table)
     }
 
     func move(_ step: Int) {
