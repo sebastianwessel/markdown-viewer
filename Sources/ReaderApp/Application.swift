@@ -668,7 +668,41 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let name =
             Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
-        let app = section(name)
+        addApplicationCommands(to: section(name), name: name)
+        let saving = addFileCommands(to: section(localized("File")))
+        let replace = addEditCommands(to: section(localized("Edit")))
+        let format = section(writingString("format"))
+        WritingWindow.addCommands(to: format)
+        let source = addViewCommands(to: section(localized("View")))
+        writingItems = saving + [replace] + menu.items.filter { $0.submenu === format } + source
+        writerCommands =
+            format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [source[0]] + saving
+        for item in writingItems { item.isHidden = true }
+        addGoCommands(to: section(localized("Go")))
+        reviewItem = menu.addItem(withTitle: localized("Review"), action: nil, keyEquivalent: "")
+        reviewItem.submenu = reviewMenu
+        reviewItem.isEnabled = false
+        reviewMenu.delegate = self
+        let window = section(localized("Window"))
+        window.addItem(
+            withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: localized("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(
+            withTitle: localized("Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)),
+            keyEquivalent: "")
+        NSApp.windowsMenu = window
+        let help = section(ProblemReporter.helpTitle)
+        help.addItem(
+            withTitle: welcomeString("title"), action: #selector(gettingStarted), keyEquivalent: ""
+        ).target = self
+        help.addItem(.separator())
+        ProblemReporter.shared.addItems(to: help)
+        NSApp.helpMenu = help
+        return menu
+    }
+
+    private func addApplicationCommands(to app: NSMenu, name: String) {
         app.addItem(
             withTitle: String(format: localized("About %@"), name),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
@@ -699,7 +733,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(
             withTitle: String(format: localized("Quit %@"), name), action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
-        let file = section(localized("File"))
+    }
+
+    /// Returns Save, Save As and Revert, which only apply while editing.
+    private func addFileCommands(to file: NSMenu) -> [NSMenuItem] {
         fileMenu = file
         file.delegate = self
         file.addItem(withTitle: writingString("new"), action: #selector(newMarkdown(_:)), keyEquivalent: "n").target =
@@ -763,7 +800,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let printItem = file.addItem(
             withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
         printItem.image = NSImage(systemSymbolName: "printer", accessibilityDescription: nil)
-        let edit = section(localized("Edit"))
+        return [save, saveAs, revert]
+    }
+
+    /// Returns Find and Replace, which only applies while editing.
+    private func addEditCommands(to edit: NSMenu) -> NSMenuItem {
         edit.delegate = self
         undoItem = edit.addItem(withTitle: localized("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
         redoItem = edit.addItem(withTitle: localized("Redo"), action: Selector(("redo:")), keyEquivalent: "z")
@@ -797,10 +838,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let useSelection = edit.addItem(
             withTitle: localized("Use Selection for Find"), action: find.action, keyEquivalent: "e")
         useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
-        let format = section(writingString("format"))
-        WritingWindow.addCommands(to: format)
-        writingItems = [save, saveAs, revert, replace] + menu.items.filter { $0.submenu === format }
-        let view = section(localized("View"))
+        return replace
+    }
+
+    /// Returns the source switch and its separator, which only apply while editing.
+    private func addViewCommands(to view: NSMenu) -> [NSMenuItem] {
         view.delegate = self
         preferences.addItems(to: view)
         view.addItem(.separator())
@@ -811,12 +853,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sourceItem.keyEquivalentModifierMask = [.command, .shift]
         let writingSeparator = NSMenuItem.separator()
         view.addItem(writingSeparator)
-        writingItems += [sourceItem, writingSeparator]
-        writerCommands =
-            format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [
-                sourceItem, save, saveAs, revert,
-            ]
-        for item in writingItems { item.isHidden = true }
         #if !APP_STORE
             let changes = view.addItem(
                 withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)),
@@ -863,7 +899,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: localized("Toggle Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)),
             keyEquivalent: "f"
         ).keyEquivalentModifierMask = [.control, .command]
-        let go = section(localized("Go"))
+        return [sourceItem, writingSeparator]
+    }
+
+    private func addGoCommands(to go: NSMenu) {
         go.delegate = self
         for (index, destination) in ReaderWorkspaceDestination.allCases.enumerated() {
             if destination == .reviews && !ReaderDistribution.current.supportsExternalTools { continue }
@@ -885,27 +924,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let forward = go.addItem(
             withTitle: localized("Forward"), action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "]")
         forward.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
-        reviewItem = menu.addItem(withTitle: localized("Review"), action: nil, keyEquivalent: "")
-        reviewItem.submenu = reviewMenu
-        reviewItem.isEnabled = false
-        reviewMenu.delegate = self
-        let window = section(localized("Window"))
-        window.addItem(
-            withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: localized("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        window.addItem(.separator())
-        window.addItem(
-            withTitle: localized("Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)),
-            keyEquivalent: "")
-        NSApp.windowsMenu = window
-        let help = section(ProblemReporter.helpTitle)
-        help.addItem(
-            withTitle: welcomeString("title"), action: #selector(gettingStarted), keyEquivalent: ""
-        ).target = self
-        help.addItem(.separator())
-        ProblemReporter.shared.addItems(to: help)
-        NSApp.helpMenu = help
-        return menu
     }
 }
 
