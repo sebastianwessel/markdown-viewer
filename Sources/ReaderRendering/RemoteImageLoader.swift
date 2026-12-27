@@ -6,34 +6,48 @@ enum RemoteImageLoader {
 
     typealias Request = (url: URL, attachment: MediaAttachment, range: NSRange)
 
+    private static let concurrentFetches = 4
+
     /// Fetch each URL once per document, including failures. Repeated images
     /// can have different alt text, so never share their mutable NSImage labels.
+    /// A few downloads run together so one slow host can't hold back the rest.
     @MainActor
     static func fill(
-        _ requests: [Request], fetch: (URL) async -> NSImage? = load, didInstall: (NSRange) -> Void
+        _ requests: [Request], fetch: (@Sendable (URL) async -> NSImage?)? = nil, didInstall: (NSRange) -> Void
     ) async {
+        let session = fetch == nil ? session() : nil
+        defer { session?.invalidateAndCancel() }
+        let fetch = fetch ?? { url in await load(url, in: session) }
         var groups = Dictionary(grouping: requests, by: \.url)
-        for request in requests {
-            guard !Task.isCancelled else { return }
-            guard let group = groups.removeValue(forKey: request.url), let image = await fetch(request.url) else {
-                continue
+        var seen = Set<URL>()
+        var pending = requests.map(\.url).filter { seen.insert($0).inserted }.makeIterator()
+        await withTaskGroup(of: (URL, NSImage?).self) { downloads in
+            func start() {
+                guard !Task.isCancelled, let url = pending.next() else { return }
+                downloads.addTask {
+                    let image = await fetch(url)
+                    return (url, Task.isCancelled ? nil : image)
+                }
             }
-            for (index, item) in group.enumerated() {
-                guard !Task.isCancelled else { return }
-                guard let instance = index == 0 ? image : image.copy() as? NSImage else { continue }
-                item.attachment.install(instance)
-                didInstall(item.range)
+            for _ in 0..<concurrentFetches { start() }
+            while let (url, image) = await downloads.next() {
+                start()
+                guard let image, let group = groups.removeValue(forKey: url) else { continue }
+                for (index, item) in group.enumerated() {
+                    guard !Task.isCancelled else { return }
+                    guard let instance = index == 0 ? image : image.copy() as? NSImage else { continue }
+                    item.attachment.install(instance)
+                    didInstall(item.range)
+                }
             }
         }
     }
 
-    static func load(_ url: URL) async -> NSImage? {
+    /// The App Store edition never creates a network session.
+    static func session() -> URLSession? {
         #if APP_STORE
-            // Keep the accessible alternative text in both the sandboxed reader
-            // and its Quick Look extension without creating a network session.
             return nil
         #else
-            guard allows(url) else { return nil }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 15
             configuration.timeoutIntervalForResource = 30
@@ -41,8 +55,17 @@ enum RemoteImageLoader {
             configuration.httpCookieStorage = nil
             configuration.urlCredentialStorage = nil
             configuration.urlCache = nil
-            let session = URLSession(configuration: configuration, delegate: ImageRedirects(), delegateQueue: nil)
-            defer { session.invalidateAndCancel() }
+            return URLSession(configuration: configuration, delegate: ImageRedirects(), delegateQueue: nil)
+        #endif
+    }
+
+    static func load(_ url: URL, in session: URLSession?) async -> NSImage? {
+        #if APP_STORE
+            // Keep the accessible alternative text in both the sandboxed reader
+            // and its Quick Look extension without creating a network session.
+            return nil
+        #else
+            guard let session, allows(url) else { return nil }
             do {
                 let (bytes, response) = try await session.bytes(from: url)
                 guard accepts(response) else { return nil }

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import os
 
 @testable import ReaderRendering
 
@@ -84,15 +85,15 @@ final class ReaderImageTests: XCTestCase {
             """
         let document = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
         let requests = document.downloads
-        var calls: [String] = []
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
         var installed: [NSRange] = []
         await RemoteImageLoader.fill(
             requests,
             fetch: { url in
-                calls.append(url.lastPathComponent)
+                calls.withLock { $0.append(url.lastPathComponent) }
                 return url.lastPathComponent == "a.png" ? nil : NSImage(size: NSSize(width: 50, height: 30))
             }, didInstall: { installed.append($0) })
-        XCTAssertEqual(calls, ["a.png", "b.png"])
+        XCTAssertEqual(calls.withLock { $0.sorted() }, ["a.png", "b.png"])
         XCTAssertEqual(installed, requests.filter { $0.url.lastPathComponent == "b.png" }.map(\.range))
         XCTAssertEqual(requests.compactMap { $0.attachment.resolvedImage?.accessibilityDescription }, ["B", "D"])
         XCTAssertEqual(requests.compactMap { $0.attachment.image?.accessibilityDescription }, ["A", "B", "C", "D"])
