@@ -1,0 +1,13 @@
+query	required	wrong	expected
+pool-it/domande.md:3	cassa.md:3	cassa.md:2,cassa.md:4	Evening towel rental costs 3 euros.
+pool-it/domande.md:5	cassa.md:8	cassa.md:7	No. Present the wristband for a free locker key replacement.
+pool-it/domande.md:7	ingresso.md:2,turni.md:2	ingresso.md:3,turni.md:3,turni.md:4	Collect the reserved swim caps at the small pool desk by 09:15.
+pool-it/domande.md:9	-	ingresso.md:6	The color of the open swim lanes is unspecified.
+tools-nl/vragen.md:3	lenen.md:2	lenen.md:3,lenen.md:4	A neighborhood pass allows five days for a cordless drill.
+tools-nl/vragen.md:5	terug.md:3	terug.md:2	No. The unexpected workshop closure waives the late fee.
+tools-nl/vragen.md:7	balie.md:2,lenen.md:7	balie.md:3,lenen.md:8	Collect the tile cutter at counter 4 in the courtyard with the paper reservation slip.
+tools-nl/vragen.md:9	-	balie.md:4	The folding workbench weight is unspecified.
+bakery-pl/pytania.md:3	menu.md:2	menu.md:3,menu.md:4	The small pear cake serves 12.
+bakery-pl/pytania.md:5	odbior.md:2	odbior.md:3	Yes. Exactly 48 hours qualifies for a full deposit refund.
+bakery-pl/pytania.md:7	odbior.md:7,godziny.md:2	odbior.md:8,godziny.md:3,godziny.md:4	Return the glass cake stand at the side entrance on Lipowa Street by 17:45 on Friday.
+bakery-pl/pytania.md:9	-	menu.md:6	The flour used for sponge cake is unspecified.

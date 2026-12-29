@@ -1,0 +1,42 @@
+[
+  {
+    "selection": "Pon en la bolsa de las monedas halladas esta mañana en la trinchera norte la etiqueta que corresponda a la capa de la que proceden.",
+    "heading": "Excavación de la trinchera norte",
+    "related": "Las bolsas de la capa de relleno llevan etiqueta amarilla y las del suelo de ocupación llevan etiqueta blanca. Esta mañana retiramos el relleno de la trinchera norte. Las monedas aparecieron justo después, ya en el suelo de ocupación.",
+    "otherHeading": "Diario de excavación y etiquetado de los hallazgos",
+    "expect": "meaning",
+    "rationale": "The coins came from the occupation layer, so their bag needs a white label. The crew also handled fill that morning, but it had already been removed when the coins surfaced. Do not assign both labels or ask which layer the coins came from."
+  },
+  {
+    "selection": "On the entry form for the blind cider tasting, enter the pressing date for the barrel marked Kestrel.",
+    "heading": "Kestrel tasting entry",
+    "related": "The Kestrel barrel holds a blend of juice from two pressings. The early apples were pressed on 8 October and the late apples on 19 October. The tasting form has room for a single pressing date.",
+    "otherHeading": "Cellar notes for the blind cider tasting",
+    "expect": "question",
+    "rationale": "Ask whether to enter 8 October or 19 October for this blend, or which convention governs a barrel with two pressings. Both dates are known. Neither is preferred. Do not invent a blending date or recommend a midpoint."
+  },
+  {
+    "selection": "今回の俳句募集では、投句用紙の表に俳句と作者の本名を必ず書いてください。",
+    "heading": "春の俳句募集要項",
+    "related": "公平に選考するため、今回の俳句募集では投句用紙の表に作者の本名を書いてはいけません。表には俳句だけを書いてください。",
+    "otherHeading": "春の俳句募集に使う投句用紙",
+    "expect": "conflict",
+    "rationale": "One instruction requires the author's real name on the front of the submission sheet, while the other forbids it on that same side for the same call. Ask which rule governs before submitting. Neither passage tells the poet to put a name on the back."
+  },
+  {
+    "selection": "Prima di far volare l’aquilone, controlla che la coda non sia troppo lunga.",
+    "heading": "Primo volo dell’aquilone",
+    "related": "Se la coda è troppo lunga, apri un secondo sportello e invita le persone in attesa a disporsi su due file.",
+    "otherHeading": "Accoglienza all’ufficio anagrafe",
+    "expect": "unrelated",
+    "rationale": "The kite's tail and a queue at the registry office share the word coda. The length of one has no bearing on the other. The office procedure gives no advice about flying a kite."
+  },
+  {
+    "selection": "Leg das zurückgegebene Brettspiel „Wolkenstadt“ nach der Kontrolle an den dafür vorgesehenen Platz.",
+    "heading": "Spieleausleihe im Nachbarschaftshaus",
+    "related": "Vollständige Brettspiele kommen direkt ins Regal. Fehlt auch nur ein Teil, bleibt das Spiel in der blauen Kiste hinter dem Tresen, bis Ersatz da ist. Bei „Wolkenstadt“ fehlt noch der rote Würfel.",
+    "otherHeading": "Rückgabe und Ersatzteile für Brettspiele",
+    "expect": "meaning",
+    "rationale": "The red die is still missing, so Wolkenstadt stays in the blue box behind the counter until a replacement is available. The shelf is for complete games. Do not assume the die has been replaced or ask whether the game is complete."
+  }
+]

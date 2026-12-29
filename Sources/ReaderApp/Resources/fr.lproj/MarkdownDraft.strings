@@ -1,0 +1,4 @@
+"invalidFile" = "Choisissez un fichier Markdown local avec l’extension .md, .markdown, .mdown ou .mkd.";
+"invalidEncoding" = "Le fichier Markdown doit être encodé en UTF-8.";
+"tooLarge" = "Le fichier Markdown dépasse la limite de 32 Mio.";
+"conflict" = "Le fichier a changé, a été supprimé ou existe déjà. Utilisez Enregistrer sous pour conserver vos modifications sous un autre nom.";

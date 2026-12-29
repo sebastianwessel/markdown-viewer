@@ -19,7 +19,21 @@ extension PullUpdateGit {
     #if !APP_STORE
         static func send(_ preview: PullUpdatePreview, commit: String, cli: URL, run: (Process) throws -> Void) throws {
             guard GitInspection.isCommitID(commit), commit != preview.head else { throw PullUpdateError.updateChanged }
-            try GitHubGitTransport.withProcess(root: preview.root, repository: preview.repository, cli: cli) {
+            try send(
+                root: preview.root, repository: preview.repository, branch: preview.branch,
+                expected: preview.expectedRemoteTip, commit: commit, cli: cli, run: run)
+        }
+
+        /// Both ordinary edits and a verified, isolated resolution use the same
+        /// advertised-tip check. Their commit and tree verifiers remain separate.
+        static func send(
+            root: URL, repository: String, branch: String, expected: String, commit: String, cli: URL,
+            run: (Process) throws -> Void
+        ) throws {
+            guard GitInspection.isCommitID(commit), GitInspection.isCommitID(expected),
+                commit != expected, expected.utf8.count == commit.utf8.count
+            else { throw PullUpdateError.updateChanged }
+            try GitHubGitTransport.withProcess(root: root, repository: repository, cli: cli) {
                 process, scratch, objects, endpoint in
                 let manager = FileManager.default
                 // A normal fast-forward push can also recreate a deleted branch or advance a
@@ -42,11 +56,11 @@ extension PullUpdateGit {
                 else { throw PullUpdateError.unsafeCheckout }
                 process.environment?["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = objects
                 process.environment?["MDVIEWER_COMMIT"] = commit
-                process.environment?["MDVIEWER_REF"] = "refs/heads/" + preview.branch
-                process.environment?["MDVIEWER_PARENT"] = preview.expectedRemoteTip
+                process.environment?["MDVIEWER_REF"] = "refs/heads/" + branch
+                process.environment?["MDVIEWER_PARENT"] = expected
                 process.arguments?.append(contentsOf: [
                     "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--",
-                    endpoint, commit + ":refs/heads/" + preview.branch,
+                    endpoint, commit + ":refs/heads/" + branch,
                 ])
                 try run(process)
                 guard process.terminationStatus == 0 else { throw GitHubReviewError.uncertain }

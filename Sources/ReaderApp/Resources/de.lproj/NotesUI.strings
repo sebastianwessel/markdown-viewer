@@ -2,6 +2,7 @@
 "Open a document in Files to start commenting." = "Öffne unter „Dateien“ ein Dokument zum Kommentieren.";
 "Select text and choose Comment or press ⇧⌘M." = "Markiere Text und wähle „Kommentar“ oder drücke ⇧⌘M.";
 "Select the replacement text, then click the link button." = "Markiere die neue Textstelle und klicke auf das Kettensymbol.";
+"Check passage" = "Text prüfen";
 "Remove Highlight…" = "Markierung entfernen…";
 "Delete Comment…" = "Kommentar löschen…";
 "Show in Document" = "Im Dokument zeigen";

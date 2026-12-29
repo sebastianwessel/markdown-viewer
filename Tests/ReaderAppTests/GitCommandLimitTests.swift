@@ -47,20 +47,25 @@
             XCTAssertEqual(process.terminationStatus, 1)
         }
 
-        func testTimeoutStillAppliesWhenChildClosesOutputAndIgnoresTermination() async throws {
+        func testTimeoutStillAppliesWhenChildClosesOutputAndIgnoresTermination() throws {
             let (git, root) = try command(
                 """
                 trap '' TERM
-                echo $$ >pid
                 exec 1>&-
+                echo $$ >pid
                 exec /bin/sleep 12
                 """, timeout: .milliseconds(500))
-            let start = ContinuousClock.now
+            let process = Process()
+            process.currentDirectoryURL = root
+            process.executableURL = root.appendingPathComponent("git-fixture")
             do {
-                _ = try await git.changes(in: root)
+                _ = try git.runBounded(process)
                 XCTFail("Expected timeout")
             } catch GitInspectionError.failed {}
-            XCTAssertLessThan(start.duration(to: .now), .seconds(4))
+            // A natural exit followed by a late timeout error must fail.
+            XCTAssertFalse(process.isRunning)
+            XCTAssertEqual(process.terminationReason, .uncaughtSignal)
+            XCTAssertEqual(process.terminationStatus, SIGKILL)
             assertReaped(try childPID(root))
         }
 
@@ -69,21 +74,22 @@
                 """
                 trap '' TERM
                 echo $$ >pid
-                exec /bin/sleep 12
-                """)
+                /bin/sleep 12
+                echo yes >completed
+                """, timeout: .seconds(30))
             let work = Task.detached { try await git.changes(in: root) }
             defer { work.cancel() }
-            for _ in 0..<150 where (try? childPID(root)) == nil {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+            while (try? childPID(root)) == nil && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
             let pid = try childPID(root)
-            let start = ContinuousClock.now
             work.cancel()
             do {
                 _ = try await work.value
                 XCTFail("Expected cancellation")
             } catch is CancellationError {}
-            XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("completed").path))
             assertReaped(pid)
         }
 

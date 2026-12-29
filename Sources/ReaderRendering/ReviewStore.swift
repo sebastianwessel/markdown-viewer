@@ -50,17 +50,41 @@ public struct ReviewStore: Sendable {
         try documents(in: root, directory: directory)
     }
 
+    /// A removed document can still own private comments. URL resolution
+    /// alone can miss a newly linked ancestor when the leaf is missing.
+    /// Walk up through missing components to verify the nearest existing
+    /// ancestor. lstat also catches a dangling final link.
+    package static func isPinned(_ url: URL) -> Bool {
+        guard url.isFileURL, url.standardizedFileURL.path == url.path else { return false }
+        var candidate = url
+        var info = stat()
+        while lstat(candidate.path, &info) == -1 {
+            guard errno == ENOENT, candidate.pathComponents.count > 1 else { return false }
+            candidate.deleteLastPathComponent()
+        }
+        return info.st_mode & S_IFMT != S_IFLNK && candidate.resolvingSymlinksInPath().path == candidate.path
+    }
+
     static func documents(in root: URL, directory: URL) throws -> [URL] {
+        var results: [URL] = []
+        try forEachDocument(in: root, directory: directory) { url, _ in results.append(url) }
+        return results.sorted { $0.path < $1.path }
+    }
+
+    /// Browsing the collection can consume the notes already decoded for the
+    /// folder index without opening every local record a second time.
+    package static func forEachDocument(
+        in root: URL, directory: URL = Self.directory, _ visit: (URL, [ReviewNote]) -> Void
+    ) throws {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: nil,
                 options: .skipsHiddenFiles)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return []
+            return
         }
         let folder = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        var results: [URL] = []
         for file in files where file.pathExtension == "json" {
             try Task.checkCancellation()
             // Discovery is best effort. One damaged or concurrently removed
@@ -68,11 +92,10 @@ public struct ReviewStore: Sendable {
             guard let record = try? read(file), !record.notes.isEmpty else { continue }
             let candidate = URL(fileURLWithPath: record.path, isDirectory: false)
             guard candidate.pathComponents.starts(with: folder), candidate.pathComponents.count > folder.count,
-                candidate.standardizedFileURL.resolvingSymlinksInPath().path == record.path
+                candidate.path == record.path, isPinned(candidate)
             else { continue }
-            results.append(candidate)
+            visit(candidate, record.notes)
         }
-        return results.sorted { $0.path < $1.path }
     }
 
     private static func read(_ file: URL) throws -> Record? {
@@ -112,11 +135,14 @@ public struct ReviewStore: Sendable {
             var known = Set(notes.map(\.id))
             for var note in imported where known.insert(note.id).inserted {
                 try note.anchor.prepareForImport()
+                note.author = .imported
                 note.intent = .note
                 note.source = nil
                 note.resolved = false
                 note.isDocument = false
                 note.relatedID = nil
+                note.topic = nil
+                note.acceptedSuggestion = nil
                 notes.append(note)
             }
         }
@@ -131,6 +157,30 @@ public struct ReviewStore: Sendable {
             try change(&notes)
             try write(notes)
             return notes
+        }
+    }
+
+    /// Validate every selected record under the shared writer lock before
+    /// replacing any file. An I/O error can still interrupt a multi-file
+    /// change, so callers reload all affected documents on either outcome.
+    package static func setTopic(_ topic: String?, for selected: [URL: [ReviewNote]]) throws {
+        guard let first = selected.keys.first else { throw CocoaError(.fileWriteUnknown) }
+        try ReviewStore(pinnedDocument: first).withLock {
+            var pending: [(URL, Data)] = []
+            for (document, expected) in selected {
+                guard isPinned(document) else { throw CocoaError(.fileReadNoPermission) }
+                let store = ReviewStore(pinnedDocument: document)
+                var notes = try store.load()
+                let positions = Dictionary(uniqueKeysWithValues: notes.indices.map { (notes[$0].id, $0) })
+                for original in expected {
+                    guard let index = positions[original.id], notes[index] == original else {
+                        throw CocoaError(.fileWriteFileExists)
+                    }
+                    notes[index].topic = topic
+                }
+                pending.append((store.url, try store.encoded(notes)))
+            }
+            for (url, data) in pending { try data.write(to: url, options: .atomic) }
         }
     }
 

@@ -1,0 +1,12 @@
+"explain" = "Explain this choice";
+"scope" = "Only this passage in three versions";
+"task" = "Explain how the two edits affect readers. What should the team decide? Suggest wording for each option.";
+"original" = "Original";
+"proposed" = "Pull request";
+"team" = "Target branch";
+"interpretation" = "Assistant’s interpretation";
+"ifProposed" = "If we keep the proposal";
+"ifTeam" = "If we keep the team’s rule";
+"edit" = "Edit as a private draft";
+"unverified" = "I couldn’t verify the explanation against both versions. Compare the passages or try again.";
+"reviewConflict" = "Review conflict";

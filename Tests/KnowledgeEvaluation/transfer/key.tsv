@@ -1,0 +1,10 @@
+query	required	wrong	expected
+costume-en/questions.md:3	rentals.md:2	rentals.md:3	Seven days.
+costume-en/questions.md:5	rentals.md:6,wardrobe.md:2	wardrobe.md:3	Stage door by 22:15.
+costume-en/questions.md:7	-	rentals.md:2,rentals.md:3	No fee specified.
+courier-de/questions.md:3	abholung.md:3	abholung.md:2	16:00.
+courier-de/questions.md:5	abholung.md:6,nachweis.md:2	nachweis.md:3	Rear entrance with collection slip.
+courier-de/questions.md:7	-	nachweis.md:6	No deposit specified.
+radio-es/questions.md:3	programa.md:3	programa.md:2	Eight minutes.
+radio-es/questions.md:5	programa.md:6,equipo.md:2	equipo.md:3	Production folder and sound coordinator.
+radio-es/questions.md:7	-	equipo.md:6	No price specified.

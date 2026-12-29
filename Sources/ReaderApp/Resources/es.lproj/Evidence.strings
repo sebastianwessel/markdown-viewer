@@ -1,0 +1,11 @@
+"compare" = "Comparar pasajes";
+"expand" = "Ampliar vista previa";
+"context" = "Mostrar contexto";
+"review" = "En revisión";
+"related" = "Pasaje relacionado";
+"previous" = "Pasaje anterior";
+"next" = "Pasaje siguiente";
+"position" = "Pasaje %1$ld de %2$ld";
+"definition" = "Definición";
+"read" = "Leer documento";
+"controls" = "Arrastra o usa las flechas para desplazarte. Pulsa + o − para cambiar el zoom, 0 para ver todo y Retorno para leer el pasaje seleccionado.";

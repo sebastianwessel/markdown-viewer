@@ -135,6 +135,31 @@ final class ReaderTypographyTests: XCTestCase {
     }
 
     @MainActor
+    func testStackedLabelsUseTheAvailableWidthWithoutSqueezingValues() throws {
+        let document = try MarkdownDocument(
+            source: """
+                | Owner | Due date | Conditions |
+                | --- | --- | --- |
+                | Tori | Tuesday | Send a copy to the coordinator. |
+                """, directory: FileManager.default.temporaryDirectory)
+        let table = try XCTUnwrap(document.tableRanges.first)
+        let row = try XCTUnwrap(
+            document.text.attribute(
+                ReaderTextStyle.tableRow, at: table.location, effectiveRange: nil) as? ReaderTableRow)
+        let width: CGFloat = 320
+        let scale = CGFloat(ReaderTextSize.extraLarge.rawValue) / ReaderTextStyle.bodySize
+        let usable = width - 2 * ReaderTextSize.extraLarge.columnInsets(for: width).width
+        let labels = try XCTUnwrap(row.geometry(width: usable, scale: scale).labels)
+        for heading in row.table.headings {
+            let ink = (heading as NSString).size(withAttributes: [.font: labels.font])
+            XCTAssertGreaterThanOrEqual(labels.width, ink.width)
+        }
+        let narrow = try XCTUnwrap(row.geometry(width: usable / 2, scale: scale).labels)
+        XCTAssertGreaterThanOrEqual(usable / 2 - narrow.inset - narrow.valueStart, narrow.width)
+        XCTAssertNil(row.geometry(width: 720, scale: 1).labels)
+    }
+
+    @MainActor
     func testSparseTablesKeepEmptyRowsColumnsAndCellBreaks() throws {
         let doc = try MarkdownDocument(source: "| A | B |\n|---|---|\n|   |   |\n| x<br>y |  |\n|   |   |\n\nTail",
                                        directory: FileManager.default.temporaryDirectory)
@@ -142,6 +167,6 @@ final class ReaderTypographyTests: XCTestCase {
         let rows = doc.text.attributedSubstring(from: table).string
         XCTAssertEqual(rows, "\tA\tB\n\t\t\n\tx\u{2028}y\t\n\t\t\n")
         let marker = try XCTUnwrap(doc.text.attribute(ReaderTextStyle.tableRow, at: table.location, effectiveRange: nil) as? ReaderTableRow)
-        XCTAssertNotNil(marker.geometry(width: 720, scale: 1).labelGutter)
+        XCTAssertNotNil(marker.geometry(width: 720, scale: 1).labels)
     }
 }

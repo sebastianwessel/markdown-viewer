@@ -1,0 +1,13 @@
+"share" = "Prepare PR comment…";
+"changed" = "The passage or comment has changed, or the document can’t be opened. Check the original and try again.";
+"busy" = "Finish your current message before starting a new discussion.";
+"open" = "Read the changes and join the discussion.";
+"create" = "Review your changes together before asking the team.";
+"update" = "Check your changes and update your existing request.";
+"collect" = "Start from a question or prepare feedback for the team.";
+"propose" = "What needs to change? Suggest wording for the affected passages and flag any open questions.";
+"discuss" = "Summarize what matters and suggest how I could respond.";
+"quotes" = "Use these saved quotations and comments to explain what needs clarifying and draft a reply. The original text may have changed.";
+"saveCreate" = "Save & Review for a New Pull Request…";
+"saveUpdate" = "Save & Review for an Update…";
+"saveFirst" = "Saves all edits in %@ on this Mac. You choose what to share next.";

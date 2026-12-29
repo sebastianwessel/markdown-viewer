@@ -1,0 +1,5 @@
+"rename" = "名前を変更…";
+"trash" = "ゴミ箱に入れる";
+"copyPath" = "パス名をコピー";
+"keyboardHelp" = "Markdownを選択すると閲覧できます。ReturnでローカルのMarkdownファイル名を変更したり、Mermaid図をプレビューしたりできます。⌥⌘Cでパスをコピーします。";
+"shortcutsUnavailable" = "ファイルを開けません。「すべてのファイル」を選択してください。";

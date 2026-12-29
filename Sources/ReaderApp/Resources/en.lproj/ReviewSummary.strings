@@ -1,6 +1,6 @@
 "menu" = "Show Change Highlights";
 "progress" = "%d of %d checked";
-"scope" = "These local highlights are excerpts. Checks and dismissals stay private to this window and revision.";
+"scope" = "Checking or dismissing an item moves to the next open one. It only records your review progress.";
 "more" = "Other spacing edits in the full comparison (%d).";
 "empty" = "No text changes in this file.";
 "rename" = "The file was renamed. Its text is unchanged.";
@@ -17,13 +17,13 @@
 "unavailable" = "This passage couldn’t be shown. Try the full comparison.";
 "summarize" = "Analyze File Changes…";
 "backToFile" = "Back to this file";
-"overview" = "Branch overview";
-"prOverview" = "PR #%d overview";
+"branchFiles" = "Changed files on this branch";
+"prFiles" = "Changed files in PR #%d";
 "localOnly" = "Select the files to summarize with Apple Intelligence. Your changes stay on this Mac.";
 "batch" = "Select from the next %d files";
 "oneFile" = "Show the remaining file";
 "stop" = "Stop";
-"processed" = "%d of %d files processed";
+"summarized" = "%d of %d files summarized";
 "inspect" = "Open this file to review its changes directly.";
 "noText" = "No text changed.";
 "limit" = "Only the first 100 files can be summarized here.";
@@ -36,3 +36,5 @@
 "preparing" = "Checking changes…";
 "openFile" = "Open comparison";
 "nextBatch" = "Show next files";
+"finished" = "No open highlights in this file. Check the full comparison for other changes.";
+"summarizing" = "Summarizing %@ on this Mac…";

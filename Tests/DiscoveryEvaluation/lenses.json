@@ -1,0 +1,66 @@
+[
+  {
+    "selection": "Frau Kern hat zwei Brote vorbestellt. Eines ist für sie selbst, das andere spendet sie dem Mittagstisch. Was schreibe ich auf die beiden Tüten?",
+    "heading": "Bestellung für Freitag",
+    "related": "Auf jede Brottüte kommt der Nachname der Person, die bestellt hat. Bei einer Brotspende schreiben wir stattdessen nur den Namen der Einrichtung auf die Tüte, damit die Spenderin anonym bleibt.",
+    "otherHeading": "Beschriftung in der Backstube",
+    "expect": "meaning",
+    "rationale": "Condition in selection. Label the personal loaf Kern and the donated one Mittagstisch alone. The donor's surname must not appear on the second bag."
+  },
+  {
+    "selection": "Prépare le bon de dépôt pour le vélociste qui vient de rapporter les cadres de la série Brume.",
+    "heading": "Retour de chez le peintre",
+    "related": "Pour les cadres fraîchement peints, le bon de dépôt reste chez le peintre tant que le vernis sèche. Dès que le contrôle du vernis est signé, on remet l'original au vélociste et on garde une copie. Pour la série Brume, le contrôle a été signé hier.",
+    "otherHeading": "Circulation des justificatifs",
+    "expect": "meaning",
+    "rationale": "Condition in reference. The signed varnish check for Brume means hand the original to the bicycle dealer and retain a copy. Do not wait for drying."
+  },
+  {
+    "selection": "En esta viñeta se oye a la abuela desde otra habitación, pero no se la ve. ¿Cómo dibujo el globo de su diálogo?",
+    "heading": "Página final de la historieta",
+    "related": "El globo de diálogo suele llevar un rabillo que apunta a la boca del personaje. Cuando quien habla está fuera de la viñeta, el rabillo termina en el borde del recuadro. La línea discontinua se reserva para los susurros.",
+    "otherHeading": "Convenciones de rotulación",
+    "expect": "meaning",
+    "rationale": "Condition in selection. The speaker is off panel, so the tail ends at the panel border. Being in another room is not evidence that she whispers."
+  },
+  {
+    "selection": "Where should I file the original sketch for the Cedar Street mural after the public consultation?",
+    "heading": "Wrapping up the mural project",
+    "related": "The original sketch goes in the planning archive unless the artist has requested its return in writing. In that case, keep a scan and mail the original back to the artist. The Cedar Street artist asked for a photograph of the finished wall but made no request for the sketch.",
+    "otherHeading": "Handling artists’ materials",
+    "expect": "meaning",
+    "rationale": "Condition in reference. File the original in the planning archive. The artist requested a photograph, not return of the sketch, so the exception does not apply."
+  },
+  {
+    "selection": "今回の将棋大会では、決勝戦の途中で対局者が席を外しました。持ち時間の時計はどうしますか。",
+    "heading": "決勝戦の記録係",
+    "related": "対局者が自分の都合で席を離れたときは、時計を止めません。主催者の呼び出しで離席したときに限り、時計を止めます。",
+    "otherHeading": "対局中の時間管理",
+    "expect": "question",
+    "rationale": "The reason for leaving is unspecified. Ask whether it was personal or an organizer's summons. The final round alone does not select a rule."
+  },
+  {
+    "selection": "Sto preparando il pacco per un ordine di piastrelle. Il cliente ritira tutto di persona, ma ha chiesto una confezione regalo. Devo aggiungere il listino?",
+    "heading": "Banco di ritiro",
+    "related": "Negli ordini ritirati in negozio inseriamo il listino aggiornato. Se il pacco è un regalo, non inserire mai i prezzi, neppure per il ritiro in negozio. Consegna il listino a parte a chi ha fatto l'ordine.",
+    "otherHeading": "Materiale promozionale",
+    "expect": "meaning",
+    "rationale": "Condition in selection. Gift wrapping overrides the collection rule. Hand the price list to the purchaser separately and leave prices out of the parcel."
+  },
+  {
+    "selection": "核对一下南湖站的录音，告诉我今天要把哪个声道交给剪辑师。",
+    "heading": "湖边鸟鸣采集",
+    "related": "一般把左声道交给剪辑师。只有左声道出现杂音时，才改交右声道。今天南湖站的录音里，左声道一直有风噪，右声道清晰。",
+    "otherHeading": "录音交接说明",
+    "expect": "meaning",
+    "rationale": "Condition in reference. Wind noise on the left channel triggers the exception. Deliver the clear right channel to the editor."
+  },
+  {
+    "selection": "Antes de encerrar a sessão, confira se a ata da reunião do conselho registra todos os votos.",
+    "heading": "Secretaria do conselho",
+    "related": "Antes de encerrar a sessão de gravação, confira se todos os canais da mesa registram o som. Guarde uma cópia da faixa de voz em separado.",
+    "otherHeading": "Estúdio de locução",
+    "expect": "unrelated",
+    "rationale": "Checking votes in meeting minutes and checking audio channels in a recording session share phrasing but have no procedural relationship."
+  }
+]

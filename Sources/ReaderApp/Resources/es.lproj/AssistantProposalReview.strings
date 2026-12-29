@@ -1,0 +1,11 @@
+"title" = "Revisar cambios…";
+"all" = "Todos los cambios";
+"selected" = "Seleccionados (%ld)";
+"hint" = "Cada archivo seleccionado se abre como borrador sin guardar. Puedes deshacer los cambios en cada archivo antes de guardar.";
+"apply" = "Abrir borradores (%ld)";
+"excerpts" = "Pasajes seleccionados";
+"line" = "Línea %ld";
+"scope" = "Solo se incluirán los cambios seleccionados. Aún no se enviará nada.";
+"include" = "Incluir cambios";
+"separator" = "También cambia el separador entre los números.";
+"draft" = "Abrir borrador";

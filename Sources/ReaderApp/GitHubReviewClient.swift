@@ -2,10 +2,19 @@ import Foundation
 
 enum GitHubReviewError: String, Error {
     case missingCLI, signIn, noOrigin, unsupportedOrigin, noCommit, noPull, missingRevisions, stale, pending,
-        cannotRead,
+        cannotRead, missingGit, offline, insufficientAccess, rateLimited, notFound,
         tooLarge, uncertain, checkpoint, rejected
 
     var message: String { gitHubReviewString(rawValue) }
+
+    /// Only for a read or a failed check before sending. An unconfirmed write
+    /// always has its own recovery path.
+    static func retryableReadMessage(_ error: Error) -> String? {
+        guard let failure = error as? Self,
+            [.offline, .rateLimited, .cannotRead, .signIn, .insufficientAccess].contains(failure)
+        else { return nil }
+        return failure.message
+    }
 
     func message(for number: Int?) -> String {
         guard self == .missingRevisions, let number, number > 0 else { return message }
@@ -36,6 +45,8 @@ actor GitHubReviewClient {
         let state: String
         let head: Branch
         let base: Branch
+        struct Author: Decodable, Equatable { let login: String }
+        var user: Author? = nil
 
         func belongs(to repository: String) -> Bool {
             number > 0 && base.repo?.name.lowercased() == repository.lowercased()
@@ -62,6 +73,12 @@ actor GitHubReviewClient {
     }
 
     private struct Review: Decodable {
+        enum CodingKeys: String, CodingKey {
+            case state, user, id
+            case commit = "commit_id"
+        }
+        let id: Int?
+        let commit: String?
         let state: String
         let user: User?
     }
@@ -100,19 +117,30 @@ actor GitHubReviewClient {
     func origin() throws -> String {
         // --get returns only the last URL, which can differ from Git's fetch
         // destination. Multiple destinations aren't a single review target.
-        guard let remote = try? git(["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]),
-            !remote.isEmpty
-        else { throw GitHubReviewError.noOrigin }
+        let remote = try requiredGit(
+            ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"], missing: .noOrigin)
         guard let repository = Self.repository(remote) else { throw GitHubReviewError.unsupportedOrigin }
         return repository
     }
 
     func checkout() throws -> (repository: String, head: String) {
         let repository = try origin()
-        guard let head = try? git(["rev-parse", "--verify", "HEAD^{commit}"]), !head.isEmpty else {
-            throw GitHubReviewError.noCommit
-        }
+        let head = try requiredGit(["rev-parse", "--verify", "HEAD^{commit}"], missing: .noCommit)
         return (repository, head)
+    }
+
+    private func requiredGit(_ args: [String], missing: GitHubReviewError) throws -> String {
+        do {
+            let value = try git(args)
+            guard !value.isEmpty else { throw missing }
+            return value
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch GitInspectionError.unavailable {
+            throw GitHubReviewError.missingGit
+        } catch let reason as GitHubReviewError {
+            throw reason
+        } catch { throw missing }
     }
 
     func git(_ args: [String]) throws -> String {
@@ -120,7 +148,17 @@ actor GitHubReviewClient {
     }
 
     func read<T: Decodable>(_ path: String) throws -> T {
-        try JSONDecoder().decode(T.self, from: run(.api(path)))
+        try decodeRead(run(.api(path)))
+    }
+
+    // A malformed GET can be checked again. Keep write acknowledgements on
+    // their separate, uncertain-delivery path.
+    private func decodeRead<T: Decodable>(_ bytes: Data) throws -> T {
+        do {
+            return try JSONDecoder().decode(T.self, from: bytes)
+        } catch is DecodingError {
+            throw GitHubReviewError.cannotRead
+        }
     }
 
     func post(_ input: Data, to path: String) throws -> Data {
@@ -138,7 +176,7 @@ actor GitHubReviewClient {
             let bytes = try run(.api("\(path)\(separator)per_page=100&page=\(page)"))
             remaining -= bytes.count
             guard remaining >= 0 else { throw GitHubReviewError.tooLarge }
-            let next = try JSONDecoder().decode([T].self, from: bytes)
+            let next: [T] = try decodeRead(bytes)
             items.append(contentsOf: next)
             if next.count < 100 { return items }
         }
@@ -156,12 +194,7 @@ actor GitHubReviewClient {
         if let preferred, !preferred.belongs(to: repository) {
             throw GitHubReviewError.stale
         }
-        let login: String
-        do { login = try signedInLogin() } catch GitHubReviewError.missingCLI {
-            throw GitHubReviewError.missingCLI
-        } catch {
-            throw GitHubReviewError.signIn
-        }
+        let login = try signedInLogin()
         if let preferred {
             // A known destination needs one lookup, even for repositories with thousands of open PRs.
             let target = try PullRequestTarget(input: String(preferred.number), repository: repository)
@@ -240,7 +273,9 @@ actor GitHubReviewClient {
         else { throw GitHubReviewError.stale }
         for id in ids {
             let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(id)^{commit}"]
-            guard (try? git(args)) == id else { throw GitHubReviewError.missingRevisions }
+            guard try requiredGit(args, missing: .missingRevisions) == id else {
+                throw GitHubReviewError.missingRevisions
+            }
         }
     }
 
@@ -251,15 +286,20 @@ actor GitHubReviewClient {
             ref: ref, name: "origin/" + pull.base.ref, isRemote: true, pinnedCommit: pull.base.sha)
     }
 
-    private func verifiedMergeBase(for pull: Pull, session: Session, drafts: [ReviewDraft]) throws -> String? {
+    private func verifiedMergeBase(
+        for pull: Pull, session: Session, drafts: [ReviewDraft], copies: GitHubCommentBatch? = nil
+    ) throws -> String? {
         let base = try? git(["merge-base", "--", pull.base.sha, pull.head.sha])
         guard session.isPinned else { return base }
         // Never let an unmatched note from a different branch slip into the opt-in summary.
         guard let base,
             drafts.allSatisfy({ draft in
-                guard let source = draft.note.source else { return false }
+                // Explicit working-file copies may be unpinned. Inline placement
+                // still needs a matching blob, path and diff in the preview.
+                guard let source = draft.note.source else { return copies != nil }
                 switch source.side {
                 case "current":
+                    if copies != nil, source.commit == nil, source.comparisonHead == nil { return true }
                     return source.commit == pull.head.sha
                         && (source.comparisonHead == nil || source.comparisonHead == pull.head.sha)
                 case "previous":
@@ -271,26 +311,38 @@ actor GitHubReviewClient {
         return base
     }
 
-    func preview(_ drafts: [ReviewDraft], pull: Pull, session: Session) throws -> GitHubReviewPreview {
+    func preview(_ requests: [ReviewDraft], pull: Pull, session: Session, copies: GitHubCommentBatch? = nil) throws
+        -> GitHubReviewPreview
+    {
+        // A selected batch is the complete scope, never an addition to folder feedback.
+        guard copies == nil || requests.isEmpty else { throw GitHubReviewError.stale }
+        let drafts = try copies?.prepare(root: root) ?? requests
         let files: [GitHubReviewPreview.File] = try pages("repos/\(session.repository)/pulls/\(pull.number)/files")
         try verify(pull, session: session, checkPending: true)
-        let base = try verifiedMergeBase(for: pull, session: session, drafts: drafts)
+        let base = try verifiedMergeBase(for: pull, session: session, drafts: drafts, copies: copies)
         return GitHubReviewPreview(
             root: root, drafts: drafts, files: files, head: pull.head.sha,
-            mergeBase: base
+            mergeBase: base, verbatim: copies != nil
         ) { revision, path in
             try? run(.git(["cat-file", "blob", revision + ":" + path]))
         }
     }
 
+    @discardableResult
     func create(
         _ payload: GitHubReviewPreview.Payload, pull: Pull, session: Session, drafts: [ReviewDraft],
+        copies: GitHubCommentBatch? = nil,
         willPost: @MainActor @Sendable () throws -> Void = {}
-    ) async throws {
+    ) async throws -> Int? {
         guard payload.commitID == pull.head.sha else { throw GitHubReviewError.stale }
-        if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts) }
+        if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts, copies: copies) }
         let input = try JSONEncoder().encode(payload)
-        do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
+        func validateSources() throws {
+            do {
+                if let copies { try copies.validate(drafts, root: root) } else { try ReviewDraft.validate(drafts) }
+            } catch { throw GitHubReviewError.stale }
+        }
+        try validateSources()
         try Task.checkCancellation()
         let store = ReviewCheckpointStore(root: root)
         guard let checkpoint = try? store.capture(drafts) else { throw GitHubReviewError.checkpoint }
@@ -300,7 +352,7 @@ actor GitHubReviewClient {
             try verify(pull, session: session, checkPending: true)
             try Task.checkCancellation()
             try await willPost()
-            do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
+            try validateSources()
             try Task.checkCancellation()
         } catch {
             try? store.delete(checkpoint)
@@ -321,17 +373,16 @@ actor GitHubReviewClient {
             throw GitHubReviewError.uncertain
         }
         guard let review = try? JSONDecoder().decode(Review.self, from: output),
-            review.state == (payload.event == nil ? "PENDING" : "COMMENTED"), review.user?.login == session.login
+            review.state == (payload.event == nil ? "PENDING" : "COMMENTED"), review.user?.login == session.login,
+            review.commit == nil || review.commit == payload.commitID
         else { throw GitHubReviewError.uncertain }
+        return review.id.flatMap { $0 > 0 ? $0 : nil }
     }
 
     #if !APP_STORE
         static func githubCLI() throws -> URL {
-            let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
-            guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-                throw GitHubReviewError.missingCLI
-            }
-            return URL(fileURLWithPath: gh)
+            guard case .installed(let cli) = ToolLocation.github() else { throw GitHubReviewError.missingCLI }
+            return cli
         }
     #endif
 
@@ -350,17 +401,17 @@ actor GitHubReviewClient {
                 let process = Process()
                 process.environment = [
                     "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
-                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
+                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1", "LC_ALL": "C",
                 ]
                 process.currentDirectoryURL = URL(fileURLWithPath: "/")
                 process.executableURL = try githubCLI()
                 process.arguments =
-                    ["api", "--hostname", "github.com", path]
-                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-", "--include"])
+                    ["api", "--hostname", "github.com", path, "--include"]
+                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-"])
                 let data: Data
                 do {
                     data = try GitInspection(timeout: .seconds(45), outputLimit: 16 * 1_024 * 1_024)
-                        .runBounded(process, input: body)
+                        .runBounded(process, input: body, includeDiagnostics: body == nil)
                 } catch {
                     // After launch even cancellation can race a successful POST.
                     if body != nil {
@@ -368,13 +419,52 @@ actor GitHubReviewClient {
                     }
                     if error is CancellationError { throw error }
                     if case GitInspectionError.unsupported = error { throw GitHubReviewError.tooLarge }
+                    if case GitInspectionError.unavailable = error { throw GitHubReviewError.missingCLI }
                     throw GitHubReviewError.cannotRead
                 }
                 if body != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
-                guard process.terminationStatus == 0 else { throw GitHubReviewError.cannotRead }
-                return data
+                return try getResponse(data, exitStatus: process.terminationStatus)
             }
         #endif
+    }
+
+    /// Read errors never include command output, response bodies or account details.
+    /// Keep writes on the separate conservative path below, even for the same HTTP status.
+    static func getResponse(_ data: Data, exitStatus: Int32) throws -> Data {
+        if exitStatus == 4 { throw GitHubReviewError.signIn }
+        let status = String(decoding: data.prefix(512).prefix { $0 != 10 }, as: UTF8.self)
+            .split(whereSeparator: \.isWhitespace)
+        guard status.count >= 2, status[0].hasPrefix("HTTP/"), let code = Int(status[1]) else {
+            guard exitStatus != 0 else { throw GitHubReviewError.cannotRead }
+            let text = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
+            if text.contains("gh auth login") || text.contains("not logged in") {
+                throw GitHubReviewError.signIn
+            }
+            if [
+                "error connecting to", "network is unreachable", "no such host", "connection refused",
+                "connection reset", "timed out", "i/o timeout", "context deadline exceeded",
+            ].contains(where: text.contains) {
+                throw GitHubReviewError.offline
+            }
+            throw GitHubReviewError.cannotRead
+        }
+        let end = data.range(of: Data("\r\n\r\n".utf8)) ?? data.range(of: Data("\n\n".utf8))
+        switch code {
+        case 200..<300:
+            guard exitStatus == 0, let end else { throw GitHubReviewError.cannotRead }
+            return data.subdata(in: end.upperBound..<data.endIndex)
+        case 401: throw GitHubReviewError.signIn
+        case 403:
+            let headers = String(decoding: data.prefix(end?.lowerBound ?? 0), as: UTF8.self).lowercased()
+            if headers.contains("x-ratelimit-remaining: 0") || headers.contains("retry-after:") {
+                throw GitHubReviewError.rateLimited
+            }
+            throw GitHubReviewError.insufficientAccess
+        case 404: throw GitHubReviewError.notFound
+        case 429: throw GitHubReviewError.rateLimited
+        case 502...504: throw GitHubReviewError.offline
+        default: throw GitHubReviewError.cannotRead
+        }
     }
 
     // gh api --include prints a status line and headers before the JSON.

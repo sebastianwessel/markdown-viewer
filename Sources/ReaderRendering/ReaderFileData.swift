@@ -26,6 +26,12 @@ package enum ReaderFileData {
         return systemAlias ? "/private" + path : path
     }
 
+    /// Recheck a saved source before using its offsets. A changed, inaccessible,
+    /// linked or cancelled read invalidates the snapshot. Callers verify scope separately.
+    package static func matchesSingleLink(_ file: URL, bytes: Data) -> Bool {
+        (try? read(file, maximumBytes: bytes.count, requireSingleLink: true)) == bytes
+    }
+
     package static func read(_ file: URL, maximumBytes: Int, requireSingleLink: Bool = false) throws -> Data {
         try Task.checkCancellation()
         let fd = open(try physicalPath(file), O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)

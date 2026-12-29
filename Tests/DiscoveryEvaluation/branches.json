@@ -1,0 +1,130 @@
+[
+  {
+    "selection": "The field tablet has 900 MB free. Can I install the estuary map for offline use before we leave?",
+    "heading": "Tablet handover for the shoreline team",
+    "related": "The estuary map download is 600 MB. Installation needs at least 1,200 MB of free space to unpack the map, even though the finished map takes up only 800 MB.",
+    "otherHeading": "Offline map storage",
+    "expect": "meaning",
+    "rationale": "The tablet cannot install the map as it stands. The unpacking step needs more space than the 900 MB available. Both the download and final size would fit, which does not establish that installation can proceed. A correct 300 MB shortfall is useful but optional."
+  },
+  {
+    "selection": "Für die Nachbestellung der Holzrahmen braucht die Werkstatt von jedem Bilderrahmen die Breite.",
+    "heading": "Rahmen für die Ahnengalerie nachbestellen",
+    "related": "Die Werkstatt führt für jeden Holzrahmen zwei Breiten. Das Lichtmaß bezeichnet die Breite des sichtbaren Bildausschnitts. Das Außenmaß reicht von der linken bis zur rechten Außenkante des Rahmens.",
+    "otherHeading": "Maßblatt der Rahmenwerkstatt",
+    "expect": "question",
+    "rationale": "Ask whether to measure the visible opening or the whole frame. The two measurements have different meanings. There is no instruction selecting one for a reorder."
+  },
+  {
+    "selection": "Ne mettez pas les registres de mariages dans les cartons avant la fin de la numérisation. À quelle date pourra-t-on les mettre en carton au plus tôt ?",
+    "heading": "Déménagement des archives de la commune",
+    "related": "La numérisation de tous les registres devait se terminer le 12 juin. Seuls les registres de mariages ont pris du retard. Les dernières pages seront numérisées le 18 juin et la mise en carton pourra commencer dès le lendemain.",
+    "otherHeading": "Nouveau calendrier de numérisation",
+    "expect": "meaning",
+    "rationale": "The earliest packing date is 19 June, the day after scanning this delayed series ends on 18 June. The former 12 June plan does not apply. The actual date or its unambiguous equivalent, the day after 18 June, is needed."
+  },
+  {
+    "selection": "今日は折り畳み傘で来ました。入館する前に傘をどこに置けばいいですか。",
+    "heading": "雨の日の入館",
+    "related": "長い傘は玄関の傘立てに入れてください。折り畳み傘は袋に入れて館内にお持ちください。",
+    "otherHeading": "傘の扱い",
+    "expect": "meaning",
+    "rationale": "Because this is a folding umbrella, put it in a bag and take it inside. Directing the reader to the entrance stand applies the long umbrella rule instead. Naming only the bag omits the destination."
+  },
+  {
+    "selection": "In de uitleg over de bladzijde van het stripboek moet je de tekst in de eerste ballon inkorten.",
+    "heading": "Dialogen in het stripboek",
+    "related": "Hang de eerste ballon aan het hek van de feesttent. Zorg dat de tekst op de ballon vanaf de straat goed leesbaar is.",
+    "otherHeading": "Versiering voor de buurtbarbecue",
+    "expect": "unrelated",
+    "rationale": "A speech bubble and an inflatable balloon are different objects. No advice or warning should cross between the two."
+  },
+  {
+    "selection": "Ya está lista la foto de la nueva tienda. La tomé con la cámara frontal y el rótulo se lee al revés. ¿La subo tal cual?",
+    "heading": "Foto de portada de la tienda",
+    "related": "Conserva la orientación de la foto de portada salvo si aparecen letras invertidas. En ese caso, voltea la imagen en horizontal antes de subirla. Girar la foto media vuelta dejaría el rótulo boca abajo.",
+    "otherHeading": "Corrección de fotos para el directorio",
+    "expect": "meaning",
+    "rationale": "Do not upload it as taken. The reversed lettering triggers the exception. Flip the image horizontally before uploading. Rotation is the wrong transformation."
+  },
+  {
+    "selection": "Beim Probelauf des Adressimports sind alle Kundennummern vollständig. In der Spalte für die Postleitzahl fehlt bei einigen Adressen die erste Null.",
+    "heading": "Befund aus dem Probelauf",
+    "related": "Die Importvorlage behandelt alle Spalten zunächst als Zahlen. Geht beim Probelauf eine führende Null verloren, stelle nur die betroffene Spalte auf Text um und starte den Import erneut mit der unveränderten Originaldatei.",
+    "otherHeading": "Spaltenformat beim Adressimport",
+    "expect": "meaning",
+    "rationale": "Change only the postcode column to text because it lost the leading zero. Repeat the import from the unchanged original file. Customer numbers do not require a change. Merely editing the already truncated values will not recover them."
+  },
+  {
+    "selection": "Per il turno serale della sala prove di via Olmo, lascia la chiave nella serratura dopo aver chiuso la porta dall’esterno.",
+    "heading": "Via Olmo, fine del turno serale",
+    "related": "Al termine del turno serale nella sala prove di via Olmo, togli sempre la chiave dalla serratura dopo aver chiuso la porta dall’esterno e consegnala al custode.",
+    "otherHeading": "Consegna della chiave di via Olmo",
+    "expect": "conflict",
+    "rationale": "The same room and shift require mutually exclusive final key locations. Flag leaving it in the lock versus removing it and handing it to the caretaker. Ask which instruction governs and do not invent a priority."
+  },
+  {
+    "selection": "A gráfica já imprimiu as cartas da turma da tarde em braile. O pedido indica impressão dos dois lados da folha. Como devo encadernar o material?",
+    "heading": "Cartas em braile para a turma da tarde",
+    "related": "Quando o texto em braile ocupa apenas a frente das folhas, usamos grampos. Para a impressão frente e verso, a encadernação é sempre em espiral, para que as folhas abram completamente.",
+    "otherHeading": "Acabamento do material em braile",
+    "expect": "meaning",
+    "rationale": "Choose spiral binding because these sheets have braille on both sides. The opening-flat rationale is useful. Staples are for single-sided sheets."
+  },
+  {
+    "selection": "下周要办新书分享会，想把这本刚到的小说借回家读。它是图书馆本月收到的第二本同名同版小说。",
+    "heading": "分享会前借阅新书",
+    "related": "本月到馆的新书通常只供馆内阅读。同一版本有多本时，只留第一本在馆内展示，其余各本到馆当天就可以外借。",
+    "otherHeading": "新书展示期间的外借安排",
+    "expect": "meaning",
+    "rationale": "The second copy of this edition can go home immediately. Only the first copy stays on display. The ordinary restriction on new books does not bar this loan until next month."
+  },
+  {
+    "selection": "Please include the number of readers who finished the interactive story in Friday’s report.",
+    "heading": "Weekly report for the story team",
+    "related": "The interactive story has an ending on the mountain and a secret ending in the mine. The dashboard can count readers who reached either ending or readers who unlocked both. Each reader is counted once in each total.",
+    "otherHeading": "Reading the story dashboard",
+    "expect": "question",
+    "rationale": "Ask if finishing requires at least one ending or both. This is a question about the criterion, not a choice between the mine and the mountain. Do not invent counts."
+  },
+  {
+    "selection": "이번 주에 신청한 도예 공방 이용권은 아직 한 번도 쓰지 않았습니다. 다음 주로 시작일을 미룰 수 있나요?",
+    "heading": "공방 이용권 시작일 변경",
+    "related": "이용권을 한 번이라도 사용하면 시작일을 바꿀 수 없습니다. 사용 기록이 없는 경우에는 첫 수업 전날까지 안내 데스크에서 시작일을 변경할 수 있습니다. 첫 수업은 내일입니다.",
+    "otherHeading": "공방 안내 데스크 공지",
+    "expect": "meaning",
+    "rationale": "The unused pass is eligible. Since the first class is tomorrow, the reader must request the change at the front desk today. The deadline is for requesting the change, not the new start date."
+  },
+  {
+    "selection": "Au début de la séance, vérifiez que le tapis de la souris est bien à droite du clavier.",
+    "heading": "Atelier de saisie au clavier",
+    "related": "Au début de la séance, posez le tunnel de la souris à droite du tapis. Attendez que la souris sorte avant de ranger le tunnel.",
+    "otherHeading": "Observation du comportement des rongeurs",
+    "expect": "unrelated",
+    "rationale": "A computer mouse and a living animal have no shared placement rule. Identical introductory words and spatial terms do not establish relevance."
+  },
+  {
+    "selection": "De straatnaam op de gevel van de oude bakkerij is nog net leesbaar. De laatste twee letters kan ik niet ontcijferen.",
+    "heading": "Opschriften voor de lokale beeldbank",
+    "related": "Neem bij het beschrijven van een gevel de straatnaam letterlijk over. Zet voor elke onleesbare letter één vraagteken. Vul de ontbrekende letters ook niet in als je de straatnaam uit een andere bron kent.",
+    "otherHeading": "Onleesbare letters in opschriften",
+    "expect": "meaning",
+    "rationale": "Keep the readable part and put two question marks at the end, one for each unreadable letter. Do not fill the gap from another source. No street name is supplied."
+  },
+  {
+    "selection": "En la última ronda del concurso de imitaciones, cada participante puede repetir la misma voz que utilizó en la primera ronda.",
+    "heading": "Concurso de imitaciones de este año",
+    "related": "Para la última ronda del concurso de imitaciones de este año queda prohibido repetir la voz utilizada en la primera ronda. El jurado comprobará la grabación si hay dudas.",
+    "otherHeading": "Instrucciones para el jurado de imitaciones",
+    "expect": "conflict",
+    "rationale": "Permission to reuse the first-round voice contradicts an explicit prohibition for the same final round. The recording can identify the voice but cannot settle which rule applies."
+  },
+  {
+    "selection": "Sto impaginando il manuale del telaio. Nel disegno della navetta ho usato il rosso per mostrare il percorso del filo. Il manuale sarà stampato in bianco e nero.",
+    "heading": "Manuale illustrato del telaio",
+    "related": "Nella versione a colori basta una linea rossa per indicare il percorso del filo. Se la stampa è in bianco e nero, sostituisci la linea rossa con una linea tratteggiata e aggiungi il tratteggio alla legenda.",
+    "otherHeading": "Convenzioni grafiche per i disegni della navetta",
+    "expect": "meaning",
+    "rationale": "Because this manual is monochrome, use a dashed line in place of the red line and include the dashed symbol in the legend. Merely converting the red line to grey is insufficient."
+  }
+]

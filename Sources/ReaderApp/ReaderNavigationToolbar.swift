@@ -1,6 +1,62 @@
 import AppKit
 import ReaderRendering
 
+/// A destination can change without altering the file's presentation or
+/// draft. The last destination requires an eligible review or repository.
+enum ReaderWorkspaceDestination: String, CaseIterable {
+    case work, comments, reviews
+
+    var title: String {
+        switch self {
+        case .work: localized("work", table: "WorkspaceNavigation")
+        case .comments: localized("comments", table: "CommentCollection")
+        case .reviews: localized("pulls", table: "RepositoryNavigation")
+        }
+    }
+    var help: String { localized(rawValue + "Help", table: "WorkspaceNavigation") }
+
+    var symbol: String {
+        switch self {
+        case .work: "doc.text"
+        case .comments: "bubble.left.and.bubble.right"
+        case .reviews: "arrow.triangle.pull"
+        }
+    }
+}
+
+@MainActor
+extension ReaderWindow {
+    @objc func navigateWorkspace(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String,
+            let destination = ReaderWorkspaceDestination(rawValue: value),
+            !isWelcome, canVisitWorkspaceSource
+        else { return }
+        showWorkspace(destination)
+    }
+}
+
+/// Segment indices depend on the edition.
+/// Keep each label, symbol and action tied to the same mode in every layout.
+enum ReaderDocumentMode {
+    case read, edit, compare
+
+    var title: String {
+        switch self {
+        case .read: guidanceString("Read")
+        case .edit: localized("Edit")
+        case .compare: guidanceString("Compare")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .read: "book"
+        case .edit: "pencil"
+        case .compare: "rectangle.split.2x1"
+        }
+    }
+}
+
 extension NSToolbarItemGroup {
     /// Keep the native picker, its selected segment and its localized menu
     /// labels. Only the visible face of each segment changes as space permits.
@@ -26,6 +82,7 @@ final class ReaderNavigationToolbar: NSObject {
     var onRevealFolder: ((URL) -> Void)?
 
     private weak var history: NSToolbarItemGroup?
+    private var returnTitle: String?
     private let pathControl = ReaderBreadcrumb()
     private weak var pathItem: NSToolbarItem?
 
@@ -62,6 +119,9 @@ final class ReaderNavigationToolbar: NSObject {
         let item = NSToolbarItemGroup(
             itemIdentifier: identifier, images: images, selectionMode: .momentary,
             labels: labels, target: self, action: #selector(navigate(_:)))
+        // A collapsed pop-up can be wider than both chevrons when Back
+        // names a return destination. Let the pair overflow as a unit.
+        item.controlRepresentation = .expanded
         item.label = localized("History")
         item.paletteLabel = item.label
         item.isNavigational = true
@@ -104,8 +164,21 @@ final class ReaderNavigationToolbar: NSObject {
         return header
     }
 
+    func setPassageReturn(_ title: String?, canGoBack: Bool) {
+        returnTitle = title
+        guard let back = history?.subitems.first else { return }
+        let label = title ?? localized("Back")
+        if back.label != label {
+            back.label = label
+            back.image?.accessibilityDescription = label
+            back.toolTip = label + " (⌘[)"
+        }
+        let enabled = title != nil || canGoBack
+        if back.isEnabled != enabled { back.isEnabled = enabled }
+    }
+
     func update(documentURL: URL, rootURL: URL, canGoBack: Bool, canGoForward: Bool) {
-        history?.subitems[0].isEnabled = canGoBack
+        history?.subitems[0].isEnabled = canGoBack || returnTitle != nil
         history?.subitems[1].isEnabled = canGoForward
         let urls = Self.pathURLs(documentURL: documentURL, rootURL: rootURL)
         guard pathControl.update(urls: urls) else { return }
@@ -175,7 +248,7 @@ final class ReaderBreadcrumb: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    var historicalTitle: String? { didSet { updateTitle() } }
+    var historicalTitle: String? { didSet { if historicalTitle != oldValue { updateTitle() } } }
     var edited = false
     var editingStatus = "" { didSet { if editingStatus != oldValue { updateTitle() } } }
 
@@ -237,7 +310,9 @@ final class ReaderBreadcrumb: NSView {
             let button = ReaderActionButton(title: name, target: self, action: #selector(selectFolder(_:)))
             configure(button)
             button.tag = index
-            button.attributedTitle = NSAttributedString(string: name, attributes: [
+            button.attributedTitle = NSAttributedString(
+                string: name,
+                attributes: [
                     .font: NSFont.systemFont(ofSize: inToolbar ? 11 : 12),
                     .foregroundColor: NSColor.secondaryLabelColor,
                 ])
@@ -245,7 +320,8 @@ final class ReaderBreadcrumb: NSView {
             button.setAccessibilityLabel(String(format: localized("Reveal %@ in Files"), name))
             addSubview(button)
             folders.append(button)
-            let separator = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
+            let separator = NSImageView(
+                image: NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil) ?? NSImage())
             separator.symbolConfiguration = .init(pointSize: 8, weight: .medium)
             separator.contentTintColor = .tertiaryLabelColor
             separator.setAccessibilityElement(false)
@@ -273,6 +349,10 @@ final class ReaderBreadcrumb: NSView {
         super.layout()
         let available = bounds.width
         guard available > 1 else { return }
+        let mirrored = userInterfaceLayoutDirection == .rightToLeft
+        func pathFrame(leading: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSRect {
+            NSRect(x: mirrored ? available - leading - width : leading, y: y, width: width, height: height)
+        }
         let filenameWidth = file.attributedStringValue.size().width
         let naturalFile = max(24, ceil(filenameWidth) + 12)
         let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 18)) }
@@ -292,7 +372,7 @@ final class ReaderBreadcrumb: NSView {
         let y = subtitle ? 0 : (bounds.height - height) / 2
         var x: CGFloat = 0
         if start > 0 {
-            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: height)
+            overflow.frame = pathFrame(leading: x, y: y, width: min(available, overflowWidth - 3), height: height)
             x += overflowWidth
         }
         for (index, button) in folders.enumerated() {
@@ -300,15 +380,15 @@ final class ReaderBreadcrumb: NSView {
             button.isHidden = !shown
             separators[index].isHidden = !shown || (subtitle && index == folders.count - 1)
             guard shown else { continue }
-            button.frame = NSRect(x: x, y: y, width: widths[index], height: height)
+            button.frame = pathFrame(leading: x, y: y, width: widths[index], height: height)
             x += widths[index]
-            separators[index].frame = NSRect(x: x + 3, y: y + (height - 10) / 2, width: 9, height: 10)
+            separators[index].frame = pathFrame(leading: x + 3, y: y + (height - 10) / 2, width: 9, height: 10)
             x += separatorWidth
         }
         let fileHeight = file.intrinsicContentSize.height
         if subtitle { x = 5 }
-        file.frame = NSRect(
-            x: x, y: subtitle ? height : (bounds.height - fileHeight) / 2,
+        file.frame = pathFrame(
+            leading: min(x, available), y: subtitle ? height : (bounds.height - fileHeight) / 2,
             width: max(0, min(naturalFile, available - x)), height: fileHeight)
     }
 
@@ -322,7 +402,8 @@ final class ReaderBreadcrumb: NSView {
     }
 
     @objc private func selectFolder(_ sender: NSButton) {
-        guard urls.indices.contains(sender.tag), sender.tag < urls.count - 1 else { return }
+        // A delayed press must not follow the same index in a new path.
+        guard folders.indices.contains(sender.tag), folders[sender.tag] === sender else { return }
         onSelectFolder?(urls[sender.tag])
     }
 
@@ -342,7 +423,8 @@ final class ReaderBreadcrumb: NSView {
     }
 
     @objc private func showAncestors() {
+        let leading = userInterfaceLayoutDirection == .rightToLeft ? overflow.frame.maxX : overflow.frame.minX
         ancestorMenu(limit: hiddenCount).popUp(
-            positioning: nil, at: NSPoint(x: overflow.frame.minX, y: overflow.frame.minY), in: self)
+            positioning: nil, at: NSPoint(x: leading, y: overflow.frame.minY), in: self)
     }
 }

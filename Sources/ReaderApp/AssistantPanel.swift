@@ -4,8 +4,16 @@ import ReaderRendering
 /// Let both the TextKit transcript and SwiftUI findings run behind the
 /// composer. Its measured height changes with replies, notices and context.
 private final class AssistantSurface: NSView {
+    weak var panel: AssistantPanel?
     weak var body: NSView?
     weak var composer: NSView?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.width != newSize.width
+        super.setFrameSize(newSize)
+        // The nested stack still has its previous width during a split resize.
+        if changed { panel?.fitContext(in: newSize.width - 2 * (ReaderChrome.inset + ReaderChrome.gap)) }
+    }
 
     override func layout() {
         super.layout()
@@ -19,7 +27,13 @@ private final class AssistantSurface: NSView {
 /// Native controls shared by the chat window and docked inspector.
 @MainActor
 final class AssistantPanel: NSPanel {
+    // The owning reader supplies its document surface. Standalone assistants
+    // continue to use their own content area.
+    var onPresentBrief: ((NSView, @escaping () -> Void) -> Void)?
+    var onDismissBrief: ((NSView) -> Void)?
+    var onReviewPull: (() -> Void)?
     let source = NSPopUpButton()
+    let suggestEdits = ReaderActionButton()
     let transcript = AssistantTranscript(frame: .zero)
     let question = AssistantRelatedDraft()
     let related = AssistantRelatedFiles()
@@ -28,11 +42,25 @@ final class AssistantPanel: NSPanel {
     let submit = ReaderActionButton()
     let suggestions = NSStackView()
     let providers = NSPopUpButton()
+    #if !APP_STORE
+        let modelPicker = AssistantModelPicker()
+        let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
+    #endif
     let sharing = ReaderActionButton()
     let more = NSPopUpButton(frame: .zero, pullsDown: true)
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
     let recovery = NSButton()
     private let notice = NSStackView()
+    private let composerRows = NSStackView()
+    private let input = NSStackView()
+    private let actions = NSStackView()
+    private let contextRow = NSStackView(views: [NSView()])
+    private var separatesContext = false
+    private let minimumMenuWidth: CGFloat = 55
+    private let submitSize: CGFloat = 32
+    private let activitySpacer = NSView()
+    private let welcomeIcon = NSImageView()
+    private var noticeWidth: NSLayoutConstraint!
     private(set) var ready = false
 
     func setReady(_ value: Bool) { ready = value }
@@ -113,15 +141,19 @@ final class AssistantPanel: NSPanel {
         welcome.orientation = .vertical
         welcome.alignment = .centerX
         welcome.spacing = ReaderChrome.gap
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
-        icon.contentTintColor = .controlAccentColor
+        welcomeIcon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        welcomeIcon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
+        welcomeIcon.contentTintColor = .controlAccentColor
         heading.font = .preferredFont(forTextStyle: .headline)
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
-        for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
+        for view in [welcomeIcon, heading, detail] { welcome.addArrangedSubview(view) }
+        #if !APP_STORE
+            setup.bezelStyle = .rounded
+            setup.isHidden = true
+            welcome.addArrangedSubview(setup)
+        #endif
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -142,9 +174,11 @@ final class AssistantPanel: NSPanel {
         recovery.isHidden = true
         notice.alignment = .centerY
         notice.spacing = ReaderChrome.gap
+        notice.addArrangedSubview(progress)
         notice.addArrangedSubview(status)
         notice.addArrangedSubview(recovery)
         notice.isHidden = true
+        root.panel = self
         root.body = body
         root.composer = composer
         for area in [chrome, body, composer] {
@@ -176,9 +210,9 @@ final class AssistantPanel: NSPanel {
         more.menu?.autoenablesItems = false
         reset.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         more.menu?.addItem(reset)
-        providers.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        providers.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
-        source.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
+        providers.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        providers.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumMenuWidth).isActive = true
+        source.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumMenuWidth).isActive = true
     }
 
     private func makeComposer() -> NSView {
@@ -225,27 +259,94 @@ final class AssistantPanel: NSPanel {
         submit.isBordered = false
         submit.symbolConfiguration = .init(pointSize: 24, weight: .medium)
         submit.contentTintColor = .controlAccentColor
-        submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let actions = NSStackView(views: [scopeMenu, providers, sharing, NSView(), source, more, progress, submit])
+        submit.widthAnchor.constraint(equalToConstant: submitSize).isActive = true
+        submit.heightAnchor.constraint(equalToConstant: submitSize).isActive = true
+        suggestEdits.isHidden = true
+        suggestEdits.title = replyString("suggest")
+        suggestEdits.image = NSImage(systemSymbolName: "pencil.line", accessibilityDescription: nil)
+        suggestEdits.imagePosition = .imageLeading
+        suggestEdits.toolTip = suggestEdits.title
+        suggestEdits.setAccessibilityLabel(suggestEdits.title)
+        suggestEdits.lineBreakMode = .byTruncatingTail
+        suggestEdits.setContentCompressionResistancePriority(.init(240), for: .horizontal)
+        suggestEdits.bezelStyle = .accessoryBarAction
+        suggestEdits.showsBorderOnlyWhileMouseInside = true
+        suggestEdits.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        suggestEdits.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+        for control in [scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, submit] {
+            actions.addArrangedSubview(control)
+        }
+        #if !APP_STORE
+            modelPicker.isHidden = true
+            modelPicker.isBordered = false
+            modelPicker.compactsInComposer = true
+            modelPicker.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+            modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+            actions.insertArrangedSubview(modelPicker, at: 2)
+        #endif
         actions.alignment = .centerY
         actions.spacing = 4
-        let input = NSStackView(views: [editor, suggestions])
-        input.alignment = .centerY
+        contextRow.alignment = .centerY
+        contextRow.spacing = actions.spacing
+        contextRow.isHidden = true
+        input.addArrangedSubview(editor)
+        input.addArrangedSubview(suggestions)
+        // The text view is two lines high. Keep the action on the first
+        // line alongside the placeholder rather than between both lines.
+        input.alignment = .top
         input.spacing = 4
         editor.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
         suggestions.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let contents = NSStackView(views: [notice, replyBanner, related, input, actions])
-        contents.orientation = .vertical
-        contents.spacing = 4
-        contents.alignment = .leading
-        for row in contents.arrangedSubviews {
-            row.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
+        composerRows.orientation = .vertical
+        composerRows.spacing = 4
+        composerRows.alignment = .leading
+        composerRows.addArrangedSubview(notice)
+        noticeWidth = notice.widthAnchor.constraint(equalTo: composerRows.widthAnchor)
+        noticeWidth.isActive = true
+        for row in [replyBanner, related, contextRow, input, actions] {
+            composerRows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: composerRows.widthAnchor).isActive = true
         }
         let host = NSView()
-        pin(contents, in: host, inset: ReaderChrome.gap)
+        pin(composerRows, in: host, inset: ReaderChrome.gap)
         let glass = ReaderChrome.glass(around: host)
         return glass
+    }
+
+    /// Once the model picker is a symbol, a long translated scope can still
+    /// clip. Keep the scope and Add Context together above the question in
+    /// that case. Measure the same one-line layout in both arrangements.
+    fileprivate func fitContext(in width: CGFloat) {
+        guard width > 0 else { return }
+        if actions.isHidden {
+            contextRow.isHidden = true
+            return
+        }
+        var symbols: [NSControl] = [scopeMenu, sharing, more, suggestEdits]
+        #if !APP_STORE
+            symbols.append(modelPicker)
+        #endif
+        let count = CGFloat(symbols.filter { !$0.isHidden }.count)
+        let menus =
+            max(minimumMenuWidth, providers.intrinsicContentSize.width)
+            + max(minimumMenuWidth, source.intrinsicContentSize.width)
+        // Two menus, a flexible gap, the remaining symbols and Send.
+        let required = menus + count * ReaderChrome.actionSize + submitSize + (count + 3) * actions.spacing
+        let separate = !source.isHidden && required > width
+        let focused = source.window?.firstResponder
+        if separate == contextRow.isHidden { contextRow.isHidden = !separate }
+        guard separate != separatesContext else { return }
+        separatesContext = separate
+        let from = separate ? actions : contextRow
+        let to = separate ? contextRow : actions
+        for control in [scopeMenu, source] {
+            from.removeArrangedSubview(control)
+            control.removeFromSuperview()
+        }
+        to.insertArrangedSubview(scopeMenu, at: 0)
+        let index = separate ? 1 : to.arrangedSubviews.firstIndex(of: suggestEdits) ?? to.arrangedSubviews.count
+        to.insertArrangedSubview(source, at: index)
+        if focused === scopeMenu || focused === source { source.window?.makeFirstResponder(focused) }
     }
 
     /// The popup arrow stays in place even when translated titles have very different widths.
@@ -263,13 +364,90 @@ final class AssistantPanel: NSPanel {
             }.max() ?? 0)
     }
 
-    func updateComposer() {
+    func showProgress(_ activity: String?) {
+        guard progress.isHidden != (activity == nil) || progress.accessibilityLabel() != activity else { return }
+        progress.indicate(activity)
+    }
+
+    enum Issue: String {
+        case blocked = "lock.slash"
+        case stale = "arrow.triangle.2.circlepath"
+        case failed = "exclamationmark.triangle.fill"
+    }
+
+    private var centeredIssue: Issue?
+
+    /// An empty conversation has room for the reason and its recovery action
+    /// instead of an invitation to ask a question that cannot be sent.
+    private func presentIssue(_ issue: Issue?) {
+        guard issue != centeredIssue else { return }
+        let wasCentered = centeredIssue != nil
+        centeredIssue = issue
+        let centered = issue != nil
+        welcomeIcon.image = NSImage(systemSymbolName: issue?.rawValue ?? "sparkles", accessibilityDescription: nil)
+        welcomeIcon.contentTintColor =
+            switch issue {
+            case .failed: .systemOrange
+            case .blocked, .stale: .secondaryLabelColor
+            case nil: .controlAccentColor
+            }
+        heading.isHidden = centered
+        detail.isHidden = centered
+        guard wasCentered != centered else { return }
+        noticeWidth.isActive = false
+        (wasCentered ? welcome : composerRows).removeArrangedSubview(notice)
+        notice.removeFromSuperview()
+        notice.orientation = centered ? .vertical : .horizontal
+        notice.alignment = centered ? .centerX : .centerY
+        status.alignment = centered ? .center : .natural
+        status.preferredMaxLayoutWidth = centered ? detail.preferredMaxLayoutWidth : 0
+        status.font = .preferredFont(forTextStyle: centered ? .body : .callout)
+        status.textColor = centered ? .labelColor : .secondaryLabelColor
+        if centered {
+            welcome.addArrangedSubview(notice)
+        } else {
+            composerRows.insertArrangedSubview(notice, at: 0)
+            noticeWidth.isActive = true
+        }
+    }
+
+    /// Once the question has moved to the transcript, put Stop directly
+    /// beside the activity. Keep drafts visible during preflight and approval.
+    private func showSubmittedQuestion(_ submitted: Bool) {
+        guard submitted != input.isHidden else { return }
+        let previous = submitted ? actions : notice
+        previous.removeArrangedSubview(submit)
+        submit.removeFromSuperview()
+        if submitted {
+            notice.addArrangedSubview(activitySpacer)
+            notice.addArrangedSubview(submit)
+        } else {
+            notice.removeArrangedSubview(activitySpacer)
+            activitySpacer.removeFromSuperview()
+            actions.addArrangedSubview(submit)
+        }
+        input.isHidden = submitted
+        actions.isHidden = submitted
+        status.textColor = submitted ? .labelColor : .secondaryLabelColor
+    }
+
+    func updateComposer(exploring: Bool = false, issue: Issue? = nil, submitted: Bool = false) {
+        showSubmittedQuestion(submitted)
         let fixedScope = source.numberOfItems <= 1
-        source.isHidden = fixedScope && source.titleOfSelectedItem == assistantString("Document")
+        source.isHidden = fixedScope && (exploring || source.titleOfSelectedItem == assistantString("Document"))
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
+        fitContext(in: composerRows.bounds.width)
         status.isHidden = status.stringValue.isEmpty
-        notice.isHidden = status.isHidden && recovery.isHidden
-        status.toolTip = status.stringValue
+        notice.isHidden = status.isHidden && recovery.isHidden && progress.isHidden
+        // A reply to a finding can precede the first transcript message.
+        // Reuse the empty area for recovery and leave the question, files
+        // and editable answer together. Never cover history or a review.
+        if !replyBanner.isHidden, !transcript.isHidden, transcript.textView.textStorage?.length == 0 {
+            welcome.isHidden = issue == nil
+        }
+        presentIssue(welcome.isHidden ? nil : issue)
+        if status.toolTip != status.stringValue { status.toolTip = status.stringValue }
+        guard submit.toolTip != submit.title else { return }
         let icon: String
         switch submit.title {
         case assistantString("Stop"): icon = "stop.circle.fill"
@@ -329,5 +507,65 @@ final class AssistantPanel: NSPanel {
         }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(question)
+    }
+}
+
+extension AssistantPanel {
+    enum Welcome {
+        case looking, setup, choose
+        case project(AssistantProject, paths: String)
+        case ask(AssistantConversation.Scope, onDevice: Bool)
+    }
+
+    func showWelcome(_ state: Welcome, localHint: String, exploring: Bool) {
+        detail.maximumNumberOfLines = 0
+        detail.toolTip = nil
+        switch state {
+        case .looking:
+            heading.stringValue = assistantString("Looking for assistants…")
+            detail.stringValue = assistantString("You can start writing your question.")
+        case .setup:
+            heading.stringValue = assistantString("Set up an assistant")
+            #if APP_STORE
+                detail.stringValue = exploring ? assistantString("No assistant available.") : localHint
+            #else
+                detail.stringValue = (exploring ? "" : localHint + "\n") + assistantString("setupHelp")
+            #endif
+        case .choose:
+            heading.stringValue = assistantString("Choose an assistant")
+            detail.stringValue = assistantString("unavailableHelp")
+        case .project(let project, let paths):
+            detail.maximumNumberOfLines = 4
+            detail.toolTip = paths
+            if exploring, let passage = project.firstPassage, !passage.isEmpty {
+                heading.stringValue = assistantString("Ask about this passage")
+                let preview = passage.count > 180 ? String(passage.prefix(179)) + "…" : passage
+                detail.stringValue = preview
+                if let highlight = project.highlight {
+                    if let span = preview.range(of: highlight, options: .literal),
+                        preview.range(of: highlight, options: [.literal, .backwards]) == span
+                    {
+                        let text = NSMutableAttributedString(attributedString: detail.attributedStringValue)
+                        text.addAttribute(
+                            .foregroundColor, value: NSColor.labelColor, range: NSRange(span, in: preview))
+                        detail.attributedStringValue = text
+                    } else {
+                        detail.stringValue = highlight
+                    }
+                }
+            } else {
+                heading.stringValue =
+                    project.excerptsOnly ? proposalReviewString("excerpts") : assistantString("Selected files")
+                let names = project.files.prefix(3).map { project.displayName($0) }
+                detail.stringValue = (names + (project.files.count > names.count ? ["…"] : [])).joined(separator: "\n")
+            }
+        case .ask(let scope, let onDevice):
+            switch scope {
+            case .selection: heading.stringValue = assistantString("Ask about this passage")
+            case .diff, .diffExcerpts: heading.stringValue = assistantString("Ask about these changes")
+            default: heading.stringValue = assistantString("Ask about this document")
+            }
+            detail.stringValue = onDevice ? localHint : assistantString("welcome.question")
+        }
     }
 }

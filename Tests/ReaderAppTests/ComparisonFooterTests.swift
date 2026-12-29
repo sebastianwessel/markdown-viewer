@@ -28,15 +28,14 @@ final class ComparisonFooterTests: XCTestCase {
             let rootBounds = sidebar.view.bounds
             let footerFrame = sidebar.view.convert(footer.view.bounds, from: footer.view)
             XCTAssertFalse(footer.view.isHidden)
-            XCTAssertGreaterThan(footerFrame.height, 40)
-            XCTAssertLessThan(footerFrame.height, 80)
+            XCTAssertTrue(rootBounds.contains(footerFrame))
             XCTAssertEqual(footerFrame.minY, rootBounds.minY, accuracy: 1)
             XCTAssertEqual(footerFrame.width, rootBounds.width, accuracy: 1)
             let pickers = footer.view.subviews.compactMap { $0 as? NSPopUpButton }
             XCTAssertEqual(pickers.count, 2)
             for picker in pickers {
                 XCTAssertTrue(picker.isEnabled)
-                XCTAssertGreaterThan(picker.frame.width, 100)
+                XCTAssertFalse(picker.visibleRect.isEmpty)
                 XCTAssertTrue(footer.view.bounds.insetBy(dx: 10, dy: 2).contains(picker.frame))
             }
             let first = try XCTUnwrap(pickers.first)

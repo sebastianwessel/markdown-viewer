@@ -114,42 +114,55 @@
             chooser.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             chooser.prompt = downloadText("download")
             chooser.message = String(format: downloadText("destination"), tag)
-            guard chooser.runModal() == .OK, let folder = chooser.url else { return }
+            while !Task.isCancelled, chooser.runModal() == .OK, let folder = chooser.url {
+                let progress = DownloadProgress()
+                let result = await progress.run(self, folder: folder)
+                guard let alert = completionAlert(for: result) else { return }
+                // A transfer can finish while the user is in another app or editing a comment.
+                while !UpdateController.canShowAlert() {
+                    do {
+                        try await Task.sleep(for: .seconds(1))
+                    } catch { return }
+                }
+                guard !Task.isCancelled, alert.runModal() == .alertFirstButtonReturn else { return }
+                switch result {
+                case .success(let file):
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    return
+                case .failure(Failure.invalidAsset): return
+                case .failure: continue  // Let the user confirm the destination again.
+                }
+            }
+        }
 
-            let progress = DownloadProgress()
-            let result = await progress.run(self, folder: folder)
-            if case .failure(let error) = result, error is CancellationError || (error as? URLError)?.code == .cancelled
-            {
-                return
-            }
-            // A transfer can finish while the user is in another app or editing a comment.
-            while !UpdateController.canShowAlert() {
-                do {
-                    try await Task.sleep(for: .seconds(1))
-                } catch { return }
-            }
-            guard !Task.isCancelled else { return }
+        @MainActor
+        func completionAlert(for result: Result<URL, Error>, pasteboard: NSPasteboard = .general) -> NSAlert? {
             let alert = NSAlert()
             switch result {
-            case .success(let file):
+            case .success:
                 alert.alertStyle = .informational
                 alert.messageText = String(format: downloadText("ready"), tag)
                 alert.informativeText = downloadText("install")
+                alert.accessoryView = CopyableAlertValue(
+                    UpdateController.homebrewUpgrade, command: true, pasteboard: pasteboard)
                 alert.addButton(withTitle: downloadText("reveal"))
                 alert.addButton(withTitle: downloadText("later")).keyEquivalent = "\u{1b}"
-                if alert.runModal() == .alertFirstButtonReturn {
-                    NSWorkspace.shared.activateFileViewerSelecting([file])
-                }
             case .failure(let error):
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { return nil }
                 alert.alertStyle = .warning
                 alert.messageText = downloadText("failed")
                 switch error {
-                case Failure.invalidAsset: alert.informativeText = downloadText("invalid")
+                case Failure.invalidAsset:
+                    alert.informativeText = downloadText("invalid")
+                    alert.addButton(withTitle: updateString("ok"))
+                    return alert
                 case Failure.cannotSave: alert.informativeText = downloadText("saveError")
                 default: alert.informativeText = downloadText("networkError")
                 }
-                alert.runModal()
+                alert.addButton(withTitle: localized("retry", table: "RepositoryNavigation"))
+                alert.addButton(withTitle: downloadText("cancel")).keyEquivalent = "\u{1b}"
             }
+            return alert
         }
     }
 
@@ -172,11 +185,13 @@
     }
 
     @MainActor
-    private final class DownloadProgress: NSObject {
+    final class DownloadProgress: NSObject {
         private var transfer: Task<URL, Error>?
+        let alert = NSAlert()
 
-        func run(_ asset: ReleaseDownload, folder: URL) async -> Result<URL, Error> {
-            let alert = NSAlert()
+        func run(
+            _ asset: ReleaseDownload, folder: URL, transfer receive: (@Sendable () async throws -> Data)? = nil
+        ) async -> Result<URL, Error> {
             alert.alertStyle = .informational
             alert.messageText = String(format: downloadText("downloading"), asset.tag)
             let bar = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 260, height: 16))
@@ -185,19 +200,25 @@
             bar.startAnimation(nil)
             alert.accessoryView = bar
             let button = alert.addButton(withTitle: downloadText("cancel"))
+            alert.layout()
+            alert.window.defaultButtonCell = nil
             button.keyEquivalent = "\u{1b}"
             button.target = self
             button.action = #selector(cancel)
             alert.window.makeKeyAndOrderFront(nil)
             defer {
+                bar.stopAnimation(nil)
                 transfer = nil
                 alert.window.orderOut(nil)
             }
-            let task = Task { try await asset.download(to: folder) }
+            let task = Task { try await asset.download(to: folder, transfer: receive) }
             transfer = task
             return await withTaskCancellationHandler(operation: { await task.result }, onCancel: { task.cancel() })
         }
 
-        @objc private func cancel() { transfer?.cancel() }
+        @objc private func cancel() {
+            alert.buttons.first?.isEnabled = false
+            transfer?.cancel()
+        }
     }
 #endif

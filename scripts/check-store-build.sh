@@ -56,11 +56,11 @@ for bundle, suffix, exe, permission, manifest in [
     for license in Path("Packaging/Licenses").iterdir():
         check((resources / "Licenses" / license.name).read_bytes() == license.read_bytes(),
               f"Wrong {license.name} in {bundle}")
-    for lang in ["en", "de"]:
+    for lang in ["en", "de", "fr", "es", "it", "el", "ar", "ja", "zh-Hans"]:
         check((resources / (lang + ".lproj") / "Mermaid.strings").is_file(), f"Missing {lang} diagram messages in {bundle}")
         check((resources / (lang + ".lproj") / "Localizable.strings").is_file(), f"Missing {lang} in {bundle}")
 binary = (app / "Contents/MacOS/ReaderApp").read_bytes()
-for marker in [b"AutomaticallyCheckForUpdates", b"/releases/latest", b"/opt/homebrew/bin/gh", b"--no-session-persistence", b"--ignore-user-config", b"CodexCLI.app"]:
+for marker in [b"AutomaticallyCheckForUpdates", b"/releases/latest", b"/usr/bin/xcode-select", b"--no-refresh", b"--no-session-persistence", b"--ignore-user-config", b"CodexCLI.app"]:
     check(marker not in binary, f"Direct distribution code in sandboxed app: {marker!r}")
 check(b"/privacy.html" in binary, "Missing Help menu privacy policy")
 print("Verified sandboxed app and Quick Look extension, identities, sandbox permissions, manifests and channel boundaries.")

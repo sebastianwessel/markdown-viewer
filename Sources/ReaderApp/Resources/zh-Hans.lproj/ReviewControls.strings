@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "渲染";
+"reviewControls.unchanged" = "无更改";
+"reviewControls.rendered" = "渲染后的 Markdown";
+"reviewControls.raw" = "Markdown 源码";
+"reviewControls.layout" = "比较布局";
+"reviewControls.inline" = "行内比较";
+"reviewControls.sideBySide" = "并排比较";
+"reviewControls.comment" = "评论更改…";
+"reviewControls.commentPrevious" = "评论之前的版本";
+"reviewControls.commentCurrent" = "评论当前版本";
+"reviewControls.guidance" = "选择文字或将指针悬停在更改上以评论。";

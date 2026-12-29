@@ -1,0 +1,11 @@
+"compare" = "Compare passages";
+"expand" = "Expand preview";
+"context" = "Show context";
+"review" = "Under review";
+"related" = "Related passage";
+"previous" = "Previous passage";
+"next" = "Next passage";
+"position" = "Passage %1$ld of %2$ld";
+"definition" = "Definition";
+"read" = "Read document";
+"controls" = "Drag or use the arrow keys to pan. Press + or − to zoom, 0 to fit, and Return to read the selected passage.";

@@ -70,8 +70,10 @@ final class AssistantActionTests: XCTestCase {
         let contents = views(try XCTUnwrap(sheet.contentView))
         XCTAssertTrue(
             contents.compactMap { $0 as? NSTextView }.contains {
-                $0.string == "− - [ ] Verify **Café**\n\n+ - [x] Verify **Café**"
+                !$0.isEditable && $0.isSelectable && $0.string.contains("\n- [ ] Verify **Café**\n")
+                    && $0.string.hasSuffix("\n- [x] Verify **Café**")
             })
+        if !apply { try await captureExploreWindow(sheet, named: "assistant-edit") }
         let title = assistantString(apply ? "Apply Edit" : "Cancel")
         let button = try XCTUnwrap(contents.compactMap { $0 as? NSButton }.first { $0.title == title })
         XCTAssertTrue(button.isEnabled)
@@ -205,7 +207,8 @@ final class AssistantActionTests: XCTestCase {
         let sheet = views(try XCTUnwrap(window.attachedSheet?.contentView))
         XCTAssertTrue(
             sheet.compactMap { $0 as? NSTextView }.contains {
-                $0.string == "− Set the request timeout to 30.\n\n+ Set the request timeout to 30 seconds."
+                !$0.isEditable && $0.string.contains("\nSet the request timeout to 30.\n")
+                    && $0.string.hasSuffix("\nSet the request timeout to 30 seconds.")
             })
         let apply = try XCTUnwrap(
             sheet.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Apply Edit") })

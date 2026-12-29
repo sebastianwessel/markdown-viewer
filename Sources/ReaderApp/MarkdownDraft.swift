@@ -84,7 +84,9 @@ struct MarkdownDraft: Sendable {
             .replacingOccurrences(of: "\r", with: "\n", options: .literal)
     }
 
-    mutating func save(_ text: String, to url: URL, replacingExisting: Bool = false) throws {
+    /// Return the exact version displaced by this write, including Save As.
+    @discardableResult
+    mutating func save(_ text: String, to url: URL, replacingExisting: Bool = false) throws -> Data? {
         try Self.validate(url)
         guard text.utf8.count <= ReaderFileData.markdownLimit else { throw Failure.tooLarge }
         let normalized = Self.normalized(text)
@@ -102,10 +104,11 @@ struct MarkdownDraft: Sendable {
             guard bytes.count <= ReaderFileData.markdownLimit else { throw Failure.tooLarge }
             data = bytes
         }
-        try write(data, to: url, replacingExisting: replacingExisting)
+        let previous = try write(data, to: url, replacingExisting: replacingExisting)
         fileURL = url
         self.text = normalized
         savedBytes = data
+        return previous
     }
 
     private static func validate(_ url: URL) throws {
@@ -131,7 +134,7 @@ struct MarkdownDraft: Sendable {
         }
     }
 
-    private func write(_ data: Data, to url: URL, replacingExisting: Bool) throws {
+    private func write(_ data: Data, to url: URL, replacingExisting: Bool) throws -> Data? {
         // The Save As panel can authorize replacement of a different document only.
         // Pin that version before staging in case another writer gets there first.
         let expected: Data?
@@ -182,7 +185,8 @@ struct MarkdownDraft: Sendable {
         // Coordinate iCloud writes with other presenters. Local documents use
         // a staged atomic replacement even when the coordination daemon is unavailable.
         guard manager.isUbiquitousItem(at: url) || manager.isUbiquitousItem(at: parent) else {
-            return try commit(url)
+            try commit(url)
+            return expected
         }
         var coordinationError: NSError?
         var result: Result<Void, Error> = .failure(Failure.conflict)
@@ -191,5 +195,6 @@ struct MarkdownDraft: Sendable {
         }
         if let coordinationError { throw coordinationError }
         try result.get()
+        return expected
     }
 }

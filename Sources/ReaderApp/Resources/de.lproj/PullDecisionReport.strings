@@ -1,0 +1,9 @@
+"resolved" = "Erledigte Diskussionen (%ld)";
+"resolvedHelp" = "Öffne eine Diskussion, um Änderungen zu einer Antwort zu prüfen.";
+"use" = "Diese Antwort verwenden …";
+"unknown" = "Unbekannte Person";
+"earlier" = "Frühere Antworten (%ld)";
+"resume" = "Antwort fortsetzen …";
+"review" = "Änderungen aus dieser Antwort vorschlagen …";
+"empty" = "Keine passenden Dokumente";
+"account" = "Dein GitHub-Konto konnte nicht bestätigt werden. Zum Antworten und Vorschlagen von Änderungen aktualisiere die Ansicht oder prüfe Einstellungen → Tools.";

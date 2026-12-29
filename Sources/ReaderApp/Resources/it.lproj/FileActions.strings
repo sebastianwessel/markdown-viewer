@@ -1,0 +1,12 @@
+"renameTitle" = "Rinomina “%@”";
+"name" = "Nome";
+"folder" = "Nella cartella “%@”";
+"rename" = "Rinomina";
+"trashTitle" = "Spostare “%@” nel Cestino?";
+"trashDetail" = "Puoi ripristinarlo dal Finder. Le note restano su questo Mac nel percorso originale.";
+"invalidName" = "Inserisci un nome file Markdown visibile senza barre o due punti. Conserva l’estensione o usa .md, .markdown, .mdown o .mkd.";
+"unavailable" = "Il file è cambiato o non è più disponibile. Riapri la cartella e riprova.";
+"busy" = "Passa a Lettura e completa commenti o domande in tutti i pannelli, poi riprova.";
+"duplicate" = "Esiste già un file con questo nome. Scegline un altro.";
+"retainedNotes" = "Ci sono note salvate per quel nome. Scegline un altro per tenerle separate.";
+"cleanup" = "File rinominato. Alcune note restano nel percorso precedente.";

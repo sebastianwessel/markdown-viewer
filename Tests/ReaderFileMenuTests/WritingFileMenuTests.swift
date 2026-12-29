@@ -167,6 +167,40 @@ final class WritingFileMenuTests: XCTestCase {
         }
     }
 
+    func testOpenPanelsStayWithTheDraftAndCancellationRestoresCommands() async throws {
+        let url = try fixture()
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        let app = Application()
+        let menu = app.makeMenu()
+        let file = try XCTUnwrap(menu.item(withTitle: localized("File"))?.submenu)
+        let writers = WritingSessions()
+        let writer = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
+        window.makeKeyAndOrderFront(nil)
+        try await waitUntil { window.isVisible && writer.canPerformCommands }
+        writer.editor.insertText("Local ", replacementRange: NSRange(location: 2, length: 0))
+        let selection = writer.editor.selectedRange()
+        for (command, documents) in [("Open…", true), ("Open Folder…", false)] {
+            let item = try XCTUnwrap(file.item(withTitle: localized(command)))
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: reader))
+            try await waitUntil { window.attachedSheet is NSOpenPanel }
+            let panel = try XCTUnwrap(window.attachedSheet as? NSOpenPanel)
+            XCTAssertTrue(panel.canChooseDirectories)
+            XCTAssertEqual(panel.canChooseFiles, documents)
+            XCTAssertEqual(panel.allowsMultipleSelection, documents)
+            XCTAssertFalse(writer.canPerformCommands)
+            app.showOpenPanel(reader)
+            XCTAssertTrue(window.attachedSheet === panel)
+            panel.cancel(nil)
+            try await waitUntil { writer.canPerformCommands }
+            XCTAssertEqual(writer.editor.string, "# Local Atlas\n")
+            XCTAssertEqual(writer.editor.selectedRange(), selection)
+            XCTAssertTrue(writer.hasChanges)
+            XCTAssertEqual(try Data(contentsOf: url), Data("# Atlas\r\n".utf8))
+        }
+    }
+
     func testSaveAsCancellationKeepsEdits() async throws {
         let url = try fixture()
         let reader = try ReaderWindow(url: url)
@@ -210,5 +244,40 @@ final class WritingFileMenuTests: XCTestCase {
         XCTAssertEqual(writer.draft.text, "# Atlas\n")
         XCTAssertTrue(writer.hasChanges)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testConflictOffersAnUnusedCopyAndCancellingLeavesBothVersionsIntact() async throws {
+        let url = try fixture()
+        let folder = url.deletingLastPathComponent()
+        let sibling = folder.appendingPathComponent("Runbook 2.md")
+        try Data("Another copy".utf8).write(to: sibling)
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        let writers = WritingSessions()
+        let writer = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
+        window.makeKeyAndOrderFront(nil)
+        try await waitUntil { window.isVisible && writer.canPerformCommands }
+        writer.editor.insertText("Local ", replacementRange: NSRange(location: 2, length: 0))
+        try Data("Other changes".utf8).write(to: url, options: .atomic)
+        var saved: Bool?
+        writer.save(asCopy: false) { saved = $0 }
+        try await waitUntil { window.attachedSheet != nil }
+        let conflict = try XCTUnwrap(window.attachedSheet)
+        let saveAs = try XCTUnwrap(conflict.defaultButtonCell?.controlView as? NSButton)
+        XCTAssertEqual(saveAs.title, writingString("saveAs"))
+        saveAs.performClick(nil)
+        try await waitUntil { window.attachedSheet is NSSavePanel }
+        let panel = try XCTUnwrap(window.attachedSheet as? NSSavePanel)
+        XCTAssertEqual(panel.nameFieldStringValue, "Runbook 3.md")
+        XCTAssertNil(saved)
+        panel.cancel(nil)
+        try await waitUntil { saved == false && writer.canPerformCommands }
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(writer.editor.string, "# Local Atlas\n")
+        XCTAssertEqual(writer.draft.fileURL, url)
+        XCTAssertEqual(try Data(contentsOf: url), Data("Other changes".utf8))
+        XCTAssertEqual(try Data(contentsOf: sibling), Data("Another copy".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Runbook 3.md").path))
     }
 }

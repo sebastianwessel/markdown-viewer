@@ -8,6 +8,7 @@
     @MainActor
     final class UpdateController: NSObject, NSMenuItemValidation {
         static let changed = Notification.Name("UpdateController.changed")
+        static let homebrewUpgrade = "brew upgrade --cask sebastianwessel/tap/markdown-viewer"
         private static let enabledKey = "AutomaticallyCheckForUpdates"
         private static let lastCheckKey = "LastUpdateCheck"
         private let defaults: UserDefaults
@@ -58,7 +59,8 @@
         }
 
         var automatic: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
-        var checkTitle: String { updateString(check == nil ? "check" : "checking") }
+        var checking: Bool { check != nil }
+        var checkTitle: String { updateString(checking ? "checking" : "check") }
         var canCheck: Bool { check == nil && canPresent() }
 
         func addItem(to menu: NSMenu) {
@@ -154,12 +156,7 @@
                 alert.informativeText = String(
                     format: updateString(download == nil ? "unverified" : "offer"), installed)
                 if download != nil {
-                    let command = NSTextField(
-                        labelWithString: "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
-                    command.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-                    command.isSelectable = true
-                    command.sizeToFit()
-                    alert.accessoryView = command
+                    alert.accessoryView = CopyableAlertValue(Self.homebrewUpgrade, command: true)
                     alert.addButton(withTitle: updateString("download"))
                 }
                 alert.addButton(withTitle: updateString("notes"))
@@ -172,12 +169,18 @@
 
         private static func showResult(_ result: ReleaseCheck.Result?, installed: String) async {
             let response = resultAlert(result, installed: installed).runModal()
+            await respond(to: result, with: response, browser: .shared)
+        }
+
+        static func respond(
+            to result: ReleaseCheck.Result?, with response: NSApplication.ModalResponse, browser: ProblemReporter
+        ) async {
             guard case .available(let version, let download) = result else { return }
             if response == .alertFirstButtonReturn, let download {
                 await download.present()
             } else if response == (download == nil ? .alertFirstButtonReturn : .alertSecondButtonReturn) {
                 let releases = "https://github.com/sebastianwessel/markdown-viewer/releases/tag/v"
-                if let url = URL(string: releases + version) { NSWorkspace.shared.open(url) }
+                if let url = URL(string: releases + version) { browser.openBrowser(url, fallback: url) }
             }
         }
     }

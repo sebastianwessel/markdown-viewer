@@ -9,6 +9,7 @@ final class ReaderReviewFlow {
     private weak var window: NSWindow?
     private weak var controller: ReviewController?
     private var request: ReviewBridge?
+    private weak var agentSheet: NSWindow?
     private var load: Task<Void, Never>?
     private var inspection: Task<Void, Never>?
     private var root: URL?
@@ -19,6 +20,15 @@ final class ReaderReviewFlow {
     var onRefresh: (() -> Void)?
     var onHandoffStatusChange: (() -> Void)?
     var branchScope: (() -> ReviewBranchScope?)?
+    private var grantID: ProjectFolderIdentity?
+    private var grant: URL?
+    var projectGrant: URL? {
+        get { grantID != nil && grant.flatMap(ProjectFolderIdentity.init) == grantID ? grant : nil }
+        set {
+            grant = newValue
+            grantID = newValue.flatMap(ProjectFolderIdentity.init)
+        }
+    }
     var hasGitHubOrigin: ((URL) -> Bool)?
     var preferredPull: (() -> GitHubReviewClient.Pull?)?
 
@@ -75,6 +85,12 @@ final class ReaderReviewFlow {
     private func cancelRequest() {
         guard let bridge = request else { return }
         request = nil
+        load?.cancel()
+        load = nil
+        if let sheet = agentSheet, let parent = sheet.sheetParent {
+            parent.endSheet(sheet, returnCode: .cancel)
+        }
+        agentSheet = nil
         bridge.cancel()
         controller?.isWaiting = false
         controller?.reviewRoot = root
@@ -83,17 +99,20 @@ final class ReaderReviewFlow {
     }
 
     private func confirmNoRequests() {
-        guard controller?.isComposing != true, let window, let request else { return }
+        guard controller?.isComposing != true, let window, window.attachedSheet == nil, let request else { return }
         let alert = NSAlert()
         alert.messageText = sidebarString("Finish without requests?")
-        alert.informativeText = sidebarString(
-            "Return a short acknowledgment. No notes or document content will be sent.")
+        alert.informativeText =
+            request.documentURL.lastPathComponent + "\n\n"
+            + sidebarString("Return a short acknowledgment. No notes or document content will be sent.")
         alert.addButton(withTitle: sidebarString("Finish Review"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
+        agentSheet = alert.window
         alert.beginSheetModal(for: window) { [weak self, weak request] response in
             guard let self, let request, response == .alertFirstButtonReturn, self.request === request else { return }
             do {
                 try request.send("Review complete. No requests were submitted.")
+                agentSheet = nil
                 cancelRequest()
             } catch { window.presentError(error) }
         }
@@ -103,7 +122,9 @@ final class ReaderReviewFlow {
         guard let root else { return }
         inspection?.cancel()
         inspection = Task { [weak self] in
-            let check = Task.detached(priority: .utility) { Self.historyStatus(root: root) }
+            let check = Task.detached(priority: .utility) { [projectGrant = self?.projectGrant] in
+                Self.historyStatus(root: root, projectGrant: projectGrant)
+            }
             let status = await withTaskCancellationHandler(
                 operation: { await check.value }, onCancel: { check.cancel() })
             guard !Task.isCancelled else { return }
@@ -112,8 +133,8 @@ final class ReaderReviewFlow {
         }
     }
 
-    nonisolated static func historyStatus(root: URL) -> (exists: Bool, changed: Bool) {
-        let store = ReviewCheckpointStore(root: root)
+    nonisolated static func historyStatus(root: URL, projectGrant: URL? = nil) -> (exists: Bool, changed: Bool) {
+        let store = ReviewCheckpointStore(root: root, projectGrant: projectGrant)
         // Keep history reachable for diagnostics even if no saved snapshot could be read.
         var unreadable = false
         do {
@@ -151,7 +172,13 @@ final class ReaderReviewFlow {
                 bridge != nil || branchScope?() == branch
             else { return }
             do {
-                let workspace = makeWorkspace(root: root, drafts: try result.get(), checking: checking)
+                let drafts = try result.get()
+                if bridge != nil, drafts.isEmpty {
+                    confirmNoRequests()
+                    return
+                }
+                let workspace = makeWorkspace(root: root, drafts: drafts, checking: checking)
+                if bridge != nil { agentSheet = workspace.window }
                 workspace.present(in: window)
             } catch { window.presentError(error) }
         }
@@ -161,16 +188,20 @@ final class ReaderReviewFlow {
         let branch = request == nil ? branchScope?() : nil
         let pull = branch?.isReady == true ? preferredPull?() : nil
         let workspace = ReviewWorkspace(
-            root: root, drafts: drafts, checking: checking, branch: branch, prefersGitHub: pull != nil)
+            root: root, drafts: drafts, checking: checking,
+            store: ReviewCheckpointStore(root: root, projectGrant: projectGrant), branch: branch,
+            prefersGitHub: pull != nil)
         workspace.activeDocumentURL = document
         if let request {
             workspace.onReturnFeedback = { [weak self, weak request] text in
                 guard let self, let request, self.request === request else { throw CancellationError() }
                 try request.send(text)
+                // Successful handoff closes its own preview after recording the snapshot.
+                agentSheet = nil
                 cancelRequest()
             }
         }
-        if ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
+        if request == nil, ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)
@@ -203,15 +234,15 @@ final class ReaderReviewFlow {
 final class CheckpointComparisonSheet: NSWindowController {
     let session = DocumentReviewSession(reader: ReaderView())
 
-    init(root: URL, evidence: ReviewEvidence) {
+    init(root: URL, evidence: ReviewEvidence, sinceVisit: Bool = false) {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.isReleasedWhenClosed = false
         panel.contentMinSize = NSSize(width: 490, height: 320)
-        panel.title = sidebarString("Since handoff")
-        let name = NSTextField(labelWithString: evidence.path)
+        panel.title = sinceVisit ? timelineString("sinceVisit") : sidebarString("Since handoff")
+        let name = NSTextField(labelWithString: sinceVisit ? panel.title + " · " + evidence.path : evidence.path)
         name.lineBreakMode = .byTruncatingMiddle
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let done = NSButton(title: sidebarString("Done"), target: self, action: #selector(finish))
@@ -237,7 +268,9 @@ final class CheckpointComparisonSheet: NSWindowController {
         body.layoutSubtreeIfNeeded()
         session.showCheckpoint(
             root: root, path: evidence.path, original: evidence.original,
-            current: evidence.current, excerpt: evidence.after)
+            current: evidence.current, excerpt: evidence.after,
+            labels: sinceVisit ? (timelineString("previousVisit"), timelineString("now")) : nil,
+            rendering: sinceVisit ? .rendered : .raw)
     }
 
     required init?(coder: NSCoder) { nil }

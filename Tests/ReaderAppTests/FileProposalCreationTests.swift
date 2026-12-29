@@ -25,7 +25,7 @@
                         } else if path.hasSuffix("/git/commits") {
                             response = "{\"sha\":\"\(commit)\"}"
                         } else if path.hasSuffix("/git/refs") {
-                            response = "{\"object\":{\"sha\":\"\(commit)\"}}"
+                            return try gitHubBranchResponse("markdown-viewer/test", commit)
                         } else {
                             response =
                                 "{\"number\":5,\"state\":\"open\",\"title\":\"Docs\",\"head\":{\"ref\":\"markdown-viewer/test\",\"sha\":\"\(commit)\",\"repo\":{\"full_name\":\"Editor/docs\"}},\"base\":{\"ref\":\"main\",\"sha\":\"\(base)\",\"repo\":{\"full_name\":\"Editor/docs\"}}}"
@@ -33,7 +33,7 @@
                         return Data(response.utf8)
                     }
                     if path == "user" { return Data("{\"login\":\"editor\"}".utf8) }
-                    if path.contains("/git/ref/") { return Data("{\"object\":{\"sha\":\"\(base)\"}}".utf8) }
+                    if path.contains("/git/ref/") { return try gitHubBranchResponse("main", base) }
                     return Data("{\"tree\":{\"sha\":\"\(tree)\"}}".utf8)
                 }
             }
@@ -53,6 +53,12 @@
             XCTAssertEqual(requests[4].1["base"] as? String, "main")
         }
         func testUncertainRefReportsBranchAndDoesNotCreatePull() async throws {
+            try await assertUncertainRef(response: nil)
+            let wrongRef = try gitHubBranchResponse("markdown-viewer/another", String(repeating: "a", count: 40))
+            try await assertUncertainRef(response: wrongRef)
+        }
+
+        private func assertUncertainRef(response: Data?) async throws {
             let sha = String(repeating: "a", count: 40)
             var paths: [String] = []
             let client = GitHubReviewClient(root: URL(fileURLWithPath: "/")) { command in
@@ -63,11 +69,14 @@
                 case .api(let path, let input):
                     if input != nil {
                         paths.append(path)
-                        if path.hasSuffix("/git/refs") { throw GitHubReviewError.uncertain }
+                        if path.hasSuffix("/git/refs") {
+                            guard let response else { throw GitHubReviewError.uncertain }
+                            return response
+                        }
                         return Data("{\"sha\":\"\(sha)\"}".utf8)
                     }
                     if path == "user" { return Data("{\"login\":\"editor\"}".utf8) }
-                    if path.contains("/git/ref/") { return Data("{\"object\":{\"sha\":\"\(sha)\"}}".utf8) }
+                    if path.contains("/git/ref/") { return try gitHubBranchResponse("main", sha) }
                     return Data("{\"tree\":{\"sha\":\"\(sha)\"}}".utf8)
                 }
             }

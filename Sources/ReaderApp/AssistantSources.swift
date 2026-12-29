@@ -2,27 +2,109 @@ import AppKit
 import CryptoKit
 import ReaderRendering
 
-/// Only explicitly selected, saved Markdown files. Labels omit absolute paths.
+struct AssistantPassage: Sendable {
+    let url: URL
+    let bytes: Data
+    let range: NSRange
+}
+
+/// Only explicitly selected saved files or passages. Labels omit absolute paths.
 /// Ranges come from concatenation here, never from a model-supplied filename.
 struct AssistantProject: Sendable {
+    // Shared by the file picker, dropped files, Explore and final validation.
+    // Repeated excerpts count separately but share the same saved bytes.
+    static let maxItems = 12
+    static let maxBytes = 512 * 1024
+
     struct File: Sendable {
         let url: URL
         let range: NSRange
         let bytes: Data
+        var excerpt: NSRange?
+        // The owner validates pinned drafts and revisions independently of the working copy.
+        var revisionLabel = ""
+        var snapshot: Bool { !revisionLabel.isEmpty }
+
+        var current: Bool {
+            snapshot || ReaderFileData.matchesSingleLink(url, bytes: bytes)
+        }
     }
     let source: String
     let files: [File]
+    let revision: SHA256.Digest
 
-    init?(_ urls: [URL]) {
-        guard (1...12).contains(urls.count), Set(urls).count == urls.count else { return nil }
+    /// A quote and a visible name can stay identical across revisions. Bind
+    /// navigation and citations to the same approved files, excerpts and bytes.
+    private static func revision(of files: [File], source: String) -> SHA256.Digest {
+        var digest = SHA256()
+        for file in files {
+            digest.update(data: Data(file.url.absoluteString.utf8))
+            digest.update(data: Data([0]))
+            if let excerpt = file.excerpt {
+                digest.update(data: Data("\(excerpt.location):\(excerpt.length)".utf8))
+                digest.update(data: Data(SHA256.hash(data: file.bytes)))
+            }
+            digest.update(data: Data([0]))
+        }
+        digest.update(data: Data(source.utf8))
+        return digest.finalize()
+    }
+    private(set) var highlight: String?
+
+    var excerptsOnly: Bool { files.first?.excerpt != nil }
+    var editable: Bool { !files.contains { $0.snapshot || ReaderMedia.isMermaidFile($0.url) } }
+
+    init?(passages: [AssistantPassage], highlight: String? = nil, pinnedRevision: String? = nil) {
+        guard (1...Self.maxItems).contains(passages.count) else { return nil }
         var result = ""
         var list: [File] = []
-        var budget = 512 * 1024
+        var budget = Self.maxBytes
+        for passage in passages {
+            let url = passage.url
+            let snapshot = list.isEmpty && pinnedRevision != nil
+            let previous = list.filter { $0.url == url }
+            guard
+                previous.allSatisfy({ file in
+                    !file.snapshot && file.bytes == passage.bytes
+                        && file.excerpt.map { NSIntersectionRange($0, passage.range).length == 0 } == true
+                }), url.isFileURL, ProjectDocumentIndex.isDocument(url),
+                !previous.isEmpty || passage.bytes.count <= budget,
+                let text = String(data: passage.bytes, encoding: .utf8), !text.contains("\0"),
+                passage.range.length > 0, let span = Range(passage.range, in: text),
+                snapshot || !previous.isEmpty || ReaderFileData.matchesSingleLink(url, bytes: passage.bytes)
+            else { return nil }
+            if previous.isEmpty { budget -= passage.bytes.count }
+            let revision = snapshot ? " · " + (pinnedRevision ?? "") : ""
+            result += "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            list.append(
+                File(
+                    url: url, range: NSRange(location: result.utf16.count, length: passage.range.length),
+                    bytes: passage.bytes, excerpt: passage.range, revisionLabel: revision))
+            result += text[span]
+        }
+        source = result
+        files = list
+        revision = Self.revision(of: list, source: result)
+        if let focus = highlight?.trimmingCharacters(in: .whitespacesAndNewlines), !focus.isEmpty,
+            let firstPassage, firstPassage.range(of: focus, options: .literal) != nil, focus != firstPassage
+        {
+            self.highlight = focus
+        }
+    }
+
+    init?(_ urls: [URL]) {
+        guard (1...Self.maxItems).contains(urls.count), Set(urls.map(MarkdownDraft.key)).count == urls.count else {
+            return nil
+        }
+        var result = ""
+        var list: [File] = []
+        var budget = Self.maxBytes
         for url in urls {
             guard url.isFileURL, ["md", "markdown", "mdown", "mkd"].contains(url.pathExtension.lowercased()),
                 let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
                 info.isRegularFile == true, info.isSymbolicLink == false, let size = info.fileSize, size <= budget,
-                let data = try? ReaderFileData.read(url, maximumBytes: budget), data.count <= budget,
+                let data = try? ReaderFileData.read(url, maximumBytes: budget, requireSingleLink: true),
+                data.count <= budget,
                 let text = String(data: data, encoding: .utf8), !text.contains("\0")
             else { return nil }
             budget -= data.count
@@ -33,21 +115,64 @@ struct AssistantProject: Sendable {
         }
         source = result
         files = list
+        revision = Self.revision(of: list, source: result)
     }
 
     var current: Bool {
-        files.allSatisfy { (try? ReaderFileData.read($0.url, maximumBytes: $0.bytes.count)) == $0.bytes }
+        var checked = Set<URL>()
+        return files.allSatisfy { !checked.insert($0.url).inserted || $0.current }
+    }
+
+    func displayName(for url: URL) -> String {
+        guard let file = files.first(where: { $0.url == url }) else { return url.lastPathComponent }
+        return displayName(file)
+    }
+
+    func displayName(_ file: File, fullPath: Bool = false) -> String {
+        let url = file.url
+        let others = files.lazy.map(\.url).filter { $0 != url }
+        let components = url.pathComponents
+        for depth in 1...max(1, components.count - 1) {
+            let suffix = components.suffix(depth)
+            let matches = others.filter { $0.pathComponents.suffix(depth).elementsEqual(suffix) }
+            // When one path is a suffix of the other (Guide.md and
+            // Staff/Guide.md), stop at their common parent. Only a
+            // deliberate disclosure of full paths needs the parent too.
+            if matches.isEmpty
+                || (!fullPath
+                    && matches.allSatisfy({
+                        $0.pathComponents.starts(with: components.dropLast(depth))
+                    }))
+            {
+                return suffix.joined(separator: "/") + file.revisionLabel
+            }
+            if fullPath { break }
+        }
+        return url.path + file.revisionLabel
+    }
+
+    var firstPassage: String? {
+        guard excerptsOnly, let first = files.first, let range = Range(first.range, in: source) else { return nil }
+        return String(source[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func sourceFile(for item: AssistantEvidence) -> File? {
+        guard item.projectRevision == nil || item.projectRevision == revision,
+            let range = Range(item.sourceRange, in: source),
+            source[range].utf8.elementsEqual(item.quote.utf8)
+        else { return nil }
+        return files.first { NSIntersectionRange($0.range, item.sourceRange) == item.sourceRange }
     }
 
     func resolve(_ item: AssistantEvidence) -> (URL, NSRange)? {
-        guard let file = files.first(where: { NSIntersectionRange($0.range, item.sourceRange) == item.sourceRange }),
-            let range = Range(item.sourceRange, in: source),
-            source[range].utf8.elementsEqual(item.quote.utf8),
-            (try? ReaderFileData.read(file.url, maximumBytes: file.bytes.count)) == file.bytes
+        guard let file = sourceFile(for: item),
+            file.current
         else { return nil }
         return (
             file.url,
-            NSRange(location: item.sourceRange.location - file.range.location, length: item.sourceRange.length)
+            NSRange(
+                location: item.sourceRange.location - file.range.location + (file.excerpt?.location ?? 0),
+                length: item.sourceRange.length)
         )
     }
 }
@@ -55,23 +180,43 @@ struct AssistantProject: Sendable {
 /// A checkpoint is local. The old text is shared only in a dedicated,
 /// explicitly selected scope. Keep complete changed lines and label omissions.
 enum AssistantCheckpoint {
+    struct Change: Sendable {
+        let line: Int
+        let previous: String
+        let current: String
+
+        var patch: String {
+            func mark(_ value: String, sign: String) -> String {
+                let text = value as NSString
+                var position = 0
+                var result = ""
+                while position < text.length {
+                    let line = text.lineRange(for: NSRange(location: position, length: 0))
+                    result += sign + text.substring(with: line)
+                    position = line.upperBound
+                }
+                return result
+            }
+            let old = mark(previous, sign: "-")
+            let separator = old.last?.isNewline == false && !current.isEmpty ? "\n" : ""
+            return old + separator + mark(current, sign: "+")
+        }
+    }
+
+    static func hunks(from before: String, to after: String) -> [Change] {
+        guard !before.utf8.elementsEqual(after.utf8) else { return [] }
+        let old = before as NSString
+        let new = after as NSString
+        return SnapshotEdit.markdown(before: before, current: after).map { edit in
+            Change(
+                line: edit.sourceLine ?? 1, previous: old.substring(with: edit.before),
+                current: new.substring(with: edit.current))
+        }
+    }
+
     static func changes(from before: String, to after: String) -> String? {
-        guard !before.utf8.elementsEqual(after.utf8) else { return nil }
-        let old = (before as NSString)
-        let new = (after as NSString)
-        var prefix = 0
-        while prefix < min(old.length, new.length), old.character(at: prefix) == new.character(at: prefix) {
-            prefix += 1
-        }
-        var suffix = 0
-        while suffix < min(old.length, new.length) - prefix,
-            old.character(at: old.length - suffix - 1) == new.character(at: new.length - suffix - 1)
-        { suffix += 1 }
-        func section(_ text: NSString, sign: String) -> String {
-            let span = text.lineRange(for: NSRange(location: prefix, length: text.length - prefix - suffix))
-            return text.substring(with: span).components(separatedBy: "\n").map { sign + $0 }.joined(separator: "\n")
-        }
-        return section(old, sign: "-") + "\n" + section(new, sign: "+")
+        let diff = hunks(from: before, to: after)
+        return diff.isEmpty ? nil : diff.map(\.patch).joined(separator: "\n@@\n")
     }
 }
 
@@ -102,4 +247,63 @@ final class AssistantMemory {
     }
 
     func forget(_ key: Key) { recent.removeAll { $0.0 == key } }
+}
+
+extension AssistantProject {
+    /// A small local index of parallel statements for a multi-part question.
+    /// Keep the full context in the prompt. These are candidates, never proof
+    /// that two settings have the same scope or supersede one another.
+    func correspondingPassages(for question: String) -> [String] {
+        guard files.count > 1, source.utf8.count <= 16_384, question.utf8.count <= 1_024 else { return [] }
+        func phrases(_ text: String) -> [String] {
+            let words = text.lowercased().split { !$0.isLetter && $0 != "_" }
+            return zip(words, words.dropFirst()).compactMap { first, second in
+                guard first.count >= 4, second.count >= 4 else { return nil }
+                return String(first) + " " + String(second)
+            }
+        }
+        let requested = phrases(question)
+        guard !requested.isEmpty else { return [] }
+        let text = source as NSString
+        var hits = [String: [(Int, String)]]()
+        for (index, file) in files.enumerated() {
+            for line in text.substring(with: file.range).split(whereSeparator: \.isNewline) {
+                guard line.utf8.count <= 240, line.contains(where: \.isNumber) else { continue }
+                let statement = String(line)
+                for phrase in Set(phrases(statement)) {
+                    // Accept short inflections on the last word of the question.
+                    guard requested.contains(where: { $0.hasPrefix(phrase) && $0.count - phrase.count <= 2 })
+                    else { continue }
+                    hits[phrase, default: []].append((index, statement))
+                }
+            }
+        }
+        var groups = [String]()
+        var used = Set<String>()
+        for key in requested {
+            for topic in hits.keys.sorted() where key.hasPrefix(topic) {
+                guard let matches = hits[topic], matches.count >= 2,
+                    Set(matches.map { $0.0 }).count == matches.count,
+                    matches.allSatisfy({ !used.contains($0.1) })
+                else { continue }
+                let lines = matches.map { $0.1 }
+                used.formUnion(lines)
+                groups.append(lines.joined(separator: "\n"))
+            }
+        }
+        return used.count <= 6 && groups.joined().utf8.count <= 1024 ? groups : []
+    }
+
+    func recheckPrompt(_ request: String, question: String) -> String {
+        let groups = correspondingPassages(for: question)
+        guard !groups.isEmpty else { return request }
+        return request + "\n\n" + """
+            Possible corresponding statements from the selected files, grouped by the terms in the question.
+            Check each group independently against its surrounding context. For each requested subject, first copy
+            one complete line from each relevant file into quotes. Then answer in one short sentence about
+            that subject only. Describe the current state. Do not infer prior values or transfer values
+            between settings. Use only the copied evidence for numbers and units.
+
+            """ + groups.joined(separator: "\n\n")
+    }
 }

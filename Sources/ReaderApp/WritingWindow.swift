@@ -5,6 +5,11 @@ func writingString(_ key: String) -> String {
     localized(key, table: "Writing")
 }
 
+extension MarkdownWritingStyle {
+    /// Share the editor’s plain-text fallback with read-only paper inspection.
+    static var liveCharacterLimit: Int { 262_144 }
+}
+
 /// Live and Source are two presentations of the same NSTextStorage.
 @MainActor
 final class WritingWindow: NSObject, NSTextViewDelegate {
@@ -13,13 +18,12 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     let draftOutline = DraftOutline()
     private let edits = UndoManager()
     let editor = MarkdownWritingTextView(frame: .zero)
-    private lazy var scroll = editor.makeDraftScrollView()
-    private var style = MarkdownWritingStyle()
-    private(set) var largeDocument = false
-    private var preferredLive = true
+    lazy var scroll = editor.makeDraftScrollView()
+    var presentation: DraftPresentation?
+
+    var largeDocument: Bool { editor.largeDocument }
+    var live: Bool { editor.live }
     private var savedLength: Int
-    private var styling = false
-    private(set) var live = true
     private(set) var draft: MarkdownDraft
     weak var reviewOrigin: ReaderWindow?
     var reviewPull: GitHubReviewClient.Pull?
@@ -39,24 +43,33 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     let directory: URL?
     var writingNotes: WritingNotes?
 
-    private func detachNotes() {
+    func detachNotes() {
         guard let writingNotes else { return }
         writingNotes.disconnect()
         self.writingNotes = nil
         readerOwner?.detachWritingNotes()
     }
 
+    var guidance: DraftGuidance?
     var assistantCheckpoint: String?
     var onSave: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var maySave: ((URL) -> Bool)?
     var pendingDestination: URL? { didSet { updateDraftControls() } }
     var isSaving: Bool { pendingDestination != nil }
-    var hasChanges: Bool { host?.isDocumentEdited == true }
+    private(set) var hasChanges: Bool {
+        get { host?.isDocumentEdited == true }
+        set {
+            guard let host, host.isDocumentEdited != newValue else { return }
+            host.isDocumentEdited = newValue
+            readerOwner?.draftStatusChanged()
+        }
+    }
     var canPerformCommands: Bool { !isSaving && host?.attachedSheet == nil && !editor.hasMarkedText() }
     var textSize: ReaderTextSize {
         didSet {
             applyStyle()
+            presentation?.resize(textSize)
             updateMargins()
         }
     }
@@ -73,15 +86,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         super.init()
         configureEditor()
         let reader = owner.reader
-        let surface = scroll
-        surface.translatesAutoresizingMaskIntoConstraints = false
-        reader.superview?.addSubview(surface, positioned: .above, relativeTo: reader)
-        NSLayoutConstraint.activate([
-            surface.leadingAnchor.constraint(equalTo: reader.leadingAnchor),
-            surface.trailingAnchor.constraint(equalTo: reader.trailingAnchor),
-            surface.topAnchor.constraint(equalTo: reader.superview?.safeAreaLayoutGuide.topAnchor ?? reader.topAnchor),
-            surface.bottomAnchor.constraint(equalTo: reader.bottomAnchor),
-        ])
+        mount(scroll, above: reader)
         reader.isHidden = true
         host?.contentView?.layoutSubtreeIfNeeded()
         editor.string = draft.text
@@ -110,15 +115,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
 
     private func configureEditor() {
         scroll.borderType = .noBorder
-        editor.importsGraphics = false
-        editor.usesFindBar = true
-        editor.usesAdaptiveColorMappingForDarkAppearance = false
-        editor.writingToolsBehavior = .limited
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticLinkDetectionEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.backgroundColor = .textBackgroundColor
+        editor.configureWriting()
         editor.documentURL = draft.fileURL
         editor.onInsert = { [weak self] kind, trigger in self?.insert(kind, replacing: trigger) }
         editor.setAccessibilityLabel(writingString("document"))
@@ -132,68 +129,43 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     @objc private func updateMargins() {
         let inset = textSize.columnInsets(for: scroll.contentSize.width)
         if editor.textContainerInset != inset { editor.textContainerInset = inset }
-        style.resizeTables(in: editor)
+        editor.resizeWritingTables()
     }
 
     func textDidChange(_ notification: Notification) {
-        guard !styling else { return }
+        guard !editor.styling else { return }
+        if presentation != nil { showEditor() }
         // Unicode canonical equivalence is insufficient for a source editor.
-        host?.isDocumentEdited =
+        hasChanges =
             editor.textStorage?.length != savedLength
             || !editor.string.utf8.elementsEqual(draft.text.utf8)
         applyStyle()
+        guidance?.edited()
         updateDraftControls()
         readerOwner?.activeAssistant?.sourceChanged()
         draftOutline.textChanged(large: largeDocument)
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        guard !styling, !editor.hasMarkedText() else { return }
+        guard !editor.styling, !editor.hasMarkedText() else { return }
         if live { applyStyle() }
         draftOutline.selectionChanged()
     }
 
     private func applyStyle() {
-        guard !editor.hasMarkedText(), !styling else { return }
-        styling = true
-        defer { styling = false }
-        // Avoid reparsing book-sized documents on a keystroke.
-        let large = (editor.textStorage?.length ?? 0) > 262_144
-        let changingMode = large != largeDocument
-        if changingMode {
-            largeDocument = large
-            live = preferredLive && !large
-            style = MarkdownWritingStyle()
-            updateWritingToolbar()
-        }
-        if large {
-            let font = NSFont.monospacedSystemFont(ofSize: CGFloat(textSize.rawValue), weight: .regular)
-            if changingMode || editor.font != font || editor.typingAttributes[.font] as? NSFont != font {
-                if changingMode {
-                    let range = NSRange(location: 0, length: editor.textStorage?.length ?? 0)
-                    editor.textStorage?.setAttributes(
-                        [.font: font, .foregroundColor: NSColor.labelColor], range: range)
-                }
-                editor.font = font
-                editor.textColor = .labelColor
-                editor.typingAttributes = [.font: font, .foregroundColor: NSColor.labelColor]
-            }
-            return
-        }
-        style.apply(
-            to: editor, selection: editor.selectedRange(), live: live, textSize: textSize,
-            pendingClosingMarker: editor.pendingClosingMarker)
+        let wasLarge = largeDocument
+        editor.applyWritingStyle(textSize)
+        if largeDocument != wasLarge { updateWritingToolbar() }
     }
 
     func setLive(_ enabled: Bool) {
-        guard !editor.hasMarkedText() else { return }
+        guard mode == .edit, !editor.hasMarkedText() else { return }
         guard !largeDocument else {
             updateWritingToolbar()
             return
         }
         let position = PassagePosition.captureEditor(editor)
-        preferredLive = enabled
-        live = enabled
+        editor.preferredLive = enabled
         applyStyle()
         updateWritingToolbar()
         host?.makeFirstResponder(editor)
@@ -202,32 +174,8 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
 
     func insert(_ kind: MarkdownInsertController.Kind, replacing trigger: NSRange? = nil) {
         guard let window = host, canPerformCommands, editor.selectedRanges.count == 1 else { return }
-        let input = MarkdownWritingInput(source: editor.string, selection: editor.selectedRange())
-        let range = trigger ?? input.trimmed(input.enclosingObject(kind) ?? input.selection)
-        let text = editor.string as NSString
-        let selection = trigger == nil ? text.substring(with: range) : ""
-        MarkdownInsertController.present(kind, in: window, url: draft.fileURL, selection: selection) {
-            [weak self] value in
-            guard let self, editor.string.utf8.elementsEqual((text as String).utf8) else { return }
-            var markdown = value
-            var start = range.location
-            switch kind {
-            case .table, .mermaid:
-                if range.location > 0, text.character(at: range.location - 1) != 10 {
-                    markdown = "\n\n" + markdown
-                    start += 2
-                }
-                if range.upperBound < text.length {
-                    if text.character(at: range.upperBound) != 10 { markdown += "\n\n" }
-                } else if selection.isEmpty {
-                    markdown += "\n"
-                }
-            default: break
-            }
-            window.makeFirstResponder(editor)
-            if editor.insertLiteral(markdown, replacing: range), kind == .table, live {
-                MarkdownWritingTable.focusEmptyTable(in: editor, at: start)
-            }
+        editor.presentInsert(kind, in: window, replacing: trigger) { [weak self] in
+            self?.mode == .edit
         }
     }
 
@@ -237,7 +185,11 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     }
 
     func didSave(_ saved: MarkdownDraft) {
+        // An explicit save invalidates the old comparison baseline. Resume
+        // the same editor so Undo and the pending review step remain available.
+        readerOwner?.prepareForSavedDraft(self)
         if draft.fileURL != saved.fileURL {
+            guidance?.dismiss()
             reviewComment = nil
             detachNotes()
         }
@@ -245,15 +197,17 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         editor.documentURL = saved.fileURL
         host?.representedURL = saved.fileURL
         host?.title = saved.fileURL?.lastPathComponent ?? writingString("untitled")
-        host?.isDocumentEdited = !editor.string.utf8.elementsEqual(saved.text.utf8)
+        hasChanges = !editor.string.utf8.elementsEqual(saved.text.utf8)
         updateDraftControls()
         if let url = saved.fileURL {
             onSave?(url)
             readerOwner?.writerDidSave(url)
+            guidance?.saved()
         }
     }
 
     func detach() {
+        guidance?.dismiss()
         detachNotes()
         reviewComment = nil
         NotificationCenter.default.removeObserver(self)
@@ -261,6 +215,8 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         editor.delegate = nil
         edits.removeAllActions()
         if let owner = readerOwner {
+            presentation?.view.removeFromSuperview()
+            presentation = nil
             scroll.removeFromSuperview()
             owner.reader.isHidden = false
             owner.window?.isDocumentEdited = false

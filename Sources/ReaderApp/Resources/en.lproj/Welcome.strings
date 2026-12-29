@@ -1,0 +1,10 @@
+"title" = "Getting Started";
+"offline" = "Read and edit offline. No account needed.";
+"skip" = "Skip";
+"revisit" = "Return anytime from Help → Getting Started.";
+"read" = "Jump to a heading in Outline. Choose Edit to write in Live or Source.";
+"note" = "Select text and choose Comment. Find your questions in Comments.";
+"history" = "In a Git project, use the timeline to browse earlier versions and Compare to see changes.";
+"review" = "Open a pull request in a local GitHub project to review changes together.";
+"assistant" = "When available, ask Assistant about a selection or the whole document.";
+"setup" = "Optional Setup…";

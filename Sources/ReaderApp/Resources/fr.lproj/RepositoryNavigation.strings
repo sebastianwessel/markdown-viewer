@@ -1,0 +1,17 @@
+"branches" = "Branches";
+"pulls" = "Demandes de tirage";
+"branchesHelp" = "Comparer avec une branche locale ou récupérée";
+"pullsHelp" = "Parcourir les demandes de tirage ouvertes sur GitHub";
+"branchFailure" = "Impossible de lire ce dépôt. Vérifiez le dossier et réessayez.";
+"manual" = "Numéro ou URL…";
+"loadingBranches" = "Chargement des branches…";
+"loadingPulls" = "Chargement des demandes…";
+"emptyPulls" = "Aucune demande de tirage ouverte";
+"emptyBranches" = "Aucune autre branche";
+"fetchHint" = "Récupérez les branches dans votre client Git et rouvrez cette section.";
+"retry" = "Réessayer";
+"active" = "Comparaison active";
+"filter" = "Filtrer les branches";
+"filterHelp" = "Saisissez une partie du nom de la branche. Parcourez les résultats avec les flèches et appuyez sur Retour pour comparer.";
+"noMatches" = "Aucune branche correspondante";
+"resume" = "Reprendre nº %ld  %@";

@@ -11,6 +11,26 @@ struct MarkdownSourceLines {
         rows = source.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
     }
 
+    // Foundation can reuse the indentation of the opening list item or quote
+    // on continuation lines. Anchor the first literal run after a break only
+    // behind indentation and opening delimiters, never behind unrelated text.
+    // The same byte displacement applies to later inline runs on that line.
+    func continuationOffset(
+        for text: String, at position: AttributedString.MarkdownSourcePosition, after cursor: String.Index
+    )
+        -> (line: Int, offset: Int)?
+    {
+        guard position.startLine == position.endLine, rows.indices.contains(position.startLine - 1),
+            !text.isEmpty
+        else { return nil }
+        let line = rows[position.startLine - 1]
+        guard line.startIndex >= cursor, let match = line.range(of: text, options: .literal) else { return nil }
+        let prefix = line[..<match.lowerBound]
+        let offset = prefix.utf8.count + 1 - position.startColumn
+        guard offset != 0, prefix.allSatisfy({ " \t>*_~[`!<".contains($0) }) else { return nil }
+        return (position.startLine, offset)
+    }
+
     // Foundation removes the backslash in \| before measuring inline runs,
     // then resumes absolute byte columns at the next cell (GFM example 200).
     mutating func tablePosition(_ position: AttributedString.MarkdownSourcePosition)

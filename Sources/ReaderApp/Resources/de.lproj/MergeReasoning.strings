@@ -1,0 +1,12 @@
+"explain" = "Auswahl erklären";
+"scope" = "Nur diese Passage in drei Fassungen";
+"task" = "Was ändern die beiden Bearbeitungen für die Leser? Was muss das Team entscheiden? Schlage für jede Option eine Formulierung vor.";
+"original" = "Original";
+"proposed" = "Pull Request";
+"team" = "Zielbranch";
+"interpretation" = "Einschätzung des Assistenten";
+"ifProposed" = "Wenn wir den Vorschlag übernehmen";
+"ifTeam" = "Wenn wir die Regel des Teams beibehalten";
+"edit" = "Als privaten Entwurf bearbeiten";
+"unverified" = "Die Erklärung ließ sich nicht anhand beider Fassungen bestätigen. Vergleiche die Passagen oder versuche es erneut.";
+"reviewConflict" = "Konflikt prüfen";

@@ -45,6 +45,18 @@ final class ReviewDecisionRecordTests: XCTestCase {
         XCTAssertEqual(try store.load().first, note)
     }
 
+    func testSharedQuestionIsExplicitAndKeepsUserSuppliedLinks() throws {
+        var record = try ReviewDecisionRecord(note: note, document: document, root: root)
+        record.title = "Stockage"
+        record.decision = "Un seul site."
+        record.verified = true
+        XCTAssertFalse(record.markdown.contains("- [ ]"))
+        record.reviewQuestion = "Que prévoit le [guide](../opérations/guide.md#retour)\n pour les colis ?"
+        XCTAssertTrue(record.markdown.contains("- [ ] Que prévoit le [guide](../opérations/guide.md#retour)"))
+        try record.save(to: destination)
+        XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), record.markdown)
+    }
+
     func testRejectsPrivateReopenedEditedDeletedAndBlankRequests() throws {
         var record = try ReviewDecisionRecord(note: note, document: document, root: root)
         record.verified = true
@@ -91,14 +103,31 @@ final class ReviewDecisionRecordTests: XCTestCase {
     }
 
     @MainActor
-    func testSheetHasRoomForEditorAndPreview() throws {
+    func testSheetHasRoomForEditorAndPreview() async throws {
         _ = NSApplication.shared
         let sheet = try ReviewDecisionRecord(note: note, document: document, root: root).makePanel()
         defer { sheet.close() }
         let content = try XCTUnwrap(sheet.contentView)
         content.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThanOrEqual(content.bounds.width, 450)
-        XCTAssertGreaterThanOrEqual(content.bounds.height, 370)
+        let fitting = content.fittingSize
+        XCTAssertFalse(content.bounds.isEmpty)
+        XCTAssertGreaterThanOrEqual(content.bounds.width, fitting.width)
+        XCTAssertGreaterThanOrEqual(content.bounds.height, fitting.height)
+        try await captureExploreWindow(sheet, named: "decision-record-empty")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @MainActor
+    func testDecisionWithQuestionCanBeInspectedWithoutWriting() async throws {
+        _ = NSApplication.shared
+        var record = try ReviewDecisionRecord(note: note, document: document, root: root)
+        record.title = "Single queue"
+        record.decision = "Use one queue to preserve ordering."
+        record.reviewQuestion = "Does this apply to urgent requests too?"
+        record.verified = true
+        let panel = record.makePanel()
+        defer { panel.close() }
+        try await captureExploreWindow(panel, named: "decision-record-review")
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 }

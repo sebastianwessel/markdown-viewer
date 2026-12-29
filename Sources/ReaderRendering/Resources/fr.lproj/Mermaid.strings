@@ -1,0 +1,10 @@
+"parse" = "Mermaid n’a pas pu lire le diagramme.";
+"draw" = "Mermaid n’a pas pu tracer le diagramme.";
+"configuration" = "Le diagramme utilise la mise en page et le thème de l’app à la place des réglages personnalisés.";
+"interaction" = "Les liens et actions interactifs de Mermaid sont désactivés.";
+"missingBrace" = "Fermez le bloc accDescr avec }.";
+"sequenceStatement" = "Le diagramme de séquence contient une instruction non prise en charge.";
+"styling" = "Le diagramme utilise les couleurs et les styles de trait de l’app.";
+"flowchart" = "Organigramme";
+"sequence" = "Diagramme de séquence";
+"line" = "Mermaid, ligne %d";

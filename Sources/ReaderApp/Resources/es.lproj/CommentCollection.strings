@@ -1,0 +1,15 @@
+"comments" = "Comentarios";
+"status" = "Estado de los comentarios";
+"open" = "Abiertos";
+"noMatch" = "No hay comentarios que coincidan";
+"empty" = "Todavía no hay comentarios";
+"commentSelection" = "Comentar la selección…";
+"back" = "Volver al trabajo";
+"selected" = "Selección · %ld";
+"reference" = "Pasaje guardado";
+"imported" = "Importado";
+"edit" = "Editar documento";
+"finish" = "Completado para mí";
+"more" = "Acciones del comentario";
+"unavailable" = "No se han podido cargar los comentarios. Comprueba los permisos y actualiza la vista.";
+"updateFailed" = "No se ha podido actualizar el comentario. Revisa la versión actual e inténtalo de nuevo.";

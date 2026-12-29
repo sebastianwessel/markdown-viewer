@@ -1,0 +1,16 @@
+"heading" = "Miglioramento proposto";
+"before" = "Originale";
+"after" = "Testo proposto";
+"draft" = "Se accetti, si apre una bozza non salvata e la tua scelta viene registrata privatamente in Commenti.";
+"private" = "Conserva il suggerimento in Commenti su questo Mac. Il documento rimane invariato.";
+"topic" = "Argomento";
+"accept" = "Accetta come bozza";
+"adjust" = "Modifica…";
+"later" = "Aggiungi ai commenti…";
+"add" = "Aggiungi";
+"added" = "In Commenti";
+"decline" = "Rifiuta";
+"declined" = "Suggerimento rifiutato";
+"restore" = "Ripristina suggerimento";
+"recordFailed" = "La bozza è aperta, ma non è stato possibile registrare la scelta in Commenti.";
+"recorded" = "Bozza non salvata · In Commenti · %@";

@@ -87,6 +87,8 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     private var choices: [Choice] = []
     private let onSelect: (Command) -> Void
 
+    var isPresented: Bool { panel.parent != nil }
+
     init(onSelect: @escaping (Command) -> Void) {
         self.onSelect = onSelect
         super.init()
@@ -122,7 +124,8 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
         let screen = window.screen?.visibleFrame ?? window.frame
         let rowHeight = table.rowHeight + table.intercellSpacing.height
         let size = NSSize(width: min(292, screen.width), height: CGFloat(min(6, choices.count)) * rowHeight + 12)
-        let x = max(screen.minX, min(caret.minX, screen.maxX - size.width))
+        let leading = table.userInterfaceLayoutDirection == .rightToLeft ? caret.maxX - size.width : caret.minX
+        let x = max(screen.minX, min(leading, screen.maxX - size.width))
         let below = caret.minY - size.height - 4
         let y = below >= screen.minY ? below : min(caret.maxY + 4, screen.maxY - size.height)
         panel.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true)
@@ -132,6 +135,7 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func hide() {
+        guard isPresented else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
     }

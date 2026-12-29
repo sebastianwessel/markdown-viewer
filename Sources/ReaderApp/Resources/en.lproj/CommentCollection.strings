@@ -1,0 +1,15 @@
+"comments" = "Comments";
+"status" = "Comment status";
+"open" = "Open";
+"noMatch" = "No matching comments";
+"empty" = "No comments yet";
+"commentSelection" = "Comment on Selection…";
+"back" = "Back to work";
+"selected" = "%ld selected";
+"reference" = "Saved passage";
+"imported" = "Imported";
+"edit" = "Edit document";
+"finish" = "Done for me";
+"more" = "Comment actions";
+"unavailable" = "Couldn’t load your comments. Check access and refresh.";
+"updateFailed" = "Couldn’t update this comment. Check the latest version and try again.";

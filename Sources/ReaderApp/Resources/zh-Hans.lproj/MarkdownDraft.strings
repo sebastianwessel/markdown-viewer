@@ -1,0 +1,4 @@
+"invalidFile" = "请选择扩展名为 .md、.markdown、.mdown 或 .mkd 的本地 Markdown 文件。";
+"invalidEncoding" = "Markdown 文件必须采用 UTF-8 编码。";
+"tooLarge" = "Markdown 文件超过 32 MiB 的上限。";
+"conflict" = "文件已更改、已移除或已存在。请用“存储为”将编辑内容另存为其他名称。";

@@ -2,6 +2,25 @@ import AppKit
 
 @MainActor
 final class ReaderSplitViewController: NSSplitViewController {
+    private var folderClearance: NSLayoutConstraint?
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard let guide = view.window?.contentLayoutGuide, let files = splitViewItems.first,
+            let sidebar = files.viewController as? ReviewSidebar
+        else { return }
+
+        // The native tab bar crosses the sidebar only in compact windows.
+        // Its final height can change after the split view has laid out.
+        if folderClearance?.secondItem !== guide as AnyObject {
+            folderClearance?.isActive = false
+            folderClearance = NSLayoutConstraint(
+                item: sidebar.locations.menu, attribute: .top, relatedBy: .greaterThanOrEqual,
+                toItem: guide, attribute: .top, multiplier: 1, constant: 6)
+        }
+        folderClearance?.isActive = !files.allowsFullHeightLayout
+    }
+
     override func splitView(
         _ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect,
         forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int

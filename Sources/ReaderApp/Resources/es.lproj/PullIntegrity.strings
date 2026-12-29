@@ -1,0 +1,12 @@
+"noFolder" = "Abre una carpeta para comprobar las páginas relacionadas.";
+"checking" = "Comprobando los cambios seleccionados…";
+"clear" = "No se encontraron problemas nuevos · Archivos revisados: %ld";
+"partial" = "Revisión parcial · Archivos revisados: %ld";
+"failed" = "No se pudieron comprobar los cambios. Revisa el acceso a la carpeta.";
+"continue" = "Continuar de todos modos";
+"selection" = "Contenido que se publicaría";
+"inspect" = "Ver cambio";
+"fix" = "Cerrar y revisar correcciones…";
+"return" = "No se enviará nada. Guarda las correcciones y vuelve a abrir la revisión.";
+"different" = "Estos pasajes difieren de las páginas guardadas. Revisa la selección o cancela y ajusta los archivos antes de publicar.";
+"include" = "Incluir %@";
