@@ -11,6 +11,7 @@
 - Checked the PR head and compared both GitHub files byte for byte with their saved copies. Restarted the reader code in a new process. No private notes or review baselines returned. Rebuilt the Atlas index from both revisions, resolved only the verified thread, then reopened the report. It showed two files, five resolved threads, eleven replies, three other messages and zero open threads. These were native integration checks. Separate GitHub accounts, live model generation and manual pointing-device navigation were outside the exercise.
 
 - On both revisions, the initial whole-folder recheck incorrectly paired an introduction to a list with its numbered instructions as two opposing permission rules. A new English and German regression test failed before the change. After excluding list introductions from permission detection, 45 focused tests passed, including genuine conflicting permissions. A fresh live read confirmed the resolution and repeat scans found zero such conflicts in the two edited files. The three existing checklist tasks remained.
+- Local verification of `dcc6bfb` completed with 1,912 cases listed by SwiftPM, including opt-in entries. The coverage check measured 97,088 of 106,564 first-party Swift lines (91.11%). The packaged direct app launched with Field Notes. The local signature, ZIP, workflow, localization and changed-line formatting checks passed.
 
 ## Private sessions and GitHub conversations
 
