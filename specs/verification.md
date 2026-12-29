@@ -1,5 +1,13 @@
 # Verification
 
+## 0.5.0 release candidate
+
+29 December 2026 · [Release notes](https://github.com/sebastianwessel/markdown-viewer/blob/6b247bcb03c12d9714cedec693c0896a27691f29/docs/releases/v0.5.0.md) · `6b247bc`
+
+- On macOS 27.3.1 the clean build passed strict Swift formatting and compiled with Swift warnings treated as errors. The suite passed 1,885 tests with 30 skipped and 91.16% first-party line coverage. The app opened with and without a document. Both bundles reported 0.5.0. The separate sandbox build passed the entitlement, privacy and channel checks.
+- [Verify on macOS 26](https://github.com/sebastianwessel/markdown-viewer/actions/runs/52572693714) reported 1,914 tests with 32 skipped, zero failures and 91.21% first-party line coverage. Both Macs verified the locally signed ZIP, ran the download tests and installed the candidate through Homebrew, first as an upgrade from 0.4.0 and then as a fresh install.
+- The release form default matched both bundles. In an isolated copy, setting the default back to 0.4.0 failed the release check as expected. Developer ID signing, notarization and public distribution remain separate release steps.
+
 ## Closing and reopening in the current window
 
 29 December 2026 · Direct edition on macOS 27.3.1. **MD-OPEN** and **MD-BROWSE-DOCS**.
