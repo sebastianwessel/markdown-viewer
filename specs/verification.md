@@ -15,6 +15,8 @@
 - Reproduced the draft branch's inventory failure with 17 Atlas sources. Counted the fixture files before generating the larger libraries. The 15- and 17-source runs both passed, including the 500- and 5,000-file checks. Reopened the synced draft at `8e939f0` and verified both documents, the resolved conversation and an empty private session. The full local run at `44554b6` passed 1,882 tests with 30 skipped, including successful live reads of GitHub.
 - Reproduced an eight-point shift when switching from Edit to Read at the end of Atlas in a 680-point-high window. The caret was above the visible diagram. Anchoring to the last visible text kept all five measured lines within one display pixel. The test measures actual layout coordinates even for lines above the viewport. All 19 focused presentation, position and Find tests passed.
 
+- On the hosted Mac, all five landmarks moved together by two points. A separate local regression test reproduced the full 12-point shift from changing the top inset by 12 points. Direct returns from the editor now use window coordinates. Compare retains its distance from the toolbar. All 33 focused passage, layout and comparison tests passed locally with the original pixel tolerances.
+
 ## Private sessions and GitHub conversations
 
 29 December 2026 · Direct edition on macOS 27.3.1, Apple M1 Max. Checked **MD-REVIEW-PRIVATE**, **MD-REVIEW-HANDOFF**, **MD-REVIEW-VERIFY**, **MD-REVIEW-LOCAL-CHAT**, **MD-KNOWLEDGE** and **MD-REVIEW-PR** against [what lasts between sessions](workspace-journeys.md#what-lasts-between-sessions).

@@ -73,6 +73,24 @@ final class PassagePositionTests: XCTestCase {
         return y - scroll.contentView.bounds.minY - scroll.contentInsets.top
     }
 
+    func testRestoresWindowPositionWhenTheSafeTopChanges() throws {
+        let (owner, _) = try mount()
+        defer { owner.close() }
+        let reader = owner.reader
+        reader.automaticallyAdjustsContentInsets = false
+        let range = occurrence(53, in: reader.textView)
+        reader.textView.setSelectedRange(range)
+        let line = try XCTUnwrap(reader.verticalPosition(for: range))
+        reader.restoreScrollPosition(CGPoint(x: 0, y: line - 160))
+        let point = NSPoint(x: 0, y: line)
+        let before = reader.textView.convert(point, to: nil).y
+        let passage = PassagePosition.capture(reader)
+        reader.contentInsets.top += 12
+        reader.layoutSubtreeIfNeeded()
+        passage.restore(in: reader, alignment: .window)
+        XCTAssertEqual(reader.textView.convert(point, to: nil).y, before, accuracy: 0.5)
+    }
+
     func testReadLiveSourceAndBackAcrossReflow() async throws {
         let (owner, sessions) = try mount()
         defer {

@@ -793,6 +793,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private func finishEditing(_ writer: WritingWindow, then: () -> Void) {
+        let alignment: PassagePosition.Alignment = writer.presentation == nil ? .window : .viewport
         let position =
             !writer.hasChanges && writer.draft.fileURL == documentURL
             ? writer.capturePosition() : nil
@@ -817,7 +818,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             reader.propertiesExpanded = writer.propertiesExpanded
         }
         if let position, let source = readingSource, MarkdownDraft.matches(writer.draft.savedBytes, source: source) {
-            position.map { writer.draft.sourceSelection($0, in: source) }.restore(in: reader)
+            position.map { writer.draft.sourceSelection($0, in: source) }
+                .restore(in: reader, alignment: alignment)
         }
         then()
         if exploring { return relatedPassages.resumeWorkspace() }
