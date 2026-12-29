@@ -1,13 +1,16 @@
 import Darwin
 import Foundation
 import XCTest
+
 @testable import ReaderRendering
 
 final class ReviewNoteTests: XCTestCase {
     private func anchor(_ text: String, quote: String, last: Bool = false) throws -> PassageAnchor {
         let selection = (text as NSString).range(of: quote, options: last ? .backwards : [])
-        return try XCTUnwrap(PassageAnchor(text: text, selection: selection, sourceRange: selection,
-                                           digest: PassageAnchor.fingerprint(text)))
+        return try XCTUnwrap(
+            PassageAnchor(
+                text: text, selection: selection, sourceRange: selection,
+                digest: PassageAnchor.fingerprint(text)))
     }
 
     @MainActor
@@ -22,8 +25,10 @@ final class ReviewNoteTests: XCTestCase {
         try view.openDocument(at: url)
         let text = view.textView.string
         let selection = (text as NSString).range(of: "restart the worker")
-        let anchor = try XCTUnwrap(PassageAnchor(text: text, selection: selection, sourceRange: view.sourceRange(for: selection),
-                                                 digest: PassageAnchor.fingerprint(text)))
+        let anchor = try XCTUnwrap(
+            PassageAnchor(
+                text: text, selection: selection, sourceRange: view.sourceRange(for: selection),
+                digest: PassageAnchor.fingerprint(text)))
         let raw = try XCTUnwrap(anchor.sourceRange)
         XCTAssertTrue((original as NSString).substring(with: raw).contains("** the ["))
         let store = ReviewStore(document: url, directory: root.appendingPathComponent("private"))
@@ -43,15 +48,17 @@ final class ReviewNoteTests: XCTestCase {
         let original = "Alpha 🦊 restart now.\nBeta 🐳 restart now."
         let mark = try anchor(original, quote: "restart", last: true)
         let modified = "Introduction\n" + original
-        XCTAssertEqual(mark.resolve(in: modified, digest: PassageAnchor.fingerprint(modified)),
-                       (modified as NSString).range(of: "restart", options: .backwards))
+        XCTAssertEqual(
+            mark.resolve(in: modified, digest: PassageAnchor.fingerprint(modified)),
+            (modified as NSString).range(of: "restart", options: .backwards))
     }
 
     func testAmbiguityAndRemovedPassagesStayUnresolved() throws {
         let original = "Repeat this once.\nRepeat this once."
         let mark = try anchor(original, quote: "this", last: true)
-        XCTAssertEqual(mark.resolve(in: original, digest: PassageAnchor.fingerprint(original)),
-                       (original as NSString).range(of: "this", options: .backwards))
+        XCTAssertEqual(
+            mark.resolve(in: original, digest: PassageAnchor.fingerprint(original)),
+            (original as NSString).range(of: "this", options: .backwards))
         let modified = "Intro\nRepeat this once.\nRepeat this once.\n"
         XCTAssertNil(mark.resolve(in: modified, digest: PassageAnchor.fingerprint(modified)))
         XCTAssertNil(mark.resolve(in: "Gone", digest: PassageAnchor.fingerprint("Gone")))

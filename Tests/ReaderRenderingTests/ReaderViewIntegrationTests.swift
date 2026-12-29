@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class ReaderViewIntegrationTests: XCTestCase {
@@ -38,9 +39,11 @@ final class ReaderViewIntegrationTests: XCTestCase {
         let text = view.textView
         XCTAssertTrue(text.isSelectable)
         XCTAssertFalse(text.isEditable)
-        XCTAssertEqual(outline.map(\.title), [
-            "Field notes", "Trail profile", "Routes", "Equipment", "Notes", "Equipment"
-        ])
+        XCTAssertEqual(
+            outline.map(\.title),
+            [
+                "Field notes", "Trail profile", "Routes", "Equipment", "Notes", "Equipment",
+            ])
         XCTAssertEqual(Set(outline.map(\.id)).count, outline.count)
         XCTAssertTrue(text.string.contains("Find either route"))
         let ridge = (text.string as NSString).range(of: "Ridge offers")

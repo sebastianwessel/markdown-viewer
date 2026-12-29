@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import ReaderRendering
 
 final class RemoteImageLoaderTests: XCTestCase {
@@ -33,9 +34,11 @@ final class RemoteImageLoaderTests: XCTestCase {
 
     func testOnlySuccessfulBoundedHTTPSResponsesAreAccepted() throws {
         func response(_ scheme: String, _ status: Int, _ length: Int) throws -> HTTPURLResponse {
-            try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(URL(string: "\(scheme)://example.com/image.png")),
-                                         statusCode: status, httpVersion: nil,
-                                         headerFields: ["Content-Length": String(length)]))
+            try XCTUnwrap(
+                HTTPURLResponse(
+                    url: XCTUnwrap(URL(string: "\(scheme)://example.com/image.png")),
+                    statusCode: status, httpVersion: nil,
+                    headerFields: ["Content-Length": String(length)]))
         }
         XCTAssertTrue(RemoteImageLoader.accepts(try response("https", 200, RemoteImageLoader.maximumBytes)))
         XCTAssertFalse(RemoteImageLoader.accepts(try response("https", 200, RemoteImageLoader.maximumBytes + 1)))

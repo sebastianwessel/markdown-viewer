@@ -91,7 +91,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         configureAction(next, symbol: "chevron.down", label: "changes.next", action: #selector(goNext))
         disclosure.setButtonType(.pushOnPushOff)
         configureAction(disclosure, symbol: "list.bullet", label: "changes.list", action: #selector(toggleList))
-        [previous, next, disclosure].forEach { $0.isEnabled = false }
+        for button in [previous, next, disclosure] { button.isEnabled = false }
 
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
@@ -149,7 +149,8 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         control.setAccessibilityLabel(label)
         control.setAccessibilityHelp(titles.joined(separator: " / "))
         for index in titles.indices {
-            let image = NSImage(systemSymbolName: symbols[index], accessibilityDescription: titles[index])
+            let image =
+                NSImage(systemSymbolName: symbols[index], accessibilityDescription: titles[index])
                 ?? NSImage(systemSymbolName: "doc", accessibilityDescription: titles[index])
             control.setImage(image, forSegment: index)
             control.setImageScaling(.scaleNone, forSegment: index)
@@ -300,8 +301,9 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         label.lineBreakMode = .byTruncatingTail
         if let separator = title.range(of: " · ") {
             let text = NSMutableAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12)])
-            text.addAttributes([.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor],
-                               range: NSRange(title.startIndex..<separator.lowerBound, in: title))
+            text.addAttributes(
+                [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor],
+                range: NSRange(title.startIndex..<separator.lowerBound, in: title))
             label.attributedStringValue = text
         } else {
             label.font = .systemFont(ofSize: 12)

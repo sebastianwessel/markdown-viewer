@@ -4,9 +4,10 @@ extension NSColor {
     static func readerColor(light: Int, dark: Int) -> NSColor {
         NSColor(name: nil) { appearance in
             let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
-                           green: CGFloat((rgb >> 8) & 255) / 255,
-                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+            return NSColor(
+                srgbRed: CGFloat(rgb >> 16) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
     }
 }
@@ -38,16 +39,19 @@ enum ReaderTextStyle {
     static let tableHeaderBackground = NSColor.readerColor(light: 0xe9edf1, dark: 0x303339)
     static let codeBackground = NSColor(name: nil) { appearance in
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.18, alpha: 1)
-                    : NSColor(srgbRed: 0.94, green: 0.95, blue: 0.96, alpha: 1)
+        return dark
+            ? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.18, alpha: 1)
+            : NSColor(srgbRed: 0.94, green: 0.95, blue: 0.96, alpha: 1)
     }
 
     private static let blockGap: CGFloat = 16
     fileprivate static let codePadding: CGFloat = 8
     fileprivate static let codeHeaderHeight: CGFloat = 28
 
-    static func styleCodeBlock(in text: NSMutableAttributedString, range: NSRange,
-                               style: NSParagraphStyle, showHeader: Bool) {
+    static func styleCodeBlock(
+        in text: NSMutableAttributedString, range: NSRange,
+        style: NSParagraphStyle, showHeader: Bool
+    ) {
         text.addAttribute(codeBlock, value: range.location, range: range)
         let first = text.mutableString.paragraphRange(for: NSRange(location: range.location, length: 1))
         let last = text.mutableString.paragraphRange(for: NSRange(location: NSMaxRange(range) - 1, length: 1))
@@ -63,7 +67,8 @@ enum ReaderTextStyle {
         // Reserve only the rest outside the panel, then its header and padding.
         var topGap: CGFloat = 0
         if range.location > 0 {
-            let previous = text.attribute(.paragraphStyle, at: range.location - 1, effectiveRange: nil) as? NSParagraphStyle
+            let previous =
+                text.attribute(.paragraphStyle, at: range.location - 1, effectiveRange: nil) as? NSParagraphStyle
             topGap = max(0, blockGap - (previous?.paragraphSpacing ?? 0))
         }
         leading.paragraphSpacingBefore = topGap + (showHeader ? codeHeaderHeight : 0) + codePadding
@@ -84,11 +89,14 @@ enum ReaderTextStyle {
         storage.beginEditing()
         defer { storage.endEditing() }
         original.enumerateAttribute(.baselineOffset, in: full) { value, range, _ in
-            if let offset = value as? NSNumber { storage.addAttribute(.baselineOffset, value: offset.doubleValue * scale, range: range) }
+            if let offset = value as? NSNumber {
+                storage.addAttribute(.baselineOffset, value: offset.doubleValue * scale, range: range)
+            }
         }
         original.enumerateAttribute(.font, in: full) { value, range, _ in
             guard let font = value as? NSFont else { return }
-            storage.addAttribute(.font, value: NSFontManager.shared.convert(font, toSize: font.pointSize * scale), range: range)
+            storage.addAttribute(
+                .font, value: NSFontManager.shared.convert(font, toSize: font.pointSize * scale), range: range)
         }
         original.enumerateAttribute(.paragraphStyle, in: full) { value, range, _ in
             guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
@@ -124,7 +132,8 @@ extension MediaTextView {
     /// coordinates follow the reading column, wrapped lines and nested lists.
     func codePanels(in rect: CGRect) -> [CodePanelGeometry] {
         guard !codeBlocks.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager,
-              let container = textContainer else { return [] }
+            let container = textContainer
+        else { return [] }
         let origin = textContainerOrigin
         let scale = readingScale
         let start = printTextSize == nil ? layout.textViewportLayoutController.viewportRange?.location : nil
@@ -135,20 +144,27 @@ extension MediaTextView {
             if frame.minY > rect.maxY { return false }
             guard frame.maxY >= rect.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return true }
             let text = paragraph.attributedString
-            guard text.length > 0, let id = text.attribute(ReaderTextStyle.codeBlock, at: 0, effectiveRange: nil) as? Int,
-                  let first = fragment.textLineFragments.first,
-                  let last = fragment.textLineFragments.last(where: { $0.characterRange.length > 0 }) else { return true }
+            guard text.length > 0,
+                let id = text.attribute(ReaderTextStyle.codeBlock, at: 0, effectiveRange: nil) as? Int,
+                let first = fragment.textLineFragments.first,
+                let last = fragment.textLineFragments.last(where: { $0.characterRange.length > 0 })
+            else { return true }
             let left = max(origin.x + container.lineFragmentPadding, frame.minX - 12 * scale)
             let location = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
             // The print layout can prepend detached document properties.
             // The block ID stays stable even when its character offset moves.
-            let isFirst = location == 0 || self.textStorage?.attribute(ReaderTextStyle.codeBlock, at: location - 1,
-                                                                       effectiveRange: nil) as? Int != id
+            let isFirst =
+                location == 0
+                || self.textStorage?.attribute(
+                    ReaderTextStyle.codeBlock, at: location - 1,
+                    effectiveRange: nil) as? Int != id
             let hasHeader = isFirst && (allowsCodeCopy || codeBlocks[id]?.label != nil)
             let headerHeight = hasHeader ? ReaderTextStyle.codeHeaderHeight * scale : 0
             let padding = ReaderTextStyle.codePadding * scale
             let top = isFirst ? frame.minY + first.typographicBounds.minY - headerHeight - padding : frame.minY
-            let paragraphSpacing = (text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing ?? 0
+            let paragraphSpacing =
+                (text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing
+                ?? 0
             let bottom = frame.minY + last.typographicBounds.maxY + min(padding, paragraphSpacing)
             let piece = CGRect(x: left, y: top, width: max(0, right - left), height: max(0, bottom - top))
             if panels.last?.id == id {
@@ -158,8 +174,9 @@ extension MediaTextView {
                 panels.append(CodePanelGeometry(id: id, frame: piece, header: header))
             }
             if let tint = text.attribute(ReaderChangeMark.codeTint, at: 0, effectiveRange: nil) as? NSColor {
-                let area = CGRect(x: left, y: frame.minY + first.typographicBounds.minY, width: piece.width,
-                                  height: last.typographicBounds.maxY - first.typographicBounds.minY)
+                let area = CGRect(
+                    x: left, y: frame.minY + first.typographicBounds.minY, width: piece.width,
+                    height: last.typographicBounds.maxY - first.typographicBounds.minY)
                 panels[panels.count - 1].changedLines.append((area, tint))
             }
             return true
@@ -187,12 +204,16 @@ extension MediaTextView {
                 let label = name as NSString
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byTruncatingTail
-                let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                    .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style]
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                    .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+                ]
                 let height = label.size(withAttributes: attrs).height
                 let width = max(0, header.width - (allowsCodeCopy ? 100 : 24))
-                label.draw(in: CGRect(x: header.minX + 12, y: floor(header.midY - height / 2),
-                                      width: width, height: ceil(height)), withAttributes: attrs)
+                label.draw(
+                    in: CGRect(
+                        x: header.minX + 12, y: floor(header.midY - height / 2),
+                        width: width, height: ceil(height)), withAttributes: attrs)
             }
         }
     }

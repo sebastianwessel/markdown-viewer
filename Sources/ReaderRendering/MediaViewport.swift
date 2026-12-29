@@ -8,7 +8,9 @@ struct MediaFraming {
     private var offset: CGPoint = .zero
 
     var fitScale: CGFloat {
-        guard imageSize.width > 0, imageSize.height > 0, viewportSize.width > 0, viewportSize.height > 0 else { return 1 }
+        guard imageSize.width > 0, imageSize.height > 0, viewportSize.width > 0, viewportSize.height > 0 else {
+            return 1
+        }
         return min(viewportSize.width / imageSize.width, viewportSize.height / imageSize.height)
     }
 
@@ -24,9 +26,10 @@ struct MediaFraming {
 
     var imageRect: CGRect {
         let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-        return CGRect(x: (viewportSize.width - size.width) / 2 + offset.x,
-                      y: (viewportSize.height - size.height) / 2 + offset.y,
-                      width: size.width, height: size.height)
+        return CGRect(
+            x: (viewportSize.width - size.width) / 2 + offset.x,
+            y: (viewportSize.height - size.height) / 2 + offset.y,
+            width: size.width, height: size.height)
     }
 
     init(imageSize: CGSize) { self.imageSize = imageSize }
@@ -127,8 +130,9 @@ public final class MediaViewport: NSView {
                 "Toggle Full Screen", symbol: "arrow.up.left.and.arrow.down.right", key: "F",
                 action: #selector(fullScreen))
         }
-        configure(more, title: NSLocalizedString("Media Controls", comment: "Compact media menu"),
-                  symbol: "ellipsis", action: #selector(showMenu))
+        configure(
+            more, title: NSLocalizedString("Media Controls", comment: "Compact media menu"),
+            symbol: "ellipsis", action: #selector(showMenu))
         canvas.menu = actions
         canvas.onFullScreen = toggleFullScreen
         canvas.onOpenWindow = openWindow
@@ -202,8 +206,9 @@ public final class MediaViewport: NSView {
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let pointerArea { removeTrackingArea(pointerArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self, userInfo: nil)
         addTrackingArea(area)
         pointerArea = area
     }

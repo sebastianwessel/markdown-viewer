@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -15,8 +16,9 @@ final class AnnotationStateTests: XCTestCase {
         try source.write(to: url, atomically: true, encoding: .utf8)
         let reader = ReaderView()
         try reader.openDocument(at: url)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
-                              styleMask: [.titled], backing: .buffered, defer: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = reader
         defer { window.close() }

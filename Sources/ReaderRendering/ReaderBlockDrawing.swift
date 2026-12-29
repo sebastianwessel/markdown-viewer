@@ -7,11 +7,14 @@ extension MediaTextView {
         let scale = readingScale
         let x = origin.x + container.lineFragmentPadding
         let width = container.size.width - 2 * container.lineFragmentPadding
-        layout.enumerateTextLayoutFragments(from: printTextSize == nil ? layout.textViewportLayoutController.viewportRange?.location : nil, options: []) { fragment in
+        layout.enumerateTextLayoutFragments(
+            from: printTextSize == nil ? layout.textViewportLayoutController.viewportRange?.location : nil, options: []
+        ) { fragment in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
             if frame.minY > dirty.maxY { return false }
             guard frame.maxY >= dirty.minY, let text = (fragment.textElement as? NSTextParagraph)?.attributedString,
-                  text.length > 0 else { return true }
+                text.length > 0
+            else { return true }
             let attrs = text.attributes(at: 0, effectiveRange: nil)
             let rowRect = CGRect(x: x, y: frame.minY, width: width, height: frame.height)
             if let row = attrs[ReaderTextStyle.tableRow] as? ReaderTableRow {
@@ -25,7 +28,8 @@ extension MediaTextView {
                 let end = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.endLocation)
                 var nextPath: [Int] = []
                 if let storage = self.textStorage, end >= 0, end < storage.length {
-                    nextPath = storage.attribute(ReaderTextStyle.quotePath, at: end, effectiveRange: nil) as? [Int] ?? []
+                    nextPath =
+                        storage.attribute(ReaderTextStyle.quotePath, at: end, effectiveRange: nil) as? [Int] ?? []
                 }
                 for (level, id) in path.enumerated() {
                     let continues = nextPath.indices.contains(level) && nextPath[level] == id
@@ -43,10 +47,12 @@ extension MediaTextView {
 
     private func drawTableRow(_ row: ReaderTableRow, rect: CGRect, fragment: NSTextLayoutFragment, scale: CGFloat) {
         let geometry = row.geometry(width: rect.width, scale: scale)
-        var bounds = CGRect(x: rect.minX, y: rect.minY, width: geometry.width,
-                            height: max(0, rect.height - (row.last ? 14 * scale : 0)))
+        var bounds = CGRect(
+            x: rect.minX, y: rect.minY, width: geometry.width,
+            height: max(0, rect.height - (row.last ? 14 * scale : 0)))
         if let lastLine = fragment.textLineFragments.last, lastLine.characterRange.length == 0,
-           let lastContent = fragment.textLineFragments.dropLast().last {
+            let lastContent = fragment.textLineFragments.dropLast().last
+        {
             bounds.size.height = min(bounds.height, lastContent.typographicBounds.maxY + 6 * scale)
         }
         if row.number == 0 {

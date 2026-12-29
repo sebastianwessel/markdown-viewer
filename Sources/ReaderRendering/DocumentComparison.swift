@@ -127,13 +127,16 @@ final class DocumentComparison {
     private static func blockEdits(_ old: [Block], _ new: [Block]) -> [(Range<Int>, Range<Int>)] {
         var groups: [(Range<Int>, Range<Int>)] = []
         for (lhs, rhs) in edits(old.map(\.key), new.map(\.key)) {
-            if lhs.count > 1, lhs.count == rhs.count, zip(lhs, rhs).allSatisfy({ i, j in
-                let left = old[i], right = new[j]
-                if let a = left.code, let b = right.code { return a.language == b.language }
-                guard left.prose != nil, left.prose == right.prose else { return false }
-                let words = Set(left.key.text.split(whereSeparator: \.isWhitespace))
-                return right.key.text.split(whereSeparator: \.isWhitespace).contains(where: words.contains)
-            }) {
+            if lhs.count > 1, lhs.count == rhs.count,
+                zip(lhs, rhs).allSatisfy({ i, j in
+                    let left = old[i]
+                    let right = new[j]
+                    if let a = left.code, let b = right.code { return a.language == b.language }
+                    guard left.prose != nil, left.prose == right.prose else { return false }
+                    let words = Set(left.key.text.split(whereSeparator: \.isWhitespace))
+                    return right.key.text.split(whereSeparator: \.isWhitespace).contains(where: words.contains)
+                })
+            {
                 for (i, j) in zip(lhs, rhs) { groups.append((i..<(i + 1), j..<(j + 1))) }
             } else if lhs.count == 1, rhs.count > 1, let j = proseMatch(old[lhs.lowerBound], in: new[rhs]) {
                 if j > rhs.lowerBound { groups.append((lhs.lowerBound..<lhs.lowerBound, rhs.lowerBound..<j)) }
@@ -163,15 +166,18 @@ final class DocumentComparison {
             let other = words(candidates[index])
             let common = original.intersection(other)
             guard common.count >= 2, common.count * 2 > max(original.count, other.count),
-                  common.contains(where: { $0.count >= 4 }) else { continue }
+                common.contains(where: { $0.count >= 4 })
+            else { continue }
             guard match == nil else { return nil }
             match = index
         }
         return match
     }
 
-    static func snapshotEdits(current: MarkdownDocument, blocks: [ComparisonBlock],
-                              baseline: MarkdownDocument, previous: [ComparisonBlock]) -> [SnapshotEdit] {
+    static func snapshotEdits(
+        current: MarkdownDocument, blocks: [ComparisonBlock],
+        baseline: MarkdownDocument, previous: [ComparisonBlock]
+    ) -> [SnapshotEdit] {
         let old = Self.blocks(baseline, previous)
         let new = Self.blocks(current, blocks)
         func range(_ indexes: Range<Int>, in blocks: [Block], length: Int) -> NSRange {
@@ -185,9 +191,10 @@ final class DocumentComparison {
             // Compare the rendered lines, which exclude fences and container
             // prefixes. Rebase both ranges, including empty insertion anchors.
             if lhs.count == 1, rhs.count == 1,
-               let left = old[lhs].first, let right = new[rhs].first,
-               let a = left.code, let b = right.code, a.language == b.language,
-               left.key.text != right.key.text {
+                let left = old[lhs].first, let right = new[rhs].first,
+                let a = left.code, let b = right.code, a.language == b.language,
+                left.key.text != right.key.text
+            {
                 return rawEdits(current: right.key.text, baseline: left.key.text).map { edit in
                     let block = edit.kind == .removed ? left : right
                     let sourceLine = block.codeSourceLine.flatMap { start in
@@ -224,15 +231,20 @@ final class DocumentComparison {
             }
             return result
         }
-        let old = baseline as NSString, new = current as NSString
-        let a = lines(old), b = lines(new)
+        let old = baseline as NSString
+        let new = current as NSString
+        let a = lines(old)
+        let b = lines(new)
         func span(_ indexes: Range<Int>, _ lines: [NSRange], _ length: Int) -> NSRange {
             let start = indexes.lowerBound < lines.count ? lines[indexes.lowerBound].location : length
             return NSRange(start..<(indexes.isEmpty ? start : lines[indexes.upperBound - 1].upperBound))
         }
-        return edits(a.map { Array(old.substring(with: $0).utf16) },
-                     b.map { Array(new.substring(with: $0).utf16) }).map { lhs, rhs in
-            let before = span(lhs, a, old.length), after = span(rhs, b, new.length)
+        return edits(
+            a.map { Array(old.substring(with: $0).utf16) },
+            b.map { Array(new.substring(with: $0).utf16) }
+        ).map { lhs, rhs in
+            let before = span(lhs, a, old.length)
+            let after = span(rhs, b, new.length)
             let title = rhs.isEmpty ? old.substring(with: before) : new.substring(with: after)
             return SnapshotEdit(
                 before: before, current: after,
@@ -242,8 +254,9 @@ final class DocumentComparison {
     }
 
     private nonisolated static func excerpt(_ text: String) -> String {
-        String(text.replacingOccurrences(of: "\u{fffc}", with: "")
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
+        String(
+            text.replacingOccurrences(of: "\u{fffc}", with: "")
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
     }
 
     /// Additional emphasis inside small replacements; the change ribbon still
@@ -251,7 +264,8 @@ final class DocumentComparison {
     /// matches on large unrelated blocks or media attachments.
     static func replacementDetails(before: String, current: String, isCurrent: Bool) -> [NSRange] {
         guard before != current, before.utf16.count + current.utf16.count <= 3200,
-              !before.contains("\u{fffc}"), !current.contains("\u{fffc}") else { return [] }
+            !before.contains("\u{fffc}"), !current.contains("\u{fffc}")
+        else { return [] }
         // A newly inserted line has no counterpart. Give only the paired
         // lines word emphasis so the rest retain their ordinary row tint.
         let earlier = before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
@@ -266,14 +280,18 @@ final class DocumentComparison {
 
     private static func changedWords(before: String, current: String, isCurrent: Bool) -> [NSRange] {
         guard before != current, !before.isEmpty, !current.isEmpty else { return [] }
-        let a = tokens(before), b = tokens(current)
+        let a = tokens(before)
+        let b = tokens(current)
         guard a.count + b.count < 1500,
-              Set(a).intersection(b).contains(where: { $0.contains(where: { $0.isLetter || $0.isNumber }) }) else { return [] }
+            Set(a).intersection(b).contains(where: { $0.contains(where: { $0.isLetter || $0.isNumber }) })
+        else { return [] }
         let selected = isCurrent ? b : a
         let offsets = selected.reduce(into: [0]) { $0.append($0.last! + $1.utf16.count) }
         return edits(a, b).compactMap { old, new in
             let range = isCurrent ? new : old
-            guard !range.isEmpty, selected[range].contains(where: { !$0.allSatisfy(\.isWhitespace) }) else { return nil }
+            guard !range.isEmpty, selected[range].contains(where: { !$0.allSatisfy(\.isWhitespace) }) else {
+                return nil
+            }
             return NSRange(offsets[range.lowerBound]..<offsets[range.upperBound])
         }
     }
@@ -282,7 +300,8 @@ final class DocumentComparison {
         text.matches(of: #/[\p{L}\p{M}\p{N}_]+|\s+|\X/#).map { String($0.output) }
     }
 
-    init(current: MarkdownDocument, blocks: [ComparisonBlock], baseline: MarkdownDocument, previous: [ComparisonBlock]) {
+    init(current: MarkdownDocument, blocks: [ComparisonBlock], baseline: MarkdownDocument, previous: [ComparisonBlock])
+    {
         original = NSAttributedString(attributedString: current.text)
         let old = Self.blocks(baseline, previous)
         let new = Self.blocks(current, blocks)
@@ -296,9 +315,11 @@ final class DocumentComparison {
         }
     }
 
-    private func render(_ before: ArraySlice<Block>, _ after: ArraySlice<Block>, start: Int, baseline: MarkdownDocument) {
+    private func render(_ before: ArraySlice<Block>, _ after: ArraySlice<Block>, start: Int, baseline: MarkdownDocument)
+    {
         advance(to: start)
-        let a = before.map(\.key.text).joined(), b = after.map(\.key.text).joined()
+        let a = before.map(\.key.text).joined()
+        let b = after.map(\.key.text).joined()
         record(old: a, new: b, sourceLine: Self.sourceLine(before, after)) {
             if before.count == 1, after.count == 1, let left = before.first, let right = after.first {
                 if left.key.links != right.key.links {
@@ -319,8 +340,12 @@ final class DocumentComparison {
                     }
                     sourcePair(left.key.raw, right.key.raw)
                     if !a.contains("\u{fffc}") { return }
-                } else if let prose = left.prose, prose == right.prose, !a.contains("\u{fffc}"), !b.contains("\u{fffc}"),
-                          inline(left, right, baseline) { return }
+                } else if let prose = left.prose, prose == right.prose, !a.contains("\u{fffc}"),
+                    !b.contains("\u{fffc}"),
+                    inline(left, right, baseline)
+                {
+                    return
+                }
             }
             for block in before { remove(block.range, from: baseline) }
             if let end = after.last?.range.upperBound { advance(to: end, added: true) }
@@ -329,21 +354,32 @@ final class DocumentComparison {
 
     // Match equal blocks first. Bound the quadratic case for unrelated inputs.
     private nonisolated static func edits<T: Hashable>(_ old: [T], _ new: [T]) -> [(Range<Int>, Range<Int>)] {
-        var i = 0, j = 0, a = old.count, b = new.count
-        while i < a && j < b && old[i] == new[j] { i += 1; j += 1 }
-        while i < a && j < b && old[a - 1] == new[b - 1] { a -= 1; b -= 1 }
+        var i = 0
+        var j = 0
+        var a = old.count
+        var b = new.count
+        while i < a && j < b && old[i] == new[j] {
+            i += 1
+            j += 1
+        }
+        while i < a && j < b && old[a - 1] == new[b - 1] {
+            a -= 1
+            b -= 1
+        }
         if i == a && j == b { return [] }
         guard a - i + b - j < 3000 else { return [(i..<a, j..<b)] }
-        var removed = IndexSet(), added = IndexSet()
+        var removed = IndexSet()
+        var added = IndexSet()
         for change in new[j..<b].difference(from: old[i..<a]) {
             switch change {
-            case let .remove(offset, _, _): removed.insert(i + offset)
-            case let .insert(offset, _, _): added.insert(j + offset)
+            case .remove(let offset, _, _): removed.insert(i + offset)
+            case .insert(let offset, _, _): added.insert(j + offset)
             }
         }
         var result: [(Range<Int>, Range<Int>)] = []
         while i < a || j < b {
-            let x = i, y = j
+            let x = i
+            let y = j
             while removed.contains(i) { i += 1 }
             while added.contains(j) { j += 1 }
             if i != x || j != y { result.append((x..<i, y..<j)) }
@@ -354,15 +390,20 @@ final class DocumentComparison {
     }
 
     private func inline(_ left: Block, _ right: Block, _ baseline: MarkdownDocument) -> Bool {
-        let a = Self.tokens(left.key.text), b = Self.tokens(right.key.text)
-        guard a.count + b.count < 3000, !Set(a).intersection(b).allSatisfy({ $0.allSatisfy(\.isWhitespace) }) else { return false }
+        let a = Self.tokens(left.key.text)
+        let b = Self.tokens(right.key.text)
+        guard a.count + b.count < 3000, !Set(a).intersection(b).allSatisfy({ $0.allSatisfy(\.isWhitespace) }) else {
+            return false
+        }
         let x = a.reduce(into: [left.range.location]) { $0.append($0.last! + $1.utf16.count) }
         let y = b.reduce(into: [right.range.location]) { $0.append($0.last! + $1.utf16.count) }
         for (old, new) in Self.edits(a, b) {
             advance(to: y[new.lowerBound])
             if !old.isEmpty {
                 remove(NSRange(x[old.lowerBound]..<x[old.upperBound]), from: baseline)
-                if !new.isEmpty { insert(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 16)])) }
+                if !new.isEmpty {
+                    insert(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 16)]))
+                }
             }
             advance(to: y[new.upperBound], added: true)
         }
@@ -374,8 +415,9 @@ final class DocumentComparison {
         render()
         guard output.length > start else { return }
         let excerpt = (new.isEmpty ? old : new).replacingOccurrences(of: "\u{fffc}", with: "")
-        let title = (excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?
-                     output.mutableString.substring(from: start) : excerpt)
+        let title =
+            (excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? output.mutableString.substring(from: start) : excerpt)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         changes.append(
             ReaderChange(
@@ -388,9 +430,13 @@ final class DocumentComparison {
         for (value, removed) in [(old, true), (new, false)] {
             guard let value, !value.isEmpty else { continue }
             let start = output.length
-            insert(NSAttributedString(string: value + (value.hasSuffix("\n") ? "" : "\n"),
-                                      attributes: [.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular),
-                                                   .foregroundColor: NSColor.labelColor]))
+            insert(
+                NSAttributedString(
+                    string: value + (value.hasSuffix("\n") ? "" : "\n"),
+                    attributes: [
+                        .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular),
+                        .foregroundColor: NSColor.labelColor,
+                    ]))
             mark(start, removed: removed)
         }
     }
@@ -410,7 +456,8 @@ final class DocumentComparison {
         insert(baseline.text.attributedSubstring(from: range))
         output.removeAttribute(.link, range: NSRange(start..<output.length))
         if baseline.text.attribute(ReaderTextStyle.tableRow, at: range.location, effectiveRange: nil) != nil,
-           let table = baseline.tableRanges.first(where: { $0.location == range.location }) {
+            let table = baseline.tableRanges.first(where: { $0.location == range.location })
+        {
             deletedTables.append(NSRange(location: start + table.location - range.location, length: table.length))
         }
         rebaseCode(range, start: start, codes: baseline.codeBlocks)
@@ -428,7 +475,8 @@ final class DocumentComparison {
     }
 
     private func rebaseCode(_ range: NSRange, start: Int, codes: [Int: ReaderCodeBlock]) {
-        output.enumerateAttribute(ReaderTextStyle.codeBlock, in: NSRange(location: start, length: range.length)) { id, span, _ in
+        output.enumerateAttribute(ReaderTextStyle.codeBlock, in: NSRange(location: start, length: range.length)) {
+            id, span, _ in
             guard let offset = id as? Int else { return }
             let key = start + offset - range.location
             output.addAttribute(ReaderTextStyle.codeBlock, value: key, range: span)
@@ -439,9 +487,13 @@ final class DocumentComparison {
     func displayRange(_ range: NSRange) -> NSRange {
         var result = range
         for span in insertions {
-            if span.location <= result.location { result.location += span.length }
-            else if span.location < result.upperBound { result.length += span.length }
-            else { break }
+            if span.location <= result.location {
+                result.location += span.length
+            } else if span.location < result.upperBound {
+                result.length += span.length
+            } else {
+                break
+            }
         }
         return result
     }

@@ -64,14 +64,19 @@ struct MarkdownSourceLines {
             endLine: tableLine, endColumn: tableOffsets[position.endColumn])
     }
 
-    static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>? {
+    static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>?
+    {
         guard rows.indices.contains(position.startLine - 1), rows.indices.contains(position.endLine - 1),
-              position.startColumn > 0 else { return nil }
-        let first = rows[position.startLine - 1], last = rows[position.endLine - 1]
+            position.startColumn > 0
+        else { return nil }
+        let first = rows[position.startLine - 1]
+        let last = rows[position.endLine - 1]
         let bytes = first.utf8
         guard let start = bytes.index(bytes.startIndex, offsetBy: position.startColumn - 1, limitedBy: bytes.endIndex),
-              let end = last.utf8.index(last.startIndex, offsetBy: min(position.endColumn, last.utf8.count), limitedBy: last.endIndex),
-              start <= end else { return nil }
+            let end = last.utf8.index(
+                last.startIndex, offsetBy: min(position.endColumn, last.utf8.count), limitedBy: last.endIndex),
+            start <= end
+        else { return nil }
         return start..<end
     }
 }
@@ -103,7 +108,10 @@ struct FootnoteSection {
     let body: String
 
     init(_ input: String, original: MarkdownSourceLines) {
-        guard input.contains("[^") && input.contains("]:") else { body = input; return }
+        guard input.contains("[^") && input.contains("]:") else {
+            body = input
+            return
+        }
         let rows = MarkdownSourceLines(input).rows
         var output = rows.map(String.init)
         var fence: (character: Character, length: Int)?
@@ -120,7 +128,10 @@ struct FootnoteSection {
             if let marker = fence {
                 let prefix = trimmed.prefix(while: { $0 == marker.character })
                 if raw.count - trimmed.count <= 3, prefix.count >= marker.length,
-                   trimmed.dropFirst(prefix.count).allSatisfy(\.isWhitespace) { fence = nil }
+                    trimmed.dropFirst(prefix.count).allSatisfy(\.isWhitespace)
+                {
+                    fence = nil
+                }
                 index += 1
                 continue
             }
@@ -141,7 +152,11 @@ struct FootnoteSection {
             }
             let rawText = raw as NSString
             guard let match = Self.definition.firstMatch(in: raw, range: NSRange(location: 0, length: rawText.length)),
-                  original.rows.indices.contains(index) else { index += 1; continue }
+                original.rows.indices.contains(index)
+            else {
+                index += 1
+                continue
+            }
             let label = rawText.substring(with: match.range(at: 1)).lowercased()
             let firstLine = index
             let prefixLength = rawText.substring(with: match.range).count
@@ -153,12 +168,16 @@ struct FootnoteSection {
                 if row.hasPrefix("    ") || row.hasPrefix("\t") {
                     lines.append(original.rows[index].dropFirst(row.hasPrefix("\t") ? 1 : 4))
                 } else if row.trimmingCharacters(in: .whitespaces).isEmpty,
-                          index + 1 < rows.count, rows[index + 1].hasPrefix("    ") || rows[index + 1].hasPrefix("\t") {
+                    index + 1 < rows.count, rows[index + 1].hasPrefix("    ") || rows[index + 1].hasPrefix("\t")
+                {
                     lines.append(original.rows[index].prefix(0))
                 } else if lines.last?.hasSuffix("  ") == true || lines.last?.hasSuffix("\\") == true,
-                          !row.isEmpty, !row.hasPrefix("[^") {
+                    !row.isEmpty, !row.hasPrefix("[^")
+                {
                     lines.append(original.rows[index])
-                } else { break }
+                } else {
+                    break
+                }
                 output[index] = ""
                 index += 1
             }
@@ -208,7 +227,7 @@ package enum GitHubAlert: String, CaseIterable, Sendable {
         .tip: .readerColor(light: 0x176832, dark: 0x80d99c),
         .important: .readerColor(light: 0x6e379e, dark: 0xcda1fa),
         .warning: .readerColor(light: 0x7d5105, dark: 0xf3bd59),
-        .caution: .readerColor(light: 0xa5222d, dark: 0xff969e)
+        .caution: .readerColor(light: 0xa5222d, dark: 0xff969e),
     ]
 
     var color: NSColor { Self.inks[self]! }

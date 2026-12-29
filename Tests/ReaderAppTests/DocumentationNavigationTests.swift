@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -45,7 +46,8 @@ final class DocumentationNavigationTests: XCTestCase {
         let paragraphs = (1...35).map { "Reference paragraph \($0) with a distinctive phrase.\n\n" }.joined()
         try ("# Reference\n\n[Quick Start](docs/Quick%20Start.md#caf%C3%A9)\n\n[Browse](docs/)\n\n" + paragraphs)
             .write(to: readme, atomically: true, encoding: .utf8)
-        try ("# Quick Start\n\n" + paragraphs + "## Café\n\n" + paragraphs).write(to: guide, atomically: true, encoding: .utf8)
+        try ("# Quick Start\n\n" + paragraphs + "## Café\n\n" + paragraphs).write(
+            to: guide, atomically: true, encoding: .utf8)
 
         XCTAssertEqual(ReaderWindow.inferredRoot(for: guide).path, root.path)
         let browser = try ReaderWindow(url: readme)

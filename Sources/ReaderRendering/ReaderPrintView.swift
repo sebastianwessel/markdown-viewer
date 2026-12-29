@@ -37,8 +37,9 @@ final class ReaderPrintView: NSView {
     override func knowsPageRange(_ range: NSRangePointer) -> Bool {
         let info = NSPrintOperation.current?.printInfo ?? initialInfo
         let scale = max(0.01, info.scalingFactor)
-        let area = CGSize(width: max(1, (info.paperSize.width - info.leftMargin - info.rightMargin) / scale),
-                          height: max(1, (info.paperSize.height - info.topMargin - info.bottomMargin) / scale))
+        let area = CGSize(
+            width: max(1, (info.paperSize.width - info.leftMargin - info.rightMargin) / scale),
+            height: max(1, (info.paperSize.height - info.topMargin - info.bottomMargin) / scale))
         if pageSize != area {
             pageSize = area
             paperAppearance.performAsCurrentDrawingAppearance { paginate() }
@@ -55,7 +56,8 @@ final class ReaderPrintView: NSView {
         let width = pageSize.width
         let height = pageSize.height
         guard let storage = typesetter.textStorage, let layout = typesetter.textLayoutManager,
-              let content = layout.textContentManager else { return }
+            let content = layout.textContentManager
+        else { return }
         typesetter.frame = NSRect(x: 0, y: 0, width: width, height: height)
         typesetter.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         storage.setAttributedString(document.text)
@@ -70,8 +72,10 @@ final class ReaderPrintView: NSView {
                 heading.headerLevel = 3
                 storage.addAttribute(.paragraphStyle, value: heading, range: item.summary)
             }
-            if let marker = storage.attribute(.attachment, at: item.summary.location, effectiveRange: nil) as? NSTextAttachment,
-               marker === item.marker {
+            if let marker = storage.attribute(.attachment, at: item.summary.location, effectiveRange: nil)
+                as? NSTextAttachment,
+                marker === item.marker
+            {
                 let position = NSRange(location: item.summary.location, length: 1)
                 storage.removeAttribute(.attachment, range: position)
                 storage.replaceCharacters(in: position, with: "\u{200B}")
@@ -119,7 +123,8 @@ final class ReaderPrintView: NSView {
         var previousGroup: Int?
         var followsHeading = false
         var bottom: CGFloat = 0
-        layout.enumerateTextLayoutFragments(from: content.documentRange.location, options: [.ensuresLayout]) { fragment in
+        layout.enumerateTextLayoutFragments(from: content.documentRange.location, options: [.ensuresLayout]) {
+            fragment in
             self.fragments.append(fragment)
             let frame = fragment.layoutFragmentFrame
             bottom = max(bottom, frame.maxY)

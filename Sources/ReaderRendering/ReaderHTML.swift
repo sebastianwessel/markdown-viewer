@@ -182,14 +182,18 @@ final class ReaderHTML {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toHaveTrait: .boldFontMask)
         }
         if formats.contains("i") || formats.contains("em") {
-            result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toHaveTrait: .italicFontMask)
+            result[.font] = NSFontManager.shared.convert(
+                (result[.font] as? NSFont) ?? font, toHaveTrait: .italicFontMask)
         }
-        if formats.contains("s") || formats.contains("del") { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if formats.contains("s") || formats.contains("del") {
+            result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        }
         if formats.contains("u") || formats.contains("ins") {
             result[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
         if let position = formats.last(where: { $0 == "sub" || $0 == "sup" }) {
-            result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toSize: font.pointSize * 0.75)
+            result[.font] = NSFontManager.shared.convert(
+                (result[.font] as? NSFont) ?? font, toSize: font.pointSize * 0.75)
             result[.baselineOffset] = font.pointSize * (position == "sup" ? 0.32 : -0.2)
         }
         return result
@@ -219,7 +223,9 @@ final class ReaderHTML {
         guard let section = sections.last, section.marker == nil else { return }
         let start = text.length
         startSummary(in: text, base: base)
-        text.append(NSAttributedString(string: NSLocalizedString("Details", comment: "Default section summary"), attributes: base))
+        text.append(
+            NSAttributedString(
+                string: NSLocalizedString("Details", comment: "Default section summary"), attributes: base))
         let i = sections.count - 1
         sections[i].summary = NSRange(location: start, length: text.length - start)
         text.append(NSAttributedString(string: "\n", attributes: base))
@@ -227,7 +233,8 @@ final class ReaderHTML {
     }
 
     /// `ends` belongs to the paired tags of this run, in the order of `ReaderHTMLTags.tokens`.
-    func consume(_ html: String, rawBase: Int?, base: [NSAttributedString.Key: Any], in text: NSMutableAttributedString,
+    func consume(
+        _ html: String, rawBase: Int?, base: [NSAttributedString.Key: Any], in text: NSMutableAttributedString,
         inline: Bool, run: AttributedString.Index, ends: [ReaderHTMLTags.Position?],
         image: (Image, URL?, [NSAttributedString.Key: Any]) -> Void,
         map: (NSRange, NSRange) -> Void
@@ -357,7 +364,10 @@ final class ReaderHTML {
             let breaks = name == "p" || name == "div" || Self.blocks.contains(name)
             if breaks, name != "td", name != "th" { endLine() }
             if !closing, let anchor = fields["id"] ?? (name == "a" ? fields["name"] : nil), !anchor.isEmpty,
-               anchors[anchor] == nil { anchors[anchor] = NSRange(location: text.length, length: 0) }
+                anchors[anchor] == nil
+            {
+                anchors[anchor] = NSRange(location: text.length, length: 0)
+            }
             if !closing && ["details", "img", "br"].contains(name) { beginBody(in: text, base: base) }
             switch name {
             case "br" where !closing:
@@ -390,27 +400,38 @@ final class ReaderHTML {
             case "source" where !closing && pictureSources != nil:
                 let media = fields["media"]?.filter { !$0.isWhitespace }.lowercased()
                 if let path = fields["srcset"], !path.contains(","), !path.contains(where: \.isWhitespace),
-                   let url = URL(string: path), url.scheme == nil, url.host == nil, !url.path.hasPrefix("/") {
+                    let url = URL(string: path), url.scheme == nil, url.host == nil, !url.path.hasPrefix("/")
+                {
                     if media == "(prefers-color-scheme:dark)" { pictureSources?[true] = url }
                     if media == "(prefers-color-scheme:light)" { pictureSources?[false] = url }
                 }
             case "sub", "sup", "kbd", "code", "strong", "b", "em", "i", "s", "del", "u", "ins":
-                if !closing { formats.append(name) }
-                else if let i = formats.lastIndex(of: name) { formats.remove(at: i) }
-            case "a":
-                link = closing ? nil : fields["href"].flatMap(URL.init(string:)).flatMap {
-                    guard let scheme = $0.scheme?.lowercased() else { return $0.host == nil ? $0 : nil }
-                    return ["https", "http", "mailto"].contains(scheme) ? $0 : nil
+                if !closing {
+                    formats.append(name)
+                } else if let i = formats.lastIndex(of: name) {
+                    formats.remove(at: i)
                 }
+            case "a":
+                link =
+                    closing
+                    ? nil
+                    : fields["href"].flatMap(URL.init(string:)).flatMap {
+                        guard let scheme = $0.scheme?.lowercased() else { return $0.host == nil ? $0 : nil }
+                        return ["https", "http", "mailto"].contains(scheme) ? $0 : nil
+                    }
             case "img" where !closing:
                 let alt = fields["alt"] ?? ""
                 let start = text.length
                 if let path = fields["src"], !path.isEmpty, let url = URL(string: path) {
                     let attrs = styled(base)
-                    let width = Self.dimension(fields["width"]), height = Self.dimension(fields["height"])
-                    image(Image(url: url, alt: alt, width: width, height: height, variants: pictureSources ?? [:]),
-                          link ?? (base[.link] as? URL), attrs)
-                } else if !alt.isEmpty { text.append(NSAttributedString(string: alt, attributes: styled(base))) }
+                    let width = Self.dimension(fields["width"])
+                    let height = Self.dimension(fields["height"])
+                    image(
+                        Image(url: url, alt: alt, width: width, height: height, variants: pictureSources ?? [:]),
+                        link ?? (base[.link] as? URL), attrs)
+                } else if !alt.isEmpty {
+                    text.append(NSAttributedString(string: alt, attributes: styled(base)))
+                }
                 if let altRange, !alt.isEmpty, text.length > start, text.mutableString.substring(from: start) == alt {
                     mapText(altRange, at: start)
                 }
@@ -418,11 +439,17 @@ final class ReaderHTML {
                 endLine()
                 if closing {
                     if let section = sections.popLast(), let marker = section.marker, let summary = section.summary,
-                       let start = section.bodyStart {
-                        disclosures.append(ReaderDisclosure(marker: marker, summary: summary,
-                            body: NSRange(location: start, length: text.length - start), initiallyOpen: section.open))
+                        let start = section.bodyStart
+                    {
+                        disclosures.append(
+                            ReaderDisclosure(
+                                marker: marker, summary: summary,
+                                body: NSRange(location: start, length: text.length - start), initiallyOpen: section.open
+                            ))
                     }
-                } else { sections.append(Section(open: fields["open"] != nil)) }
+                } else {
+                    sections.append(Section(open: fields["open"] != nil))
+                }
             case "summary" where !sections.isEmpty:
                 let i = sections.count - 1
                 if closing {

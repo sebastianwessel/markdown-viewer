@@ -38,10 +38,10 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     static let inline =
         selectionFormats + [
             Choice("underline", "underline", .format(.inlineTag("ins"))),
-        Choice("superscript", "textformat.superscript", .format(.inlineTag("sup"))),
-        Choice("subscript", "textformat.subscript", .format(.inlineTag("sub"))),
-        Choice("keyboard", "keyboard", .format(.inlineTag("kbd"))),
-    ]
+            Choice("superscript", "textformat.superscript", .format(.inlineTag("sup"))),
+            Choice("subscript", "textformat.subscript", .format(.inlineTag("sub"))),
+            Choice("keyboard", "keyboard", .format(.inlineTag("kbd"))),
+        ]
     static let blocks = [
         Choice("heading", "textformat.size", .format(.heading(1))),
         Choice("bullet", "list.bullet", .format(.bullet)),

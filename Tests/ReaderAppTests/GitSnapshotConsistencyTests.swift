@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import ReaderApp
 
 final class GitSnapshotConsistencyTests: XCTestCase {
@@ -172,7 +173,8 @@ final class GitSnapshotConsistencyTests: XCTestCase {
     }
 
     func testBranchContextPinsSourceAndUsesRepositoryPaths() async throws {
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("docs"), withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("docs"), withIntermediateDirectories: false)
         let guide = try write("shared\n", to: "docs/Guide.md")
         try git("add", ".")
         try git("commit", "-qm", "base")
@@ -184,14 +186,17 @@ final class GitSnapshotConsistencyTests: XCTestCase {
 
         // A committed document's working directory can be replaced by a symlink.
         try FileManager.default.removeItem(at: root.appendingPathComponent("docs"))
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("other"), withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("other"), withIntermediateDirectories: false)
         _ = try write("unrelated disk file\n", to: "other/Guide.md")
-        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("docs"),
-                                                   withDestinationURL: root.appendingPathComponent("other"))
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("docs"),
+            withDestinationURL: root.appendingPathComponent("other"))
         let context = try await inspection.comparisonOptions(for: guide, root: root)
         XCTAssertEqual(context.source, "review")
         XCTAssertNotNil(context.sourceCommit)
-        let symlinked = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"), context: context)
+        let symlinked = try await inspection.snapshot(
+            for: guide, baseline: .branch("refs/heads/main"), context: context)
         XCTAssertEqual(symlinked.change.path, "docs/Guide.md")
         XCTAssertEqual(symlinked.new, Data("committed review\n".utf8))
         let working = try await inspection.snapshot(for: guide, context: context)
@@ -219,16 +224,17 @@ final class GitSnapshotConsistencyTests: XCTestCase {
         let guide = try write("base\n", to: "Guide.md")
         try git("add", ".")
         try git("commit", "-qm", "base")
-        let wrapper = try write("""
-        #!/bin/sh
-        for arg in "$@"; do
-            if [ "$arg" = diff ] && [ -f Guide.md ]; then
-                printf 'saved during inspection\\n' > Guide.md
-                break
-            fi
-        done
-        exec /usr/bin/git "$@"
-        """, to: "inspection-git")
+        let wrapper = try write(
+            """
+            #!/bin/sh
+            for arg in "$@"; do
+                if [ "$arg" = diff ] && [ -f Guide.md ]; then
+                    printf 'saved during inspection\\n' > Guide.md
+                    break
+                fi
+            done
+            exec /usr/bin/git "$@"
+            """, to: "inspection-git")
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wrapper.path)
         let result = try await GitInspection(executable: wrapper).snapshot(for: guide)
         XCTAssertEqual(result.change.status, .clean)

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class MarkdownDocumentTests: XCTestCase {
@@ -61,8 +62,9 @@ final class MarkdownDocumentTests: XCTestCase {
 
     @MainActor
     func testOutlineUsesImageDescriptionsWhileNavigationTargetsTheAttachment() throws {
-        let doc = try MarkdownDocument(source: "# ![Trail](https://example.org/map.png) guide",
-                                       directory: FileManager.default.temporaryDirectory)
+        let doc = try MarkdownDocument(
+            source: "# ![Trail](https://example.org/map.png) guide",
+            directory: FileManager.default.temporaryDirectory)
         XCTAssertEqual(doc.headings.map(\.title), ["Trail guide"])
         let range = try XCTUnwrap(doc.destinations["trail-guide"])
         XCTAssertEqual(doc.text.attributedSubstring(from: range).string, "\u{fffc} guide")
@@ -70,8 +72,9 @@ final class MarkdownDocumentTests: XCTestCase {
 
     @MainActor
     func testNativeTableAndDuplicateHeadings() throws {
-        let doc = try MarkdownDocument(source: "# Trail\n## **Map**\n## Map\n\n| Tile | Label |\n| --- | --- |\n| A | B |",
-                                       directory: FileManager.default.temporaryDirectory)
+        let doc = try MarkdownDocument(
+            source: "# Trail\n## **Map**\n## Map\n\n| Tile | Label |\n| --- | --- |\n| A | B |",
+            directory: FileManager.default.temporaryDirectory)
         XCTAssertEqual(doc.headings.map(\.id), ["trail", "map", "map-1"])
         let textView = NSTextView(usingTextLayoutManager: true)
         textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
@@ -91,8 +94,10 @@ final class MarkdownDocumentTests: XCTestCase {
             }
             return try XCTUnwrap(result)
         }
-        let first = try rect(of: "Tile"), second = try rect(of: "Label")
-        let lowerFirst = try rect(of: "A", last: true), lowerSecond = try rect(of: "B", last: true)
+        let first = try rect(of: "Tile")
+        let second = try rect(of: "Label")
+        let lowerFirst = try rect(of: "A", last: true)
+        let lowerSecond = try rect(of: "B", last: true)
         XCTAssertEqual(first.midY, second.midY, accuracy: 1)
         XCTAssertGreaterThan(second.minX, first.maxX)
         XCTAssertGreaterThan(lowerFirst.minY, first.minY)

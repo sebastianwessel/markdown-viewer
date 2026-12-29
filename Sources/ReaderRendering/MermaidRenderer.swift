@@ -122,10 +122,14 @@ struct MermaidRenderer {
 
     /// The inspector scales the same vector PDF. A second appearance can use
     /// the selected spacing for the lifetime of the open diagram.
-    func image(dark: Bool = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) throws -> NSImage {
-        guard let pdf = MermaidRender.MermaidRenderer.pdfData(
-            source: source, theme: DiagramTheme(prefersDark: dark), spacing: spacing
-        ), let representation = NSPDFImageRep(data: pdf) else {
+    func image(dark: Bool = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) throws
+        -> NSImage
+    {
+        guard
+            let pdf = MermaidRender.MermaidRenderer.pdfData(
+                source: source, theme: DiagramTheme(prefersDark: dark), spacing: spacing
+            ), let representation = NSPDFImageRep(data: pdf)
+        else {
             throw MermaidRenderingError(message: diagramString("draw"))
         }
         let image = NSImage(size: representation.size)

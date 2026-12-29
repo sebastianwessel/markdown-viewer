@@ -38,10 +38,14 @@ final class CommentMarkerButton: ReaderActionButton {
         guard markers != group, let first = group.first else { return false }
         markers = group
         let single = group.count == 1
-        let name = single
+        let name =
+            single
             ? String(format: NSLocalizedString("Show comment: %@", comment: "Anchored comment button"), first.comment)
-            : String(format: NSLocalizedString("Show %ld comments", comment: "Several comments share a margin marker"), group.count)
-        image = NSImage(systemSymbolName: single ? "text.bubble" : "bubble.left.and.bubble.right", accessibilityDescription: nil)
+            : String(
+                format: NSLocalizedString("Show %ld comments", comment: "Several comments share a margin marker"),
+                group.count)
+        image = NSImage(
+            systemSymbolName: single ? "text.bubble" : "bubble.left.and.bubble.right", accessibilityDescription: nil)
         toolTip = single ? first.comment : name
         setAccessibilityLabel(name)
         setAccessibilityCustomActions(single ? nil : group.map(accessibilityAction))
@@ -126,7 +130,9 @@ final class CommentMargin {
         if markers.isEmpty, !buttons.isEmpty {
             for button in buttons.values { button.removeFromSuperview() }
             buttons.removeAll()
-            if let reader = host.enclosingScrollView { NSAccessibility.post(element: reader, notification: .layoutChanged) }
+            if let reader = host.enclosingScrollView {
+                NSAccessibility.post(element: reader, notification: .layoutChanged)
+            }
         }
         host.needsLayout = true
     }
@@ -160,8 +166,9 @@ final class CommentMargin {
 
     func update(in host: NSTextView) {
         guard !markers.isEmpty, let reader = host.enclosingScrollView as? ReaderView,
-              let layout = host.textLayoutManager, let content = layout.textContentManager,
-              let container = host.textContainer else { return }
+            let layout = host.textLayoutManager, let content = layout.textContentManager,
+            let container = host.textContainer
+        else { return }
         let visible = host.visibleRect
         let origin = host.textContainerOrigin
         let first = layout.textViewportLayoutController.viewportRange?.location ?? content.documentRange.location
@@ -179,7 +186,9 @@ final class CommentMargin {
                 let marker = self.markers[index]
                 index += 1
                 let offset = marker.range.location - start
-                guard offset >= 0, let line = fragment.textLineFragments.first(where: { NSLocationInRange(offset, $0.characterRange) }) else { continue }
+                guard offset >= 0,
+                    let line = fragment.textLineFragments.first(where: { NSLocationInRange(offset, $0.characterRange) })
+                else { continue }
                 let y = frame.minY + line.typographicBounds.midY
                 guard y >= visible.minY, y <= visible.maxY else { continue }
                 if let last = groups.last, y - last.y < size.height {

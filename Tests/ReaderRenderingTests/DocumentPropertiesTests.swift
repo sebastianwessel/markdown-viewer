@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class DocumentPropertiesTests: XCTestCase {
@@ -7,21 +8,21 @@ final class DocumentPropertiesTests: XCTestCase {
     func testOpeningPropertiesInTheReaderAndPreviewKeepsSourceAnchors() throws {
         _ = NSApplication.shared
         let source = """
-        ---
-        owner: "Zoë 🧭"
-        release:
-          channels: [beta, stable]
-          enabled: true
-          count: 3
-          name: ""
-        description: >-
-          Ships from München
-          on Tuesday.
-        ---
-        # Changes
+            ---
+            owner: "Zoë 🧭"
+            release:
+              channels: [beta, stable]
+              enabled: true
+              count: 3
+              name: ""
+            description: >-
+              Ships from München
+              on Tuesday.
+            ---
+            # Changes
 
-        Deploy **carefully**.
-        """.replacingOccurrences(of: "\n", with: "\r\n")
+            Deploy **carefully**.
+            """.replacingOccurrences(of: "\n", with: "\r\n")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
         try source.write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -48,7 +49,8 @@ final class DocumentPropertiesTests: XCTestCase {
 
             let quote = body.range(of: "carefully")
             text.setSelectedRange(quote)
-            let summaryLink = try XCTUnwrap(text.textStorage?.attribute(.link, at: summary.location, effectiveRange: nil))
+            let summaryLink = try XCTUnwrap(
+                text.textStorage?.attribute(.link, at: summary.location, effectiveRange: nil))
             XCTAssertTrue(reader.textView(text, clickedOnLink: summaryLink, at: summary.location))
             XCTAssertEqual(text.selectedRange(), quote)
             XCTAssertEqual(text.string, body as String)
@@ -65,13 +67,17 @@ final class DocumentPropertiesTests: XCTestCase {
             let child = try XCTUnwrap(paragraph(at: "enabled", in: text))
             XCTAssertGreaterThan(child.firstLineHeadIndent, root.firstLineHeadIndent)
             for value in ["owner", "Zoë 🧭", "stable", "enabled", "3", "Tuesday.", "carefully"] {
-                XCTAssertEqual(reader.sourceRange(for: body.range(of: value)), (source as NSString).range(of: value), value)
+                XCTAssertEqual(
+                    reader.sourceRange(for: body.range(of: value)), (source as NSString).range(of: value), value)
             }
             text.setSelectedRange(NSRange(location: summary.location, length: 0))
             window.makeFirstResponder(text)
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-                isARepeat: false, keyCode: 36))
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r",
+                    isARepeat: false, keyCode: 36))
             text.keyDown(with: event)
             XCTAssertFalse(visibleText(in: text).contains("Zoë 🧭"))
             XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), source)
@@ -89,8 +95,9 @@ final class DocumentPropertiesTests: XCTestCase {
         XCTAssertEqual(doc.sourceRange(for: selection), (source as NSString).range(of: "*defaults"))
         XCTAssertEqual(doc.headings.map(\.title), ["Body"])
 
-        let detached = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory,
-                                            showsInlineDocumentProperties: false)
+        let detached = try MarkdownDocument(
+            source: source, directory: FileManager.default.temporaryDirectory,
+            showsInlineDocumentProperties: false)
         XCTAssertNil(detached.documentProperties?.items)
         XCTAssertEqual(detached.documentProperties?.rawYAML, body)
         XCTAssertFalse(detached.text.string.contains("*defaults"))
@@ -99,21 +106,22 @@ final class DocumentPropertiesTests: XCTestCase {
     @MainActor
     func testDetachedPropertiesKeepHierarchyAndBodySourceAnchors() throws {
         let source = """
-        ---
-        release:
-          channels:
-            - beta
-            - stable
-          notes: |-
-            First line
-            Second line
-        ---
-        # Changes
+            ---
+            release:
+              channels:
+                - beta
+                - stable
+              notes: |-
+                First line
+                Second line
+            ---
+            # Changes
 
-        Deploy **carefully**.
-        """
-        let document = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory,
-                                            showsInlineDocumentProperties: false)
+            Deploy **carefully**.
+            """
+        let document = try MarkdownDocument(
+            source: source, directory: FileManager.default.temporaryDirectory,
+            showsInlineDocumentProperties: false)
         XCTAssertTrue(document.disclosures.isEmpty)
         XCTAssertFalse(document.text.string.contains("First line"))
         let release = try XCTUnwrap(document.documentProperties?.items?.first)
@@ -132,7 +140,8 @@ final class DocumentPropertiesTests: XCTestCase {
         let layout = text.textLayoutManager!
         layout.ensureLayout(for: layout.documentRange)
         var result = ""
-        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) {
+            fragment in
             if let paragraph = fragment.textElement as? NSTextParagraph { result += paragraph.attributedString.string }
             return true
         }

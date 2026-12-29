@@ -49,9 +49,11 @@ final class CodeCopyButton: ReaderActionButton {
         font = .systemFont(ofSize: 11, weight: .medium)
         target = self
         action = #selector(copyBlock)
-        let accessibleName = block.label.map {
-            String(format: NSLocalizedString("Copy %@ Code Block", comment: "Copies code in the named language"), $0)
-        } ?? NSLocalizedString("Copy Code Block", comment: "Copies the entire code block")
+        let accessibleName =
+            block.label.map {
+                String(
+                    format: NSLocalizedString("Copy %@ Code Block", comment: "Copies code in the named language"), $0)
+            } ?? NSLocalizedString("Copy Code Block", comment: "Copies the entire code block")
         setAccessibilityLabel(accessibleName)
         toolTip = NSLocalizedString("Copy Code Block", comment: "Copies the entire code block") + " (⇧⌘C)"
         showFeedback(false)
@@ -60,7 +62,10 @@ final class CodeCopyButton: ReaderActionButton {
     required init?(coder: NSCoder) { nil }
 
     @objc private func copyBlock() {
-        guard block.copy(to: .general) else { NSSound.beep(); return }
+        guard block.copy(to: .general) else {
+            NSSound.beep()
+            return
+        }
         confirmCopy()
     }
 
@@ -78,8 +83,10 @@ final class CodeCopyButton: ReaderActionButton {
     }
 
     private func showFeedback(_ copied: Bool) {
-        title = copied ? NSLocalizedString("Copied", comment: "Code copy confirmation")
-                       : NSLocalizedString("Copy", comment: "Copy the code block")
+        title =
+            copied
+            ? NSLocalizedString("Copied", comment: "Code copy confirmation")
+            : NSLocalizedString("Copy", comment: "Copy the code block")
         image = NSImage(systemSymbolName: copied ? "checkmark" : "doc.on.doc", accessibilityDescription: nil)
     }
 }
@@ -90,7 +97,8 @@ extension MediaTextView {
         var visible: Set<Int> = []
         for panel in codePanels(in: visibleRect) {
             guard let header = panel.header, header.intersects(visibleRect),
-                  let block = codeBlocks[panel.id] else { continue }
+                let block = codeBlocks[panel.id]
+            else { continue }
             visible.insert(panel.id)
             let button = codeButtons[panel.id] ?? CodeCopyButton(block: block)
             if button.superview == nil {
@@ -112,8 +120,10 @@ extension MediaTextView {
     }
 
     @objc func copyReaderCodeBlock(_ sender: Any?) {
-        guard allowsCodeCopy, let id = (sender as? NSMenuItem)?.representedObject as? Int ?? codeBlockID(at: selectedRange().location),
-              let block = codeBlocks[id] else { return }
+        guard allowsCodeCopy,
+            let id = (sender as? NSMenuItem)?.representedObject as? Int ?? codeBlockID(at: selectedRange().location),
+            let block = codeBlocks[id]
+        else { return }
         if block.copy(to: .general) {
             codeButtons[id]?.confirmCopy()
         } else {

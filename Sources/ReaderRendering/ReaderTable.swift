@@ -79,10 +79,15 @@ final class TableLayout {
         for index in separators.indices {
             let start = separators[index][0]
             let end = index + 1 < separators.count ? separators[index + 1][0] : text.length
-            let row = ReaderTableRow(table: self, number: index, last: index + 1 == separators.count,
-                                     separators: separators[index].map { $0 - start })
+            let row = ReaderTableRow(
+                table: self, number: index, last: index + 1 == separators.count,
+                separators: separators[index].map { $0 - start })
             let range = NSRange(location: start, length: end - start)
-            text.addAttributes([ReaderTextStyle.tableRow: row, .paragraphStyle: row.geometry(width: .greatestFiniteMagnitude, scale: 1).style], range: range)
+            text.addAttributes(
+                [
+                    ReaderTextStyle.tableRow: row,
+                    .paragraphStyle: row.geometry(width: .greatestFiniteMagnitude, scale: 1).style,
+                ], range: range)
         }
         separators.removeAll()
         return NSRange(location: first, length: text.length - first)
@@ -179,7 +184,8 @@ final class ReaderTableRow: NSObject {
                 }
             }
         }
-        displayed.addAttribute(.paragraphStyle, value: geometry.style, range: NSRange(location: 0, length: displayed.length))
+        displayed.addAttribute(
+            .paragraphStyle, value: geometry.style, range: NSRange(location: 0, length: displayed.length))
         return NSTextParagraph(attributedString: displayed)
     }
 }
@@ -196,14 +202,18 @@ final class ReaderParagraphPresentation: NSObject, @MainActor NSTextContentStora
         self.disclosures = disclosures
     }
 
-    func textContentManager(_ manager: NSTextContentManager, shouldEnumerate element: NSTextElement,
-                            options: NSTextContentManager.EnumerationOptions = []) -> Bool {
+    func textContentManager(
+        _ manager: NSTextContentManager, shouldEnumerate element: NSTextElement,
+        options: NSTextContentManager.EnumerationOptions = []
+    ) -> Bool {
         disclosures?.textContentManager(manager, shouldEnumerate: element, options: options) ?? true
     }
 
     func textContentStorage(_ manager: NSTextContentStorage, textParagraphWith range: NSRange) -> NSTextParagraph? {
         guard let view, let storage = manager.textStorage, range.length > 0, range.location < storage.length,
-              let row = storage.attribute(ReaderTextStyle.tableRow, at: range.location, effectiveRange: nil) as? ReaderTableRow else { return nil }
+            let row = storage.attribute(ReaderTextStyle.tableRow, at: range.location, effectiveRange: nil)
+                as? ReaderTableRow
+        else { return nil }
         let width = max(1, view.contentSize.width - 2 * view.textView.textContainerInset.width)
         let geometry = row.geometry(width: width, scale: CGFloat(view.textSize.rawValue) / ReaderTextStyle.bodySize)
         return row.paragraph(storage.attributedSubstring(from: range), geometry: geometry)

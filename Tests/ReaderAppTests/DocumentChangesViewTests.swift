@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderApp
 
 final class DocumentChangesViewTests: XCTestCase {
@@ -93,8 +94,9 @@ final class DocumentChangesViewTests: XCTestCase {
                 previous = frame
             }
             XCTAssertTrue(navigation.allSatisfy(\.isEnabled))
-            let status = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
-                .first { $0.stringValue == String(format: localized("changes.position"), 2, 3) })
+            let status = try XCTUnwrap(
+                visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
+                    .first { $0.stringValue == String(format: localized("changes.position"), 2, 3) })
             XCTAssertGreaterThanOrEqual(status.frame.width + 2, status.intrinsicContentSize.width)
             XCTAssertEqual(status.accessibilityLabel(), String(format: localized("comparison.position"), 2, 3))
             XCTAssertEqual(status.accessibilityHelp(), "Second")
@@ -176,8 +178,9 @@ final class DocumentChangesViewTests: XCTestCase {
 
         accessory.setStatus(localized("comparison.branchUnavailable"))
         accessory.view.layoutSubtreeIfNeeded()
-        let message = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
-            .first { $0.stringValue == localized("comparison.branchUnavailable") })
+        let message = try XCTUnwrap(
+            visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
+                .first { $0.stringValue == localized("comparison.branchUnavailable") })
         XCTAssertEqual(message.maximumNumberOfLines, 1)
         XCTAssertEqual(message.lineBreakMode, .byTruncatingTail)
         XCTAssertEqual(message.toolTip, localized("comparison.branchUnavailable"))

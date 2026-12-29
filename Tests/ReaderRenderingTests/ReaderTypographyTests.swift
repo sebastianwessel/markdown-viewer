@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class ReaderTypographyTests: XCTestCase {
@@ -25,20 +26,22 @@ final class ReaderTypographyTests: XCTestCase {
     func testTableReflowsWithLiveSizeAndKeepsCellAndSourceCoordinates() throws {
         _ = NSApplication.shared
         let source = """
-        # Options
+            # Options
 
-        A description of the configuration options that fills several lines in a narrow reading window.
+            A description of the configuration options that fills several lines in a narrow reading window.
 
-        | Option | Default | Description |
-        |:-------|--------:|:------------|
-        | retry_count | 3 | Attempts before the command exits and logs the current operation. |
-        | output | json | Use a full description to identify all of the remaining entries. |
-        """
+            | Option | Default | Description |
+            |:-------|--------:|:------------|
+            | retry_count | 3 | Attempts before the command exits and logs the current operation. |
+            | output | json | Use a full description to identify all of the remaining entries. |
+            """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
         try source.write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
         let reader = ReaderView()
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered,
+            defer: false)
         window.contentView = reader
         try reader.openDocument(at: url)
         let text = reader.textView
@@ -91,8 +94,9 @@ final class ReaderTypographyTests: XCTestCase {
     func testReleaseGuideSeparatesChecklistCodeAndTableInDarkAppearance() throws {
         _ = NSApplication.shared
         let reader = ReaderView()
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 724, height: 1100),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 724, height: 1100),
+            styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = reader
         window.appearance = NSAppearance(named: .darkAqua)
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -103,14 +107,16 @@ final class ReaderTypographyTests: XCTestCase {
         let content = try XCTUnwrap(layout.textContentManager)
         func fragment(containing phrase: String) throws -> NSTextLayoutFragment {
             let range = (text.string as NSString).range(of: phrase)
-            let index = try XCTUnwrap(range.location == NSNotFound ? nil : range.location, "Missing Release Guide text: " + phrase)
+            let index = try XCTUnwrap(
+                range.location == NSNotFound ? nil : range.location, "Missing Release Guide text: " + phrase)
             let point = try XCTUnwrap(content.location(content.documentRange.location, offsetBy: index + 1))
             return try XCTUnwrap(layout.textLayoutFragment(for: point))
         }
         func line(in fragment: NSTextLayoutFragment, last: Bool = false) throws -> CGRect {
             let lines = fragment.textLineFragments.filter { $0.characterRange.length > 0 }
             let line = try XCTUnwrap(last ? lines.last : lines.first)
-            return line.typographicBounds.offsetBy(dx: 0, dy: fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y)
+            return line.typographicBounds.offsetBy(
+                dx: 0, dy: fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y)
         }
         for size in [ReaderTextSize.compact, .standard, .extraLarge] {
             reader.textSize = size
@@ -161,12 +167,14 @@ final class ReaderTypographyTests: XCTestCase {
 
     @MainActor
     func testSparseTablesKeepEmptyRowsColumnsAndCellBreaks() throws {
-        let doc = try MarkdownDocument(source: "| A | B |\n|---|---|\n|   |   |\n| x<br>y |  |\n|   |   |\n\nTail",
-                                       directory: FileManager.default.temporaryDirectory)
+        let doc = try MarkdownDocument(
+            source: "| A | B |\n|---|---|\n|   |   |\n| x<br>y |  |\n|   |   |\n\nTail",
+            directory: FileManager.default.temporaryDirectory)
         let table = try XCTUnwrap(doc.tableRanges.first)
         let rows = doc.text.attributedSubstring(from: table).string
         XCTAssertEqual(rows, "\tA\tB\n\t\t\n\tx\u{2028}y\t\n\t\t\n")
-        let marker = try XCTUnwrap(doc.text.attribute(ReaderTextStyle.tableRow, at: table.location, effectiveRange: nil) as? ReaderTableRow)
+        let marker = try XCTUnwrap(
+            doc.text.attribute(ReaderTextStyle.tableRow, at: table.location, effectiveRange: nil) as? ReaderTableRow)
         XCTAssertNotNil(marker.geometry(width: 720, scale: 1).labels)
     }
 }

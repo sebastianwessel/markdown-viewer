@@ -1,12 +1,14 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class ReaderAppearanceTests: XCTestCase {
     @MainActor
     func testTextSizesPreserveSelectionMappingAndColumnAlignment() throws {
         _ = NSApplication.shared
-        let source = "# Heading\n\nBody **prüfen 🦊** and `inline`.\n\n| Left | Right |\n|---|---|\n| One | Two |\n\n1. [x] Ordered task"
+        let source =
+            "# Heading\n\nBody **prüfen 🦊** and `inline`.\n\n| Left | Right |\n|---|---|\n| One | Two |\n\n1. [x] Ordered task"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
         try source.write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -20,7 +22,8 @@ final class ReaderAppearanceTests: XCTestCase {
             try XCTUnwrap(text.attribute(.font, at: range(word).location, effectiveRange: nil) as? NSFont)
         }
         func columnTab() throws -> CGFloat {
-            let style = try XCTUnwrap(text.attribute(.paragraphStyle, at: range("Right").location, effectiveRange: nil) as? NSParagraphStyle)
+            let style = try XCTUnwrap(
+                text.attribute(.paragraphStyle, at: range("Right").location, effectiveRange: nil) as? NSParagraphStyle)
             return try XCTUnwrap(style.tabStops.last?.location)
         }
         let fullSizeTab = try columnTab()
@@ -40,7 +43,8 @@ final class ReaderAppearanceTests: XCTestCase {
             XCTAssertEqual(try font("inline").pointSize, body * 14 / 16)
             XCTAssertEqual(try columnTab(), fullSizeTab * body / 24, accuracy: 0.1)
             let marker = range("1. ☑")
-            let list = try XCTUnwrap(text.attribute(.paragraphStyle, at: marker.location, effectiveRange: nil) as? NSParagraphStyle)
+            let list = try XCTUnwrap(
+                text.attribute(.paragraphStyle, at: marker.location, effectiveRange: nil) as? NSParagraphStyle)
             XCTAssertGreaterThan(list.headIndent, text.attributedSubstring(from: marker).size().width + 3)
             XCTAssertEqual(list.tabStops.last?.location, list.headIndent)
             XCTAssertEqual(reader.textView.selectedRange(), selected)
@@ -58,10 +62,13 @@ final class ReaderAppearanceTests: XCTestCase {
     func testMultilineFenceDrawsOneContinuousBackgroundBeyondItsText() throws {
         _ = NSApplication.shared
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
-        try "Before\n\n```swift\nlet n = 1\nlet s = \"x\"\n```\n\nAfter".write(to: url, atomically: true, encoding: .utf8)
+        try "Before\n\n```swift\nlet n = 1\nlet s = \"x\"\n```\n\nAfter".write(
+            to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
         let reader = ReaderView()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 240), styleMask: [.titled], backing: .buffered,
+            defer: false)
         window.contentView = reader
         try reader.openDocument(at: url)
         for name in [NSAppearance.Name.aqua, .darkAqua] {
@@ -79,7 +86,8 @@ final class ReaderAppearanceTests: XCTestCase {
             // compare against the page on the same display color profile.
             let x = bitmap.pixelsWide * 3 / 4
             let page = try XCTUnwrap(bitmap.colorAt(x: x, y: 1)?.usingColorSpace(.sRGB))
-            var run = 0, longest = 0
+            var run = 0
+            var longest = 0
             for y in 0..<bitmap.pixelsHigh {
                 let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
                 let difference = abs(pixel.greenComponent - page.greenComponent)
@@ -102,8 +110,9 @@ final class ReaderAppearanceTests: XCTestCase {
         _ = NSApplication.shared
         let reader = ReaderView()
         reader.allowsMediaInspection = false
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = reader
         window.appearance = NSAppearance(named: .aqua)
         let source = "# Keep\n\n```mermaid\nflowchart LR\nA-->B\n```"
@@ -113,7 +122,8 @@ final class ReaderAppearanceTests: XCTestCase {
         let range = storage.mutableString.range(of: "\u{fffc}")
         XCTAssertNotEqual(range.location, NSNotFound)
         guard range.location != NSNotFound else { return }
-        let attachment = try XCTUnwrap(storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? MediaAttachment)
+        let attachment = try XCTUnwrap(
+            storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? MediaAttachment)
         let before = try XCTUnwrap(attachment.resolvedImage)
         let dark = try XCTUnwrap(NSAppearance(named: .darkAqua))
         window.appearance = dark
@@ -130,7 +140,9 @@ final class ReaderAppearanceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let reader = ReaderView()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.titled], backing: .buffered,
+            defer: false)
         window.contentView = reader
         let light = try XCTUnwrap(NSAppearance(named: .aqua))
         let dark = try XCTUnwrap(NSAppearance(named: .darkAqua))

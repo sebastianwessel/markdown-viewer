@@ -18,8 +18,10 @@ final class DocumentPropertiesToolbar {
         self.popover.behavior = .transient
     }
 
-    func update(_ properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties? = nil,
-                comparesVersions: Bool = false, showsBefore: Bool = false) {
+    func update(
+        _ properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties? = nil,
+        comparesVersions: Bool = false, showsBefore: Bool = false
+    ) {
         popover.close()
         self.properties = properties
         self.baseline = baseline
@@ -29,7 +31,8 @@ final class DocumentPropertiesToolbar {
 
     func show() {
         guard !popover.isShown, let window = hostWindow, window.isVisible, window.attachedSheet == nil,
-              hasProperties, let content = window.contentView else { return }
+            hasProperties, let content = window.contentView
+        else { return }
         let maxWidth = max(240, min(390, content.bounds.width - 2 * ReaderChrome.inset))
         let controller = NSHostingController(
             rootView: DocumentPropertiesPopover(
@@ -51,8 +54,7 @@ final class DocumentPropertiesToolbar {
     }
 
     func toggle() {
-        if popover.isShown { popover.performClose(nil) }
-        else { show() }
+        if popover.isShown { popover.performClose(nil) } else { show() }
     }
 }
 

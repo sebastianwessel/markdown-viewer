@@ -61,7 +61,7 @@ struct DocumentFrontMatter {
                 switch FrontMatterYAML.parse(yaml, sourceOffset: payloadStart) {
                 case .ordinary: return nil
                 case .raw: rows = nil
-                case let .properties(parsed): rows = parsed
+                case .properties(let parsed): rows = parsed
                 }
                 headerRange = NSRange(0..<end)
                 rawYAML = yaml

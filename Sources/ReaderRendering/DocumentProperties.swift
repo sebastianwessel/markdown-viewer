@@ -61,18 +61,22 @@ public struct ReaderDocumentProperties {
 enum DocumentProperties {
     typealias MapSpan = (_ rendered: NSRange, _ source: NSRange, _ exact: Bool) -> Void
 
-    static func append(_ properties: DocumentFrontMatter, source: String, to text: NSMutableAttributedString,
-                       map: MapSpan) -> ReaderDisclosure {
+    static func append(
+        _ properties: DocumentFrontMatter, source: String, to text: NSMutableAttributedString,
+        map: MapSpan
+    ) -> ReaderDisclosure {
         let start = text.length
         let summaryStyle = NSMutableParagraphStyle()
         summaryStyle.paragraphSpacing = 6
         let summary: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .paragraphStyle: summaryStyle,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: NSColor.labelColor,
         ]
         let marker = ReaderDisclosure.appendMarker(to: text, attributes: summary, open: false)
-        text.append(NSAttributedString(string: NSLocalizedString("Document properties", comment: "Front matter section"),
-                                       attributes: summary))
+        text.append(
+            NSAttributedString(
+                string: NSLocalizedString("Document properties", comment: "Front matter section"),
+                attributes: summary))
         let summaryRange = NSRange(location: start, length: text.length - start)
         text.append(NSAttributedString(string: "\n", attributes: summary))
         let bodyStart = text.length
@@ -81,8 +85,9 @@ enum DocumentProperties {
             var collectionBullet = false
             for (index, row) in rows.enumerated() {
                 let next = rows.dropFirst(index + 1).first
-                if row.key == nil, row.value == nil, (row.kind == .mapping || row.kind == .sequence),
-                   next?.key != nil, next?.depth == row.depth + 1 {
+                if row.key == nil, row.value == nil, row.kind == .mapping || row.kind == .sequence,
+                    next?.key != nil, next?.depth == row.depth + 1
+                {
                     collectionBullet = true
                     continue
                 }
@@ -93,7 +98,7 @@ enum DocumentProperties {
             // Preserve the complete payload for valid delimiters and syntax the
             // property parser cannot represent, including its original indentation.
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.labelColor
+                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.labelColor,
             ]
             for line in properties.lines {
                 let start = text.length
@@ -105,9 +110,11 @@ enum DocumentProperties {
         return ReaderDisclosure(marker: marker, summary: summaryRange, body: body, initiallyOpen: false)
     }
 
-    private static func append(_ row: DocumentFrontMatter.Row, collectionBullet: Bool,
-                               raw: NSString, to text: NSMutableAttributedString,
-                               map: MapSpan) {
+    private static func append(
+        _ row: DocumentFrontMatter.Row, collectionBullet: Bool,
+        raw: NSString, to text: NSMutableAttributedString,
+        map: MapSpan
+    ) {
         let style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = 18 + CGFloat(min(row.depth, 12)) * 14
         style.headIndent = style.firstLineHeadIndent
@@ -115,7 +122,7 @@ enum DocumentProperties {
         style.paragraphSpacing = row.depth == 0 ? 5 : 2
         style.lineSpacing = 2
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: style
+            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
         ]
         if collectionBullet { text.append(NSAttributedString(string: "• ", attributes: attrs)) }
         if let key = row.key {
@@ -141,47 +148,64 @@ enum DocumentProperties {
 
     private static let words = try! NSRegularExpression(pattern: #"\S+"#)
 
-    private static func append(_ value: String, raw: NSString, range: NSRange?,
-                               attributes: [NSAttributedString.Key: Any], to text: NSMutableAttributedString,
-                               map: MapSpan) {
+    private static func append(
+        _ value: String, raw: NSString, range: NSRange?,
+        attributes: [NSAttributedString.Key: Any], to text: NSMutableAttributedString,
+        map: MapSpan
+    ) {
         let start = text.length
         text.append(NSAttributedString(string: value, attributes: attributes))
         guard let range, range.length > 0, text.length > start else { return }
         let rendered = NSRange(location: start, length: text.length - start)
         let token = raw.substring(with: range) as NSString
-        if token as String == value { map(rendered, range, true); return }
+        if token as String == value {
+            map(rendered, range, true)
+            return
+        }
         if token.length >= 2, [34, 39].contains(token.character(at: 0)),
-           token.character(at: token.length - 1) == token.character(at: 0) {
+            token.character(at: token.length - 1) == token.character(at: 0)
+        {
             let inner = NSRange(location: range.location + 1, length: range.length - 2)
-            if raw.substring(with: inner) == value { map(rendered, inner, true); return }
+            if raw.substring(with: inner) == value {
+                map(rendered, inner, true)
+                return
+            }
         }
         // In a literal/folded block the words survive decoding while indentation
         // and newlines may change. Match all words in order before mapping any.
         if token.hasPrefix("|") || token.hasPrefix(">") {
             let contentStart = NSMaxRange(token.lineRange(for: NSRange(location: 0, length: 0)))
             if contentStart < token.length {
-                let sourceWords = words.matches(in: token as String, range: NSRange(location: contentStart, length: token.length - contentStart))
+                let sourceWords = words.matches(
+                    in: token as String, range: NSRange(location: contentStart, length: token.length - contentStart))
                 let shownWords = words.matches(in: value, range: NSRange(location: 0, length: rendered.length))
                 let shown = value as NSString
                 if !shownWords.isEmpty, sourceWords.count == shownWords.count,
-                   zip(sourceWords, shownWords).allSatisfy({ token.substring(with: $0.0.range) == shown.substring(with: $0.1.range) }) {
+                    zip(sourceWords, shownWords).allSatisfy({
+                        token.substring(with: $0.0.range) == shown.substring(with: $0.1.range)
+                    })
+                {
                     var previousRaw = contentStart
                     var previousText = 0
                     for (original, display) in zip(sourceWords, shownWords) {
                         let space = NSRange(location: previousText, length: display.range.location - previousText)
                         if space.length > 0 {
                             let rawSpace = NSRange(location: previousRaw, length: original.range.location - previousRaw)
-                            map(NSRange(location: start + space.location, length: space.length),
+                            map(
+                                NSRange(location: start + space.location, length: space.length),
                                 NSRange(location: range.location + rawSpace.location, length: rawSpace.length),
                                 token.substring(with: rawSpace) == shown.substring(with: space))
                         }
-                        map(NSRange(location: start + display.range.location, length: display.range.length),
-                            NSRange(location: range.location + original.range.location, length: original.range.length), true)
+                        map(
+                            NSRange(location: start + display.range.location, length: display.range.length),
+                            NSRange(location: range.location + original.range.location, length: original.range.length),
+                            true)
                         previousText = NSMaxRange(display.range)
                         previousRaw = NSMaxRange(original.range)
                     }
                     if previousText < rendered.length {
-                        map(NSRange(location: start + previousText, length: rendered.length - previousText),
+                        map(
+                            NSRange(location: start + previousText, length: rendered.length - previousText),
                             NSRange(location: range.location + previousRaw, length: range.length - previousRaw), false)
                     }
                     return

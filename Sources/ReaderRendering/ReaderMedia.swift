@@ -112,7 +112,9 @@ enum ReaderFiles {
         let ext = url.pathExtension.lowercased()
         // Launch Services can be unavailable to a Quick Look extension.
         let commonFormats = ["jpg", "jpeg", "png", "svg", "gif", "webp", "avif"]
-        guard commonFormats.contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true else { return nil }
+        guard commonFormats.contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true else {
+            return nil
+        }
         return url
     }
 }
@@ -138,8 +140,12 @@ final class MediaAttachment: NSTextAttachment {
             install(image)
         } else {
             // Reserve a single text position so loading cannot move a user's selection.
-            let label = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14),
-                                                                      .foregroundColor: NSColor.secondaryLabelColor])
+            let label = NSAttributedString(
+                string: title,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 14),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ])
             self.image = NSImage(size: label.size(), flipped: false) { bounds in
                 label.draw(in: bounds)
                 return true
@@ -158,14 +164,18 @@ final class MediaAttachment: NSTextAttachment {
 
     var isInteractive: Bool { reader != nil && resolvedImage != nil }
 
-    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: NSRect,
-                                   glyphPosition position: NSPoint, characterIndex charIndex: Int) -> NSRect {
+    override func attachmentBounds(
+        for textContainer: NSTextContainer?, proposedLineFragment lineFrag: NSRect,
+        glyphPosition position: NSPoint, characterIndex charIndex: Int
+    ) -> NSRect {
         fittedBounds(textContainer, width: lineFrag.width)
     }
 
-    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
-                                   textContainer: NSTextContainer?, proposedLineFragment: CGRect,
-                                   position: CGPoint) -> CGRect {
+    override func attachmentBounds(
+        for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
+        textContainer: NSTextContainer?, proposedLineFragment: CGRect,
+        position: CGPoint
+    ) -> CGRect {
         fittedBounds(textContainer, width: proposedLineFragment.width)
     }
 
@@ -176,8 +186,9 @@ final class MediaAttachment: NSTextAttachment {
         // HTML dimensions size the image, never its alternative text. Small
         // badges still need a readable label while offline or loading.
         if resolvedImage != nil, displayWidth != nil || displayHeight != nil, size.height > 0 {
-            let ratio = min(available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
-                            (displayHeight ?? .greatestFiniteMagnitude) / size.height)
+            let ratio = min(
+                available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
+                (displayHeight ?? .greatestFiniteMagnitude) / size.height)
             return NSRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)
         }
         if (isInteractive && standsAlone) || (standalone && resolvedImage != nil) {
@@ -207,7 +218,8 @@ final class MediaTextView: NSTextView {
 
     var printTextSize: ReaderTextSize?
     var readingScale: CGFloat {
-        CGFloat((printTextSize ?? (enclosingScrollView as? ReaderView)?.textSize ?? .standard).rawValue) / ReaderTextStyle.bodySize
+        CGFloat((printTextSize ?? (enclosingScrollView as? ReaderView)?.textSize ?? .standard).rawValue)
+            / ReaderTextStyle.bodySize
     }
 
     override func drawBackground(in rect: NSRect) {
@@ -264,10 +276,13 @@ final class MediaTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         let standard = super.menu(for: event)
         let menu = (enclosingScrollView as? ReaderView)?.selectionMenu(addingTo: standard, at: point) ?? standard
-        guard allowsCodeCopy, let panel = codePanels(in: visibleRect).first(where: { $0.frame.contains(point) }) else { return menu }
+        guard allowsCodeCopy, let panel = codePanels(in: visibleRect).first(where: { $0.frame.contains(point) }) else {
+            return menu
+        }
         let result = (menu?.copy() as? NSMenu) ?? NSMenu()
-        let item = NSMenuItem(title: NSLocalizedString("Copy Code Block", comment: "Copies the entire code block"),
-                              action: #selector(copyReaderCodeBlock(_:)), keyEquivalent: "")
+        let item = NSMenuItem(
+            title: NSLocalizedString("Copy Code Block", comment: "Copies the entire code block"),
+            action: #selector(copyReaderCodeBlock(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = panel.id
         if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
@@ -308,7 +323,8 @@ final class MediaTextView: NSTextView {
 
     private func mountVisibleMedia() {
         guard hasInteractiveMedia, let layout = textLayoutManager, let content = layout.textContentManager,
-              let storage = textStorage else { return }
+            let storage = textStorage
+        else { return }
         let origin = textContainerOrigin
         let visible = visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
         let start = layout.textViewportLayoutController.viewportRange?.location
@@ -322,8 +338,9 @@ final class MediaTextView: NSTextView {
             guard start >= 0, count > 0, start + count <= storage.length else { return true }
             storage.enumerateAttribute(.attachment, in: NSRange(location: start, length: count)) { value, range, _ in
                 guard let attachment = value as? MediaAttachment, let reader = attachment.reader,
-                      let media = attachment.media,
-                      let location = content.location(content.documentRange.location, offsetBy: range.location) else { return }
+                    let media = attachment.media,
+                    let location = content.location(content.documentRange.location, offsetBy: range.location)
+                else { return }
                 let rect = fragment.frameForTextAttachment(at: location)
                     .offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
                 guard !rect.isEmpty else { return }

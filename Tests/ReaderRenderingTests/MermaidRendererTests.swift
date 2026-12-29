@@ -1,14 +1,18 @@
 import AppKit
 import PDFKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class MermaidRendererTests: XCTestCase {
     @MainActor
     func testFlowchartAndSequenceProduceZoomablePDFWithLabels() throws {
         let examples = [
-            ("flowchart TD\nStart[Trailhead] --> Fork{Choose a route}\nFork -->|Ridge| View[Lookout]", ["Trailhead", "Ridge", "Lookout"]),
-            ("sequenceDiagram\n  Alice->>Bob: Hello", ["Alice", "Bob", "Hello"])
+            (
+                "flowchart TD\nStart[Trailhead] --> Fork{Choose a route}\nFork -->|Ridge| View[Lookout]",
+                ["Trailhead", "Ridge", "Lookout"]
+            ),
+            ("sequenceDiagram\n  Alice->>Bob: Hello", ["Alice", "Bob", "Hello"]),
         ]
         for (source, labels) in examples {
             let image = try MermaidRenderer(source).image()

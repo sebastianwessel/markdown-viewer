@@ -1,17 +1,22 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class RepositoryDocumentTests: XCTestCase {
     @MainActor
     func testMetadataEmojiAndBodyKeepOriginalSourceCoordinates() throws {
-        let source = "---\r\nowner: Développement 🧭\r\nstatus: draft\r\n---\r\n# Deploy\r\n\r\nRelease :rocket: to Zürich.\r\n\r\n`:rocket:` :unknown_alias:\r\n"
+        let source =
+            "---\r\nowner: Développement 🧭\r\nstatus: draft\r\n---\r\n# Deploy\r\n\r\nRelease :rocket: to Zürich.\r\n\r\n`:rocket:` :unknown_alias:\r\n"
         let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
         XCTAssertEqual(doc.headings.map(\.title), ["Deploy"])
         XCTAssertTrue(doc.text.string.contains("Release 🚀 to Zürich."))
         XCTAssertTrue(doc.text.string.contains(":rocket: :unknown_alias:"))
-        for (shown, original) in [("Développement 🧭", "Développement 🧭"), ("Deploy", "Deploy"), ("🚀", ":rocket:"), ("Zürich", "Zürich")] {
-            XCTAssertEqual(doc.sourceRange(for: doc.text.mutableString.range(of: shown)), (source as NSString).range(of: original))
+        for (shown, original) in [
+            ("Développement 🧭", "Développement 🧭"), ("Deploy", "Deploy"), ("🚀", ":rocket:"), ("Zürich", "Zürich"),
+        ] {
+            XCTAssertEqual(
+                doc.sourceRange(for: doc.text.mutableString.range(of: shown)), (source as NSString).range(of: original))
         }
         XCTAssertFalse(doc.text.string.contains("---"))
         XCTAssertNil(DocumentFrontMatter("---\nOrdinary paragraph.\n---\n"))
