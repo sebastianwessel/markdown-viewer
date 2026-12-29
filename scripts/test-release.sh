@@ -7,7 +7,12 @@ work="$(mktemp -d)"
 trap 'rm -r -- "$work"' EXIT
 export GH_REPO=sebastianwessel/markdown-viewer GITHUB_REPOSITORY=sebastianwessel/markdown-viewer
 export GITHUB_REF=refs/heads/main GITHUB_SHA=verified-commit GITHUB_OUTPUT="$work/output"
-VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)"
+# Exercise the version offered by the dispatch form. The actual resolve step
+# then checks it against both bundles and the matching release notes.
+VERSION="$(ruby -ryaml -e '
+  workflow = YAML.safe_load(File.read(".github/workflows/release.yml"))
+  puts (workflow["on"] || workflow[true]).dig("workflow_dispatch", "inputs", "version", "default")
+')"
 export VERSION RELEASE_TAG="v$VERSION"
 export DISTRIBUTION="Unsigned — Apple has not verified this app" MODE="Test release"
 step() {

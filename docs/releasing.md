@@ -54,7 +54,7 @@ export MD_RELEASE_SIGNING=AdHoc
 ./scripts/prepare-release.sh
 gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
 ./scripts/check-homebrew-upgrade.sh build/current.rb
-MD_RELEASE_VERSION=0.4.0 MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
 xcrun swift scripts/check-launch.swift
 MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
 ./scripts/check-store-build.sh
@@ -64,10 +64,10 @@ Use the [verification record](../specs/verification.md) for manual checks. Confi
 
 ## Publish a version
 
-1. Set the same three-part version in both Info.plists under `Packaging/`. Update the workflow input default, [release notes](releases/v0.4.0.md), setup instructions and system requirements together. Confirm both the app and tap are ready for a version newer than the latest stable release.
+1. Set the same three-part version in both Info.plists under `Packaging/`. Update the workflow input default, [release notes](releases/v0.5.0.md), setup instructions and system requirements together. Confirm both the app and tap are ready for a version newer than the latest stable release.
 2. Merge the reviewed branch. Let **Verify** and **Publish documentation** succeed on `main`. Confirm the site links and the release notes under `docs/releases/vX.Y.Z.md`.
-3. Choose **Actions → Release → Run workflow** on **main**, enter **0.4.0** without a leading v and choose **Test release**. Select **Unsigned — Apple has not verified this app** for the current release, or **Signed — requires Apple Developer ID** once credentials are configured. The test checks the chosen signature, tests the Homebrew upgrade and fresh install, then saves a seven-day artifact. It creates no tag, GitHub Release or tap commit.
-4. On the same commit choose **Publish release** with the same distribution mode. This runs the checks again. It creates the tag (for example `v0.4.0`) on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. The final **Install from the public Homebrew tap** job runs on a fresh Mac without signing or tap credentials. It compares the public cask with the approved cask and verifies the installed app’s version, signature and files. If this last check fails the release is already public. Inspect the job and rerun it after fixing the cause.
+3. Choose **Actions → Release → Run workflow** on **main**, enter **0.5.0** without a leading v and choose **Test release**. Select **Unsigned — Apple has not verified this app** for the current release, or **Signed — requires Apple Developer ID** once credentials are configured. The test checks the chosen signature, tests the Homebrew upgrade and fresh install, then saves a seven-day artifact. It creates no tag, GitHub Release or tap commit.
+4. On the same commit choose **Publish release** with the same distribution mode. This runs the checks again. It creates the tag (for example `v0.5.0`) on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. The final **Install from the public Homebrew tap** job runs on a fresh Mac without signing or tap credentials. It compares the public cask with the approved cask and verifies the installed app’s version, signature and files. If this last check fails the release is already public. Inspect the job and rerun it after fixing the cause.
 5. For the real first launch, use an Apple silicon Mac running macOS 26 or later with Homebrew and a macOS account that has never opened Markdown Viewer. After the installation job passes, run the command below and open **Markdown Viewer** from Applications without a document. No manual download or local build is needed.
 
 ```sh
@@ -89,7 +89,7 @@ Check the [install](reader-guide.md#install-with-homebrew) and [upgrade](reader-
 ## Recover from a failed run
 
 - Before publication, inspect the failed step. Correct missing credentials or connectivity, then rerun the failed jobs. Check for an existing tag or draft before retrying publication. If tag creation succeeded but publication failed, inspect any unpublished draft and rerun only the failed publish job in the original run while main still points to that commit. A fresh dispatch rejects an existing tag. Never move a published tag or overwrite public assets.
-- If the release exists and only Homebrew failed, rerun the failed Homebrew job. If another release superseded this one, check the newer release instead. If the artifact expired, verify the published ZIP and checksum, then generate the candidate from the matching tag with `MD_RELEASE_SIGNING=AdHoc node scripts/update-cask.mjs 0.4.0 /path/to/MarkdownViewer-macOS-arm64.zip` for an unsigned release. Use `MD_RELEASE_SIGNING=Signed` for a notarized release. Review the output against the dedicated tap and submit the update there. Never use a local rebuild for the checksum.
+- If the release exists and only Homebrew failed, rerun the failed Homebrew job. If another release superseded this one, check the newer release instead. If the artifact expired, verify the published ZIP and checksum, then generate the candidate from the matching tag with `MD_RELEASE_SIGNING=AdHoc node scripts/update-cask.mjs 0.5.0 /path/to/MarkdownViewer-macOS-arm64.zip` for an unsigned release. Use `MD_RELEASE_SIGNING=Signed` for a notarized release. Review the output against the dedicated tap and submit the update there. Never use a local rebuild for the checksum.
 
 ## Publish documentation
 

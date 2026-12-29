@@ -43,7 +43,7 @@ Open the app from Applications and [use Homebrew for upgrades](#homebrew-install
 
 ## Get started without an account
 
-Markdown Viewer 0.4.0 follows your Mac’s language preferences. The app supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish. To choose a different language for this app, open **System Settings → General → Language & Region → Applications**, add Markdown Viewer and reopen it. The document stays in its original language.
+Markdown Viewer follows your Mac’s language preferences. The app supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish. To choose a different language for this app, open **System Settings → General → Language & Region → Applications**, add Markdown Viewer and reopen it. The document stays in its original language.
 
 Open a document right away, jump to a heading in **Outline** and select a sentence to make a private note. Choose **Edit** to write in Live or Source. The fictional [Atlas example](../Examples/Atlas/README.md) is available separately in the project repository. The app doesn’t install or download sample files.
 
@@ -974,7 +974,7 @@ Atlas is a fictional library project. Open a writable copy of the [Atlas folder]
 
 ## Check for updates
 
-**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.4.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
+**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
 
 ### Homebrew installations
 
@@ -993,7 +993,7 @@ The release workflow updates the tap automatically after each stable GitHub rele
 
 For a GitHub download, check the [latest release notes](https://github.com/sebastianwessel/markdown-viewer/releases/latest) or use the app’s update command.
 
-Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. For manual checks only in 0.4.0, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
+Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. For manual checks only, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
 If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. It adds the version to the filename, so the checksum command for the original GitHub asset doesn’t apply. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app.
 
