@@ -7,8 +7,17 @@ package struct ReaderDirectoryIdentity: Codable, Hashable, Sendable {
     private let inode: ino_t
 
     package init?(_ url: URL) {
+        self.init(url, access: O_RDONLY)
+    }
+
+    /// An individual file grant permits traversal without revealing its siblings.
+    static func forDocumentParent(_ url: URL) -> Self? {
+        Self(url, access: O_SEARCH)
+    }
+
+    private init?(_ url: URL, access: Int32) {
         guard let path = try? ReaderFileData.physicalPath(url) else { return nil }
-        let fd = open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK)
+        let fd = open(path, access | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var info = stat()

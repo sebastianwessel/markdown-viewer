@@ -24,7 +24,7 @@ public struct ReviewStore: Sendable {
             while lstat(parent.path, &info) == -1, errno == ENOENT, parent.pathComponents.count > 1 {
                 parent.deleteLastPathComponent()
             }
-            return ReaderDirectoryIdentity(parent)
+            return ReaderDirectoryIdentity.forDocumentParent(parent)
         }
     }
 

@@ -75,6 +75,24 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(Set(try store.load().map(\.id)), Set(notes.map(\.id)))
     }
 
+    func testSingleFileNoteDoesNotRequireListingTheParentFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("Guide.md")
+        defer {
+            _ = chmod(root.path, 0o700)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try Data("Read me".utf8).write(to: file)
+        try XCTSkipIf(geteuid() == 0, "Root bypasses directory read permissions")
+        XCTAssertEqual(chmod(root.path, 0o100), 0)
+        XCTAssertNil(ReaderDirectoryIdentity(root))
+        let store = ReviewStore(document: file)
+        try store.update { $0.append(ReviewNote(anchor: .document, comment: "Check wording", isDocument: true)) }
+        let reopened = ReviewStore(document: file)
+        XCTAssertEqual(try reopened.load().map(\.comment), ["Check wording"])
+    }
+
     func testSessionSharesCommentsAcrossWindowsWithoutWritingAndStartsEmptyAfterRestart() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

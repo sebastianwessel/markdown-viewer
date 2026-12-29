@@ -1,5 +1,11 @@
 # Verification
 
+## Atlas collaboration and single-file comments
+
+29 December 2026 · Direct edition on macOS 27.3.1. **MD-REVIEW-PRIVATE**, **MD-REVIEW-PR** and **MD-REVIEW-VERIFY**.
+
+- Reproduced a single-file grant with a sandbox profile that allowed traversal but denied reading directory contents. Opening the parent for reading failed. Opening for search and inspecting the directory identity succeeded. Kept project access checks unchanged. Eighteen note and move tests passed, including saving and reopening a private note in a search-only directory. The previously failing pending timeline selection test passed in the same verification run. The signed App Store edition remains untested.
+
 ## Private sessions and GitHub conversations
 
 29 December 2026 · Direct edition on macOS 27.3.1, Apple M1 Max. Checked **MD-REVIEW-PRIVATE**, **MD-REVIEW-HANDOFF**, **MD-REVIEW-VERIFY**, **MD-REVIEW-LOCAL-CHAT**, **MD-KNOWLEDGE** and **MD-REVIEW-PR** against [what lasts between sessions](workspace-journeys.md#what-lasts-between-sessions).
