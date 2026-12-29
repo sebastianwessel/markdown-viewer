@@ -90,6 +90,24 @@ final class KnowledgeMaintenanceTests: XCTestCase {
             ).isEmpty)
     }
 
+    func testListIntroductionsDoNotGrantPermissionButListItemsCan() throws {
+        for (intro, restriction, grant) in [
+            (
+                "To archive any signed contract:", "Only managers can archive signed contracts.",
+                "Any employee can archive signed contracts."
+            ),
+            (
+                "Für alle stornierten Buchungen：", "Nur die Leitung darf stornierte Buchungen ändern.",
+                "Alle Mitarbeiter dürfen stornierte Buchungen ändern."
+            ),
+        ] {
+            let procedure = intro + "\n\n1. " + restriction
+            XCTAssertTrue(try differences(procedure, restriction).isEmpty)
+            XCTAssertTrue(try differences(restriction, procedure).isEmpty)
+            XCTAssertFalse(try differences(procedure, grant).isEmpty)
+        }
+    }
+
     func testComparesShortRulesPermissionsAndTableEvidence() throws {
         for (left, right) in [
             ("Archive after 12 days.", "Archive after 15 days."),
