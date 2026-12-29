@@ -310,7 +310,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.beginSheetModal(for: window) { response in
                 // AppKit may still report this sheet as attached in its
                 // completion handler. Decide tab placement after it detaches.
-                DispatchQueue.main.async { complete(response) }
+                if response == .OK, window.attachedSheet === panel {
+                    DispatchQueue.main.async { complete(response) }
+                } else {
+                    complete(response)
+                }
             }
         } else {
             panel.begin(completionHandler: complete)
