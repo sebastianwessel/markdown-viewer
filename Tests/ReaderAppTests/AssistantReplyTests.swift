@@ -442,6 +442,15 @@ final class AssistantReplyTests: XCTestCase {
     }
 
     private func reviewEdits(in owner: ReaderWindow, including other: URL) async throws -> ReviewAssistant {
+        // The review below supplies its own proposals. An initial provider scan
+        // must not change the active review while its approval sheet is open.
+        let suite = UUID().uuidString
+        owner.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        owner.assistantServices.availability = { .available }
+        #if !APP_STORE
+            owner.assistantServices.discover = { [] }
+        #endif
         XCTAssertTrue(owner.performShortcut(.ask("")))
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }

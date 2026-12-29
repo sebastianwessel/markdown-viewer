@@ -1838,6 +1838,11 @@ final class ReviewAssistantTests: XCTestCase {
             let host = try XCTUnwrap(reader.window)
             host.setContentSize(NSSize(width: 1160, height: 700))
             host.contentView?.layoutSubtreeIfNeeded()
+            let suite = UUID().uuidString
+            reader.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { reader.assistantServices.defaults.removePersistentDomain(forName: suite) }
+            reader.assistantServices.availability = { .unsupported }
+            reader.assistantServices.discover = { [codex] in [codex] }
             let item = try assistantCommand(reader)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let chat = try XCTUnwrap(reader.activeAssistant)
@@ -1847,19 +1852,11 @@ final class ReviewAssistantTests: XCTestCase {
             let split = try XCTUnwrap(host.contentViewController as? NSSplitViewController)
             let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
             XCTAssertTrue(inspector.showsChat)
-            let suite = UUID().uuidString
-            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { chat.services.defaults.removePersistentDomain(forName: suite) }
-            let installed = codex
-            chat.services.availability = { .unsupported }
-            chat.services.discover = { [installed] in [installed] }
             chat.services.confirm = { _, owner in
                 XCTAssertTrue(owner === host)
                 return .alertFirstButtonReturn
             }
             chat.services.answer = { _, _ in "End [[cite:Last passage]] and start [[cite:First passage]]." }
-            try await wait { panel.ready }
-            chat.rescan()
             try await wait { panel.ready }
             panel.providers.selectItem(withTitle: "Codex")
             try press(panel.providers)
