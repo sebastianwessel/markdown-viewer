@@ -5,7 +5,8 @@
 29 December 2026 · Direct edition on macOS 27.3.1. **MD-OPEN** and **MD-BROWSE-DOCS**.
 
 - Captured mounted native windows with one and two files, an edited tab and the empty folder. Activated the lone tab’s ×, checked the start screen and reused it for another file. Verified the red button closes the window. Cancelling preserved the dirty draft and discarding left the file unchanged.
-- Kept the same NSWindow and frame while switching folders and opening an unrelated file. Only explicit folder opens granted project access. A missing file left the welcome screen usable. A different folder opened beside an active document in the same tab group. All 33 focused tab, launch, layout and passage tests passed. The automated test drives the open destination directly. The system chooser and pointer interaction still need a manual check.
+- Kept the same NSWindow and frame while switching folders and opening an unrelated file. Only explicit folder opens granted project access. A missing file left the welcome screen usable. A different folder opened beside an active document in the same tab group. All 33 focused tab, launch, layout and passage tests passed. The automated test drives the open destination directly.
+- Checked the packaged German app through the native chooser. Opening the Atlas folder showed one README tab. Activating **Tab schließen** returned to **Dokument auswählen**. Opening `product/clarity.md` showed a single tab. ⌘W returned to Atlas, and Escape cancelled the chooser. A separate test caught a race when reopening the panel immediately after cancellation. Releasing the cancelled panel synchronously fixed it. The local suite at `eb811da` passed 1,885 tests with 30 skipped and 91.15% line coverage.
 
 ## Atlas collaboration and single-file comments
 
