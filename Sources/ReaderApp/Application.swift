@@ -307,7 +307,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if let window = origin?.window, window.isVisible, window.attachedSheet == nil {
-            panel.beginSheetModal(for: window, completionHandler: complete)
+            panel.beginSheetModal(for: window) { response in
+                // AppKit may still report this sheet as attached in its
+                // completion handler. Decide tab placement after it detaches.
+                DispatchQueue.main.async { complete(response) }
+            }
         } else {
             panel.begin(completionHandler: complete)
         }
@@ -323,8 +327,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ?? (openLandingDocument ? matches.first(where: { $0.documentURL != nil }) : nil)
     }
 
+    private func openingReader(_ origin: ReaderWindow?) -> ReaderWindow? {
+        let front = origin ?? NSApp.mainWindow?.windowController as? ReaderWindow ?? startupWindow
+        return front.flatMap { readers[ObjectIdentifier($0)] }
+    }
+
     @discardableResult
-    private func openFolder(
+    func openFolder(
         _ input: URL, openLandingDocument: Bool = true, replacing origin: ReaderWindow? = nil
     ) -> ReaderWindow? {
         let root = input.standardizedFileURL.resolvingSymlinksInPath()
@@ -337,14 +346,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return present(reader, replacing: origin)
         }
         let document = openLandingDocument ? ReaderView.landingDocument(in: root) : nil
-        return showReader(root: root, document: document, replacing: origin)
+        let host = openingReader(origin)
+        if let host, !host.canReplaceEmptyWindow, host.window?.attachedSheet == nil {
+            return openSibling(of: host, document: document, destination: .tab, root: root, inheritAccess: false)
+        }
+        return showReader(root: root, document: document, replacing: host)
     }
 
     @discardableResult
     func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
-        let front = origin ?? NSApp.mainWindow?.windowController as? ReaderWindow
-        let host = front.flatMap { readers[ObjectIdentifier($0)] }
+        let host = openingReader(origin)
         let root = ReaderWindow.browsingRoot(for: url, within: host?.treeRoot)
         let group =
             host?.treeRoot == root ? host : readers.values.first { $0.treeRoot == root && $0.window?.isVisible == true }
@@ -364,6 +376,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
+        }
+        if let host, host.treeRoot != root, host.canReplaceEmptyWindow {
+            return showReader(root: root, document: url, replacing: host, inheritAccess: true)
         }
         if let group, group.window?.attachedSheet == nil {
             if group.canReplaceEmptyWindow {
@@ -389,6 +404,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         root: URL?, document: URL?, replacing origin: ReaderWindow?, inheritAccess: Bool = false
     ) -> ReaderWindow? {
         do {
+            if let root, let origin,
+                try origin.openInEmptyReader(root: root, document: document, explicitFolder: !inheritAccess)
+            {
+                return present(origin, replacing: origin)
+            }
             let reader = try ReaderWindow(root: root, document: document, textSize: preferences.textSize)
             if inheritAccess { reader.inheritProjectAccess(from: origin) }
             register(reader)

@@ -592,6 +592,43 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         showWelcome()
     }
 
+    /// Keep the native window, its tab group and geometry. Load a landing
+    /// page before replacing the old location so a failed read is recoverable.
+    func openInEmptyReader(root folder: URL, document: URL?, explicitFolder: Bool) throws -> Bool {
+        guard canReplaceEmptyWindow else { return false }
+        var next = ReaderHistory()
+        if let document {
+            var entry = ReaderHistory.Entry(url: document)
+            entry.browsingRoot = folder
+            try display(entry)
+            next.navigate(to: entry, leaving: nil) { _ in true }
+        }
+        repositoryStatus.cancel()
+        repositoryStatus.clearDestination()
+        forgetRepository()
+        if treeRoot != folder { treeRoot = nil }
+        root = folder
+        openedProjectRoot = explicitFolder ? folder : nil
+        window?.initialFirstResponder = document == nil ? reviewSidebar.fileList : reader.textView
+        if document != nil {
+            finishNavigation(next)
+            window?.makeFirstResponder(reader.textView)
+        } else {
+            history = next
+            window?.title = FileManager.default.displayName(atPath: folder.path)
+            window?.tab.toolTip = folder.path
+            contents.isCollapsed = false
+            outline.isCollapsed = true
+            updateNavigation()
+            updateDocumentPresentation()
+            showWelcome()
+            refreshFileStatuses()
+            window?.makeFirstResponder(reviewSidebar.fileList)
+            writingChanged?()
+        }
+        return true
+    }
+
     func showWelcome(firstSteps: Bool = false) {
         guard writer == nil, documentURL == nil else { return }
         welcome?.removeFromSuperview()

@@ -103,7 +103,8 @@ Choose a document in **Files** to open its tab. Choose another to keep both open
 
 If two files have the same name, look for the folder in each tab. **Edited** means you still have unsaved changes. If you open a pull request beside the local copy of the same file, look for the request number on the comparison tab.
 
-- Press **⌘W** to close the selected tab. When you close the last file, the folder stays open. Choose a file to continue, or close the window with the red button. If there are unsaved edits, you can save, discard or cancel.
+- Click **×** on the tab or press **⌘W**. Closing the last file returns to the start screen with your folder still available. For unsaved edits, choose Save, Discard or Cancel. Use the red window button to close the window.
+- Choose **Open File or Folder…** on the start screen to use the same window. If a document is already open, a new folder opens beside it in another tab.
 - Press **⌘T** to start with an empty tab at the current folder.
 - Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window.
 - Control-click a Markdown file and choose **Open in New Tab** or **Open in New Window** for a separate view of the local copy. This also works when you’re comparing a different branch, provided the file exists on your Mac.

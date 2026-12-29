@@ -1,5 +1,12 @@
 # Verification
 
+## Closing and reopening in the current window
+
+29 December 2026 · Direct edition on macOS 27.3.1. **MD-OPEN** and **MD-BROWSE-DOCS**.
+
+- Captured mounted native windows with one and two files, an edited tab and the empty folder. Activated the lone tab’s ×, checked the start screen and reused it for another file. Verified the red button closes the window. Cancelling preserved the dirty draft and discarding left the file unchanged.
+- Kept the same NSWindow and frame while switching folders and opening an unrelated file. Only explicit folder opens granted project access. A missing file left the welcome screen usable. A different folder opened beside an active document in the same tab group. All 33 focused tab, launch, layout and passage tests passed. The automated test drives the open destination directly. The system chooser and pointer interaction still need a manual check.
+
 ## Atlas collaboration and single-file comments
 
 29 December 2026 · Direct edition on macOS 27.3.1. **MD-REVIEW-PRIVATE**, **MD-REVIEW-PR** and **MD-REVIEW-VERIFY**.

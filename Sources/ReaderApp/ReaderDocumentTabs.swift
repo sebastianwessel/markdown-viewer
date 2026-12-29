@@ -1,11 +1,29 @@
 import AppKit
+import ReaderRendering
 
 extension ReaderWindow {
     var hasDocumentTab: Bool { documentURL != nil || writer != nil || reviewContent != nil }
 
     func showDocumentTabs() {
-        guard hasDocumentTab, let window, window.isVisible, window.tabGroup?.isTabBarVisible == false else { return }
-        window.toggleTabBar(nil)
+        guard hasDocumentTab, let window, window.isVisible else { return }
+        if window.tabGroup?.isTabBarVisible == false { window.toggleTabBar(nil) }
+        updateTabCloseButton()
+    }
+
+    // AppKit supplies close buttons only when there are sibling tabs.
+    // Use the window's normal close path so draft confirmation still applies.
+    private func updateTabCloseButton() {
+        guard let window else { return }
+        let tab = window.tab
+        guard hasDocumentTab, window.tabGroup?.windows.count == 1 else {
+            if tab.accessoryView != nil { tab.accessoryView = nil }
+            return
+        }
+        guard tab.accessoryView == nil else { return }
+        let button = NSButton(title: "", target: window, action: #selector(NSWindow.performClose(_:)))
+        ReaderChrome.configureAction(button, title: localized("Close Tab"), symbol: "xmark")
+        button.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        tab.accessoryView = button
     }
 
     func keepFolderAfterLastTab() {
@@ -200,6 +218,7 @@ extension ReaderWindow {
 
     func updateTabTitle() {
         guard let window else { return }
+        updateTabCloseButton()
         let destination =
             visibleReviewTitle ?? (findingsSource?.pairedFindings === self ? assistantString("Findings") : nil)
             ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
