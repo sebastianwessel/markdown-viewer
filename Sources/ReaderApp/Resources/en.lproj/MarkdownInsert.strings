@@ -50,3 +50,9 @@
 "Header %ld" = "Header %ld";
 "Row %ld, column %ld" = "Row %ld, column %ld";
 "Title (optional)" = "Title (optional)";
+"Code Block" = "Code Block";
+"Language" = "Language";
+"Code" = "Code";
+"Check the language name." = "Check the language name.";
+"Edit Code Block…" = "Edit Code Block…";
+"Edit Diagram…" = "Edit Diagram…";

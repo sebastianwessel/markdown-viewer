@@ -7,6 +7,11 @@ public struct ReaderMedia {
     let diagram: DiagramArtwork?
     let appearanceImages: [Bool: NSImage]
 
+    /// Keep a standalone illustration at the same scale in Read and Live.
+    package static func illustrationHeight(for size: CGSize, width: CGFloat) -> CGFloat {
+        min(420, max(64, width * size.height / size.width))
+    }
+
     package static func isMermaidFile(_ url: URL) -> Bool {
         ["mmd", "mermaid"].contains(url.pathExtension.lowercased())
     }
@@ -164,7 +169,7 @@ final class MediaAttachment: NSTextAttachment {
         fittedBounds(textContainer, width: proposedLineFragment.width)
     }
 
-    private func fittedBounds(_ textContainer: NSTextContainer?, width: CGFloat) -> CGRect {
+    func fittedBounds(_ textContainer: NSTextContainer?, width: CGFloat, standalone: Bool = false) -> CGRect {
         guard let size = image?.size, size.width > 0 else { return .zero }
         let padding = (textContainer?.lineFragmentPadding ?? 0) * 2
         let available = max(1, width - padding)
@@ -175,9 +180,9 @@ final class MediaAttachment: NSTextAttachment {
                             (displayHeight ?? .greatestFiniteMagnitude) / size.height)
             return NSRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)
         }
-        if isInteractive && standsAlone {
+        if (isInteractive && standsAlone) || (standalone && resolvedImage != nil) {
             let frameWidth = diagram == nil ? min(available, max(size.width, 180)) : available
-            let height = min(420, max(64, frameWidth * size.height / size.width))
+            let height = ReaderMedia.illustrationHeight(for: size, width: frameWidth)
             return NSRect(x: 0, y: 0, width: frameWidth, height: height)
         }
         let scale = min(1, available / size.width)
@@ -189,6 +194,17 @@ final class MediaAttachment: NSTextAttachment {
 /// in visible layout fragments need a native control hierarchy.
 @MainActor
 final class MediaTextView: NSTextView {
+    var documentHeader: ReadDocumentHeader?
+    var headerHeight: CGFloat = 0
+
+    // NSTextView reserves its insets symmetrically. Shift that extra space to
+    // the top, so a long header never creates a second blank page at the end.
+    override var textContainerOrigin: NSPoint {
+        var origin = super.textContainerOrigin
+        origin.y += headerHeight / 2
+        return origin
+    }
+
     var printTextSize: ReaderTextSize?
     var readingScale: CGFloat {
         CGFloat((printTextSize ?? (enclosingScrollView as? ReaderView)?.textSize ?? .standard).rawValue) / ReaderTextStyle.bodySize
@@ -196,6 +212,9 @@ final class MediaTextView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        if let frame = documentHeader?.preview?.frame, frame.intersects(rect) {
+            DocumentHeaderButton.drawPanel(frame)
+        }
         drawMarkdownBlocks(in: rect)
         drawCodePanels(in: rect)
         drawChangeMarks(in: rect)

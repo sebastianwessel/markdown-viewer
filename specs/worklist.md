@@ -6,6 +6,19 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Format selected words and update a checklist together](verification.md#editable-elements). Keep Markdown prefixes and authored styles independent of task state.
+- [x] [Edit images and tasks in place](verification.md#editable-elements). Share image layout, source mapping and inline presentation. Use the [element matrix](rendering-quality.md#read-live-and-source) for the authoring path and expected differences.
+- [ ] Check the remaining [presentation differences](rendering-quality.md#parity-check-plan) in narrow layouts, accessibility and complex Markdown combinations.
+
+- [x] [Shared document properties](verification.md#shared-document-properties). Keep the YAML disclosure, highlighting and reading position consistent between Read and Live for saved files and drafts.
+
+- [x] [Read and Live layout](verification.md#read-and-live-layout). Keep the reading position, separate editable YAML properties from the body and use a single editor for ordinary code.
+
+- [x] [Document overview tabs and Live blocks](verification.md#document-overview-tabs-and-live-blocks). Keep findings beside the source and show a live preview when editing diagrams.
+
+- [x] [From analysis to a decision](verification.md#from-analysis-to-a-decision). Use one explicit review and keep the question, evidence, optional comments, suggested wording and next action together.
+- [x] [Reconcile timeline selection with an external edit](verification.md#atlas-review-and-recheck). Keep the requested historical comparison without showing outdated working text as current.
+
 - [x] [Compare per-detail reasoning and passage references](verification.md#reasoning-and-citation-study) with the previous flow on matched multilingual questions. Track misplaced trust in real but inapplicable citations separately from unusable references.
 
 - [x] [Trace long local generations](verification.md#local-comparison-study) and compare competing evidence, language, misleading answers and latency on two Macs.
@@ -84,6 +97,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 - [x] [Check the Comments workflow](verification.md#real-comments-and-responses). Inspect the real PR report with nested replies and separately verify a selected pair of Atlas questions through a live Terra proposal, Undo, Redo, Save and cited recheck.
 - [ ] [Keep the question in view](workspace-journeys.md). Check complete instructions in explanations and align provider choices across Compare and Explain. Review remaining duplicate toolbar, draft and discussion actions against the [journeys](workspace-journeys.md#how-to-get-there).
 
+- [x] Keep each [review outcome](review-journeys.md#one-review-several-decisions) visible. Support editing a linked local comment, reopening a decision and choosing which passage a comment belongs to.
+- [x] [Continue a document review](review-journeys.md#one-review-several-decisions) across findings, local comments, unsaved edits and workspace visits. Keep earlier decisions tied to their source version.
 - [x] [Guide the next decision](review-journeys.md) from an inline paper comparison to a local draft or review suggestion. Preserve review context across source visits, inspect multiple marks per page, verify a saved correction and advance through open findings. [Checks and limits](verification.md#review-journeys).
 
 - [x] [Keep findings and marked pages available across file visits](verification.md#atlas-decision-and-review-tabs). Explain a standalone selection, open the paper comparison beside chat, group issues ahead of background updates and return to the same review after checking sources.
@@ -94,7 +109,7 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 - [x] [Explore in the inspector](verification.md#exploring-a-phrase) without switching modes. Keep the marked words distinct from the supporting sentence and avoid flashing the sources list while checking for chat.
 - [x] [Resume Explore without replacing a conversation](verification.md#explore-sharing-and-regression-checks), keep the same inspector tabs and show the question field with suggested sources. Separate sharing permission from installation status. Check behavior and evidence rather than arbitrary time or coverage targets.
 - [x] [Align the inspector and sharing controls](verification.md#shared-inspector-and-connected-assistants) across modes. Check local evidence previews, provider-specific connections and a stopped question on return.
-- [x] [Compare marked pages, review a unit correction and track a team decision](verification.md#page-canvas-and-team-questions). Start from Files and follow a reply across two local Git copies. Keep shared discussion out of automatic suggestions.
+- [x] [Compare marked pages, review a unit correction and track a PR decision](verification.md#private-sessions-and-github-conversations). Keep private questions in memory, read shared replies from GitHub and exclude legacy discussions from automatic suggestions.
 - [x] [Use the main pane for grouped reviews](verification.md#actionable-reviews-and-terra) with a folder tab, PR overview, evidence in chat, proposed edits, approval and recheck.
 - [x] Review incoming Markdown link repairs after a rename. Check stale files before opening undoable drafts.
 - [x] Recheck bounded excerpts, track review dependencies and dates, suggest new mentions and draft a shared question.

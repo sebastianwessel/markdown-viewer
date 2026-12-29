@@ -7,16 +7,15 @@ struct FolderReviewDetail: View {
     @ObservedObject var model: FolderReview
     let item: KnowledgeIndex.Issue
     let index: Int
-    let status: String?
     @FocusState private var reading: Bool
 
     private var fix: KnowledgeFix? {
-        guard status == nil, !model.isRepairCandidate(item) else { return nil }
+        guard !model.isRepairCandidate(item) else { return nil }
         return model.correction(for: item)
     }
 
     private var amendment: FolderAmendment? {
-        guard status == nil, item.kind == .gap || item.kind == .task else { return nil }
+        guard item.kind == .gap || item.kind == .task else { return nil }
         return model.amendment(for: item)
     }
 
@@ -96,13 +95,10 @@ struct FolderReviewDetail: View {
     private var introduction: some View {
         let conflict = model.conflict(for: item)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label(
-                    conflict ? overviewString("conflict") : knowledgeString(item.kind.rawValue),
-                    systemImage: conflict ? "exclamationmark.triangle.fill" : item.kind.symbol
-                ).font(.headline).foregroundStyle(conflict ? Color.orange : item.kind.tint)
-                if let status { Text(verbatim: status).foregroundStyle(.secondary) }
-            }
+            Label(
+                conflict ? overviewString("conflict") : knowledgeString(item.kind.rawValue),
+                systemImage: conflict ? "exclamationmark.triangle.fill" : item.kind.symbol
+            ).font(.headline).foregroundStyle(conflict ? Color.orange : item.kind.tint)
             Text(verbatim: item.reviewTitle).font(.title.bold()).accessibilityAddTraits(.isHeader)
             if let summary = model.decisionSummary(for: item) {
                 Text(verbatim: summary).font(.title3)
@@ -132,14 +128,14 @@ struct FolderReviewDetail: View {
                 FolderAmendmentActions(model: model, amendment: amendment, input: model.input(for: item))
             }
             ReviewCardActions {
-                if status == nil && (item.kind == .task || item.kind.isBroken) && !model.isRepairCandidate(item) {
+                if (item.kind == .task || item.kind.isBroken) && !model.isRepairCandidate(item) {
                     let open = Button(knowledgeString(item.primaryAction), systemImage: "arrow.up.forward") {
                         model.act(on: item)
                     }
                     if amendment == nil { open.buttonStyle(.borderedProminent) } else { open }
                 }
-                if status != nil || item.kind != .task {
-                    Button(knowledgeString(status == nil ? "ask" : "discussion"), systemImage: "bubble.left") {
+                if item.kind != .task {
+                    Button(knowledgeString("ask"), systemImage: "bubble.left") {
                         model.act(on: item, ask: true)
                     }.tint(askIsPrimary ? Color.accentColor : nil)
                 }

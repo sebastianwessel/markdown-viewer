@@ -16,6 +16,40 @@
             XCTAssertTrue(sender.isEnabled)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(sender.action), to: sender.target, from: sender))
         }
+        func testRealExplicitDocumentSummary() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_VIEWER_TEST_APPLE_MODEL"] == "1",
+                "Opt in to the on-device model for a saved Atlas document.")
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
+            let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/product/clarity.md")
+            let reader = try ReaderWindow(url: file)
+            defer { reader.close() }
+            let window = try XCTUnwrap(reader.window)
+            window.setFrameAutosaveName("")
+            window.setContentSize(NSSize(width: 1260, height: 760))
+            reader.assistantServices.defaults = defaults
+            reader.assistantServices.discover = { [] }
+            window.makeKeyAndOrderFront(nil)
+            XCTAssertNil(reader.activeAssistant)
+            XCTAssertTrue(reader.fileBar.showsSummary)
+            try await captureExploreWindow(window, named: "atlas-ready")
+            let begin = ContinuousClock.now
+            try send(reader.fileBar.summary)
+            try await untilReady { reader.reviewContent != nil && reader.activeAssistant?.analysis.loading == false }
+            print("Explicit summary ready after", begin.duration(to: .now))
+            let chat = try XCTUnwrap(reader.activeAssistant)
+            XCTAssertTrue(chat.analysis.isAnalysis)
+            XCTAssertFalse(chat.panel.transcript.textView.string.isEmpty)
+            XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, AssistantModel.onDevice.title)
+            XCTAssertTrue(chat.analysis.requestedReviewActions)
+            try await captureExploreWindow(window, named: "atlas-summary")
+        }
+
         func testRealAtlasReview() async throws {
             try XCTSkipUnless(
                 ProcessInfo.processInfo.environment["MD_VIEWER_TEST_APPLE_MODEL"] == "1",
@@ -104,7 +138,9 @@
                 return response
             }
             chat.services.localAnswer = { try await collect($0, AppleAssistant.answer) }
-            chat.services.localAnalysis = { try await collect($0, AppleAssistant.analyze) }
+            chat.services.inference.analysis = { prompt, evidence in
+                try await collect(prompt) { try await AppleAssistant.analyze($0, evidence: evidence) }
+            }
             chat.services.localProposal = { try await collect($0, AppleAssistant.propose) }
             let started = ContinuousClock.now
             try send(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))

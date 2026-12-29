@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Chiudi la finestra e aggiungi una domanda o una richiesta di modifica o di conservazione da Revisione.";
 "Review preview" = "Anteprima revisione";
 "Select a request to preview the Markdown." = "Seleziona una richiesta per vedere il Markdown.";
-"handoffPrivacy" = "Note ed evidenziazioni private restano riservate. Alla consegna viene salvata una copia locale.";
+"handoffPrivacy" = "Le note private sono escluse. Il confronto resta disponibile fino all’uscita.";
 "Copied to the clipboard." = "Copiato negli appunti.";
 "Markdown saved." = "Markdown salvato.";
 "Feedback returned." = "Feedback restituito.";
 "GitHub review sent." = "Revisione inviata a GitHub. Le richieste inviate sono deselezionate. Le tue note restano aperte.";
-"Saving local snapshot…" = "Salvataggio istantanea locale…";
+"Saving local snapshot…" = "Preparazione del confronto…";
 "Choose Check Changes to compare with this snapshot." = "Scegli Verifica modifiche per confrontare con questa istantanea.";
 "Since handoff" = "Dalla consegna";
 "Checking files…" = "Verifica dei file…";
@@ -81,7 +81,6 @@
 "Original selection" = "Selezione originale";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "Richieste modificate o non disponibili escluse. Riaprile in Note.";
 "Choose a different file to avoid replacing a reviewed document." = "Scegli un altro file per evitare di sostituire un documento esaminato.";
-"Some reviews could not be loaded." = "Impossibile caricare alcune revisioni.";
 "Overview" = "Panoramica";
 "1 request" = "1 richiesta";
 "%d requests" = "%d richieste";

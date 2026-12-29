@@ -18,8 +18,6 @@ final class InspectorResizeTests: XCTestCase {
         try ReviewStore(document: file).update { $0 = [note] }
         let reader = try ReaderWindow(root: project, document: file)
         defer { reader.close() }
-        reader.localReview.cancel()
-        reader.localReview.ready = { false }
         let window = try XCTUnwrap(reader.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1200, height: 740))
@@ -120,8 +118,6 @@ final class InspectorResizeTests: XCTestCase {
         try ReviewStore(document: file).update { $0 = [note] }
         let reader = try ReaderWindow(root: project, document: file)
         defer { reader.close() }
-        reader.localReview.cancel()
-        reader.localReview.ready = { false }
         let window = try XCTUnwrap(reader.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1200, height: 740))

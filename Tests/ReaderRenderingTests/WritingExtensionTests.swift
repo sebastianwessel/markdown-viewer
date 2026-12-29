@@ -103,3 +103,83 @@ final class WritingExtensionTests: XCTestCase {
         XCTAssertNil(text.attribute(.baselineOffset, at: start, effectiveRange: nil))
     }
 }
+
+extension WritingExtensionTests {
+    func testInlineCodeMatchesReadWithoutChangingEscapesOrBackticks() throws {
+        let source = "Révision `cost` and `` a`b `` with :rocket:.\n\n| Key |\n| --- |\n| `one\\|two` |"
+        let read = try MarkdownDocument(source: source, directory: nil).text
+        let live = try render(source)
+        for token in ["cost", "a`b", "one", "two"] {
+            let before = read.mutableString.range(of: token).location
+            let after = live.mutableString.range(of: token).location
+            XCTAssertNotEqual(before, NSNotFound)
+            guard before != NSNotFound else { continue }
+            for key in [NSAttributedString.Key.font, .backgroundColor, .foregroundColor] {
+                XCTAssertEqual(
+                    read.attribute(key, at: before, effectiveRange: nil) as? NSObject,
+                    live.attribute(key, at: after, effectiveRange: nil) as? NSObject, token)
+            }
+        }
+        let padding = live.mutableString.range(of: " a`b ").location
+        XCTAssertNil(live.attribute(.backgroundColor, at: padding, effectiveRange: nil))
+        XCTAssertEqual(live.attribute(.foregroundColor, at: padding, effectiveRange: nil) as? NSColor, .clear)
+        let alias = live.mutableString.range(of: ":rocket:").location
+        XCTAssertEqual(
+            (live.attribute(MarkdownWritingBlocks.substitution, at: alias, effectiveRange: nil)
+                as? NSAttributedString)?.string, "🚀")
+        XCTAssertEqual(live.string, source)
+    }
+
+    func testFootnoteOrderChangesAndSyntaxBoundaries() throws {
+        let view = NSTextView()
+        view.string = "One[^north] and two[^south].\n\n\u{60}[^north]\u{60}\n\n[^south]: A\n[^north]: B"
+        let text = try XCTUnwrap(view.textStorage)
+        func check(_ expected: [String]) {
+            style.apply(to: view, selection: NSRange(), live: true, textSize: .standard)
+            var seen = [String]()
+            text.enumerateAttribute(MarkdownWritingBlocks.substitution, in: NSRange(0..<text.length)) { value, _, _ in
+                if let label = value as? NSAttributedString { seen.append(label.string) }
+            }
+            XCTAssertEqual(seen, expected)
+        }
+        check(["1", "2"])
+        text.replaceCharacters(in: NSRange(), with: "Before[^south].\n\n")
+        check(["1", "2", "1"])
+        text.replaceCharacters(in: text.mutableString.range(of: "Before[^south].\n\n"), with: "")
+        check(["1", "2"])
+    }
+
+    func testSetextCommentsAndLinksStayDistinctFromExamples() throws {
+        let source = """
+            Heading
+            =======
+
+            <!-- note -->
+
+            Write to hi@example.org then **continue**.
+
+            - Start
+              with `code` and [more](details.md)
+
+            <details open>
+            <summary>Fruits &amp; seeds</summary>
+
+            `<!-- literal -->`
+
+            </details>
+            """
+        let text = try render(source)
+        func attr(_ key: NSAttributedString.Key, _ token: String) -> Any? {
+            text.attribute(key, at: text.mutableString.range(of: token).location, effectiveRange: nil)
+        }
+        XCTAssertEqual(attr(.foregroundColor, "===") as? NSColor, .clear)
+        XCTAssertEqual(attr(.foregroundColor, "note") as? NSColor, .clear)
+        XCTAssertNotEqual(attr(.foregroundColor, "literal") as? NSColor, .clear)
+        XCTAssertEqual(attr(.toolTip, "hi@") as? String, "mailto:hi@example.org")
+        XCTAssertNotEqual(attr(.foregroundColor, "then") as? NSColor, .clear)
+        XCTAssertTrue(try XCTUnwrap(attr(.font, "code") as? NSFont).isFixedPitch)
+        XCTAssertEqual(attr(.toolTip, "more") as? String, "details.md")
+        XCTAssertEqual((attr(MarkdownWritingBlocks.substitution, "&amp;") as? NSAttributedString)?.string, "&")
+        XCTAssertEqual(text.string, source)
+    }
+}

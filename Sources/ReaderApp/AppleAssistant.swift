@@ -71,9 +71,13 @@ nonisolated enum AppleAssistant {
     // Questions, conversations and all text from a repository stay in the prompt.
     static var instructions: String { assistantString("local.instructions") }
 
+    // Questions need the extra unit check in Clarification. Keep the same
+    // categories in the schema, the streamed preview and the final review.
+    private static let findingKinds = AssistantFindings.Kind.tags.filter { $0 != .question }.map(\.rawValue)
+
     @Generable
     struct Finding {
-        @Guide(description: "Finding category", .anyOf(AssistantFindings.Kind.tags.map(\.rawValue)))
+        @Guide(description: "Finding category", .anyOf(AppleAssistant.findingKinds))
         var kind: String
         @Guide(
             description:
@@ -82,7 +86,7 @@ nonisolated enum AppleAssistant {
         var excerpt: String
         @Guide(
             description:
-                "One supported claim or question in the requested language. Never supply a missing unit. Use each exact quantity only as written in its excerpt."
+                "One supported claim in the requested language. Put questions in the questions list. Never supply a missing unit. Use each exact quantity only as written in its excerpt."
         )
         var claim: String
         @Guide(description: "Only for a conflict, the verbatim excerpt that contradicts the first.")
@@ -97,33 +101,72 @@ nonisolated enum AppleAssistant {
         var excerpt: String
         @Guide(
             description:
-                "What specific detail should the author supply so the reader can act? Ask one concise question in the requested language."
+                "Ask one short open question in the requested language. Keep the name of the setting exactly as written. Ask for the missing detail without suggesting answers or assuming a value or unit."
         )
         var question: String
+        @Guide(
+            description:
+                "If this question asks which measurement unit applies, copy the exact number from the excerpt. For all other questions, including missing conditions or timing, return an empty string."
+        )
+        var missingUnitFor: String = ""
     }
 
     @Generable
     struct Overview {
         @Guide(
             description:
-                "Highest priority gaps. Ask only about missing units, times without zones, incomplete steps, undefined conditions or explicitly missing details. Empty when none."
+                "Highest priority gaps. Ask only about missing units, times without zones, incomplete steps, undefined conditions or explicitly missing details. Check symbols, headings and matching definitions first. Exclude requests to supply linked documents. Empty when none."
         )
         var questions: [Clarification]
         @Guide(description: "One sentence in the requested language about the purpose of the supplied text.")
         var overview: String
         @Guide(
             description:
-                "Other supported findings in order of impact. Do not repeat clarification questions. May be empty."
+                "Other supported findings in order of impact. Only outstanding work is a task. Omit ordinary instructions and routine steps. Do not repeat clarification questions. May be empty."
         )
         var findings: [Finding]
 
-        static func supported(_ kind: String, claim: String, excerpts: [String], input: String?) -> Bool {
+        static func supported(claim: String, excerpts: [String], input: String?) -> Bool {
             guard !excerpts.isEmpty,
                 excerpts.allSatisfy({ excerpt in
                     !excerpt.isEmpty && (input == nil || input?.range(of: excerpt, options: .literal) != nil)
                 })
             else { return false }
-            return kind == "question" || PassageFacts.supportsQuantities(in: claim, excerpts: excerpts)
+            return PassageFacts.supportsQuantities(in: claim, excerpts: excerpts)
+        }
+
+        /// A translated deployment name or key can direct someone to the
+        /// wrong target. If a paraphrase loses a literal identifier, keep
+        /// the cited instruction in its original language instead.
+        static func verifiedClaim(
+            _ claim: String, excerpts: [String], input: String?, kind: String
+        ) -> String? {
+            guard supported(claim: claim, excerpts: excerpts, input: input) else { return nil }
+            // A checklist already tells the reader who does what. Preserve
+            // that assignment instead of letting a paraphrase reverse it.
+            if kind == "task", excerpts.count == 1, let quote = excerpts.first, let input,
+                let line = input.range(of: quote, options: .literal).map({ input.lineRange(for: $0) }),
+                let item = input[line].trimmingCharacters(in: .whitespacesAndNewlines)
+                    .wholeMatch(of: #/^(?:[-*+]|\d+[.)])\h+\[ \]\h+(.+)$/#),
+                item.1 == quote || item.0 == quote, !quote.contains("[["), !quote.contains("]]")
+            {
+                return "“" + item.1 + "”"
+            }
+            let identifiers = excerpts.flatMap(PassageFacts.extract).filter {
+                $0.first?.isLetter == true && ($0.contains("-") || $0.contains("_"))
+            }
+            guard !identifiers.isEmpty else { return claim }
+            let retained = Set(PassageFacts.extract(claim))
+            if identifiers.allSatisfy(retained.contains) { return claim }
+            guard excerpts.allSatisfy({ !$0.contains("[[") && !$0.contains("]]") }) else { return nil }
+            return excerpts.map { "“" + $0 + "”" }.joined(separator: " ")
+        }
+
+        static func supportedQuestion(_ question: String, excerpt: String, missingUnitFor: String, input: String?)
+            -> Bool
+        {
+            supported(claim: question, excerpts: [excerpt], input: input)
+                && !PassageFacts.hasExplicitUnit(for: missingUnitFor, in: excerpt, source: input)
         }
 
         var markdown: String { rendered(input: nil) }
@@ -135,14 +178,19 @@ nonisolated enum AppleAssistant {
             var lines = [String]()
             var verified = [String]()
             for item in questions {
+                guard
+                    Self.supportedQuestion(
+                        item.question, excerpt: item.excerpt, missingUnitFor: item.missingUnitFor, input: input)
+                else { continue }
                 lines.append("[question] " + line(item.question) + " [[cite:" + line(item.excerpt) + "]]")
             }
-            for item in findings {
+            for item in findings where AppleAssistant.findingKinds.contains(item.kind) {
                 let excerpts = [item.excerpt, item.otherExcerpt].compactMap { $0 }.filter { !$0.isEmpty }
-                guard Self.supported(item.kind, claim: item.claim, excerpts: excerpts, input: input) else { continue }
+                guard let claim = Self.verifiedClaim(item.claim, excerpts: excerpts, input: input, kind: item.kind)
+                else { continue }
                 verified.append(contentsOf: excerpts)
                 let citations = excerpts.map { "[[cite:" + line($0) + "]]" }
-                lines.append("[" + line(item.kind) + "] " + line(item.claim) + " " + citations.joined(separator: " "))
+                lines.append("[" + line(item.kind) + "] " + line(claim) + " " + citations.joined(separator: " "))
             }
             if PassageFacts.supportsQuantities(in: overview, excerpts: verified) {
                 lines.insert(line(overview), at: 0)
@@ -160,7 +208,7 @@ nonisolated enum AppleAssistant {
         #endif
     }
 
-    static func analyze(_ prompt: String) async throws -> String {
+    static func analyze(_ prompt: String, evidence: String) async throws -> String {
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             let task =
@@ -168,12 +216,20 @@ nonisolated enum AppleAssistant {
             let stream = session.streamResponse(to: text + "\n\n" + task, generating: Overview.self, options: options)
             let result = try await AssistantStream.collect(stream) { snapshot in
                 let draft = snapshot.content
-                let questions = (draft.questions ?? []).compactMap(\.question).map { "[question] " + $0 }
+                // The unit target follows the question. Wait for its completion
+                // to avoid briefly showing a question we will reject.
+                let completeQuestions = (draft.questions ?? []).dropLast(draft.overview == nil ? 1 : 0)
+                let questions = completeQuestions.compactMap { item -> String? in
+                    guard let question = item.question, let excerpt = item.excerpt, let value = item.missingUnitFor,
+                        Overview.supportedQuestion(question, excerpt: excerpt, missingUnitFor: value, input: evidence)
+                    else { return nil }
+                    return "[question] " + question
+                }
                 let claims = (draft.findings ?? []).compactMap { item -> String? in
-                    guard let tag = item.kind, let claim = item.claim,
-                        Overview.supported(
-                            tag, claim: claim, excerpts: [item.excerpt, item.otherExcerpt].compactMap { $0 },
-                            input: text)
+                    guard let tag = item.kind, findingKinds.contains(tag), let text = item.claim,
+                        let claim = Overview.verifiedClaim(
+                            text, excerpts: [item.excerpt, item.otherExcerpt].compactMap { $0 }, input: evidence,
+                            kind: tag)
                     else { return nil }
                     return "[\(tag)] \(claim)"
                 }
@@ -181,7 +237,7 @@ nonisolated enum AppleAssistant {
                 let summary = overview.contains(where: \.isNumber) ? [] : [overview]
                 return (summary + questions + claims).joined(separator: "\n")
             }
-            return result.rendered(input: text)
+            return result.rendered(input: evidence)
         }
     }
 
@@ -199,7 +255,7 @@ nonisolated enum AppleAssistant {
         var quotes: [String]
         @Guide(
             description:
-                "Answer only the latest request. Write all prose in replyLanguage. Keep each subject with its exact value and units. For a comparison identify the result by its subject. References are added separately. Omit filenames and citation tags."
+                "Answer the latest request directly in natural replyLanguage. Use short sentences and familiar verbs. Keep original setting names in quotes instead of inventing translated technical terms. Keep each value and unit with its subject. For a comparison say what differs. Omit filenames and citation tags."
         )
         var text: String
     }

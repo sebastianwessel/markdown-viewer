@@ -130,7 +130,7 @@ enum IntegrityLinkOptions {
         else { return nil }
         let targets = directory.targets(replacement, from: page)
         guard targets.count == 1, let target = targets.first, let candidate = directory.pages[target],
-            !candidate.partial, !TeamQuestions.isRecord(candidate, root: root)
+            !candidate.partial, !LegacyDiscussion.isRecord(candidate, root: root)
         else { return nil }
         if let anchor = replacement.fragment, !anchor.isEmpty {
             guard let section = candidate.outline.heading(named: anchor) else { return nil }

@@ -11,6 +11,8 @@ func replyString(_ key: String) -> String {
 /// next answer stays bound to the same question and approved sources.
 struct AssistantReply: Sendable {
     let question: String
+    var requestingSuggestion = false
+    var origin: (revision: UUID, index: Int)?
     let passage: String?
     let canEdit: Bool
     let fileNumber: Int?
@@ -144,7 +146,11 @@ struct AssistantReply: Sendable {
             parts.append(replyString("answer") + "\n" + exchange.answer)
             parts.append(replyString("question") + "\n" + exchange.question)
         }
-        parts.append(replyString("answer") + "\n" + answer)
+        if requestingSuggestion && clarifications.isEmpty {
+            parts.append(assistantDecisionString("request"))
+        } else {
+            parts.append(replyString("answer") + "\n" + answer)
+        }
         parts.append(replyString("source") + "\n" + source)
         return parts.joined(separator: "\n\n")
     }

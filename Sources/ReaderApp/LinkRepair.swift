@@ -179,7 +179,7 @@ struct LinkRepair: Sendable {
             try Task.checkCancellation()
             // The label, target and revision form one reference. Replacing just
             // the target breaks the discussion. Let the question report the move.
-            guard !TeamQuestions.isRecord(document.file, bytes: document.data) else { continue }
+            guard !LegacyDiscussion.isRecord(document.file, bytes: document.data) else { continue }
             let changes = try changes(
                 for: document, from: original.url, to: destination, root: root, count: &count, partial: &partial)
             if !changes.isEmpty { files.append(File(document: document, changes: changes)) }

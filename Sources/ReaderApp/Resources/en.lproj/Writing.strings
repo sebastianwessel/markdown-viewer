@@ -38,6 +38,8 @@
 "bullet" = "Bulleted List";
 "numbered" = "Numbered List";
 "task" = "Task List";
+"completeTasks" = "Complete Selected Tasks";
+"reopenTasks" = "Reopen Selected Tasks";
 "completeTask" = "Mark Task as Complete";
 "reopenTask" = "Mark Task as Incomplete";
 "quote" = "Block Quote";

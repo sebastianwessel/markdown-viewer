@@ -398,7 +398,9 @@ final class AssistantReplyTests: XCTestCase {
         try await wait { chat.panel.ready }
         XCTAssertNotEqual(model.revision, original)
         XCTAssertEqual(model.findings.summary, "Original overview")
-        XCTAssertEqual(Array(model.findings.items.dropFirst(3)), previous)
+        var expected = previous
+        expected[answered].suggestedResolution = try XCTUnwrap(model.findings.items.first?.proposalBatch)
+        XCTAssertEqual(Array(model.findings.items.dropFirst(3)), expected)
         XCTAssertEqual(model.status, [dismissed + 3: .dismissed, reviewed + 3: .reviewed])
         XCTAssertEqual(model.visible.count, model.total)
         XCTAssertEqual(model.selection, 0)
@@ -683,10 +685,43 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: urls.first), input.bytes)
         }
 
+        func testConnectedClarificationContinuesWithoutPromptForDocumentAndAdditionalFiles() async throws {
+            for includeFile in [false, true] {
+                let urls = try fixtures()
+                let chat = try await chat(urls.first, external: true)
+                let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+                permission.mode = .connected
+                chat.services.confirm = { _, _ in
+                    XCTFail("Already allowed in all chats")
+                    return .cancel
+                }
+                try start(chat)
+                if includeFile { chat.includeFilesInReply([urls.other]) }
+                var prompts = [String]()
+                chat.services.answer = { prompt, selected in
+                    XCTAssertEqual(selected.provider, .codex)
+                    prompts.append(prompt)
+                    return #"{"summary":"Which environments?","changes":[]}"#
+                }
+                try send(chat.panel.submit)
+                try await wait { chat.panel.ready }
+                XCTAssertEqual(chat.panel.replyTitle.stringValue, "Which environments?")
+                XCTAssertEqual(chat.panel.sharing.accessibilityValue() as? String, permission.mode.title)
+                chat.panel.question.string = "Production only."
+                chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+                try send(chat.panel.submit)
+                try await wait { chat.panel.ready }
+                XCTAssertEqual(prompts.count, 2)
+                let followup = try XCTUnwrap(prompts.last)
+                XCTAssertTrue(followup.contains("Which environments?"))
+                XCTAssertTrue(followup.contains("Production only."))
+            }
+        }
+
         func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
             let urls = try fixtures()
             let chat = try await chat(urls.first, external: true)
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
             try start(chat)
             chat.includeFilesInReply([urls.other])
             var count = 0
@@ -711,7 +746,7 @@ final class AssistantReplyTests: XCTestCase {
             let urls = try fixtures()
             let assistant = try await chat(urls.first, external: true)
             assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
-            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
             let bytes = try Data(contentsOf: urls.other)
             let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
             XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))
@@ -749,6 +784,41 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertTrue(panel.recovery.isHidden)
         }
     #endif
+
+    func testDocumentApprovalIsBoundToOneDispatchAndExactWording() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let sessions = WritingSessions()
+        defer { withExtendedLifetime(sessions) {} }
+        let owner = try mounted(urls.first, sessions: sessions)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        let reply = try XCTUnwrap(AssistantReply(question: "Which unit?", anchor: line, canEdit: true))
+        let result = try reply.review(json([change(1)]), answer: answer, source: line, project: nil)
+        let model = AssistantOverview()
+        model.canEdit = true
+        model.reviewProposals(result.turn, source: line, project: nil, partial: false)
+        let session = AssistantProposalSession()
+        var dispatched = false
+        model.onAction = { action in
+            guard case .replace(let passage, let replacement) = action else { return XCTFail("Unexpected action") }
+            XCTAssertFalse(session.approvedSelection(at: urls.other, item: passage, replacement: replacement))
+            XCTAssertFalse(session.approvedSelection(at: urls.first, item: passage, replacement: replacement + "!"))
+            XCTAssertTrue(session.approvedSelection(at: urls.first, item: passage, replacement: replacement))
+            XCTAssertFalse(session.approvedSelection(at: urls.first, item: passage, replacement: replacement))
+            dispatched = true
+        }
+        session.review(
+            model: model, index: 0, project: nil, document: urls.first, source: line, provider: .onDevice, on: window
+        ) { _ in true }
+        let preview = try XCTUnwrap(session.sheet)
+        XCTAssertFalse(preview.allowsSelection)
+        XCTAssertTrue(preview.canConfirm)
+        XCTAssertFalse(dispatched)
+        preview.close(.OK)
+        try await wait { dispatched }
+    }
 
     func testCombinedPreviewAppliesOnlySelectedHunksToSiblingDrafts() async throws {
         try await reviewTogether(saveFirst: false)
@@ -862,6 +932,8 @@ final class AssistantReplyTests: XCTestCase {
         }
         let project = try XCTUnwrap(assistant.project)
         let cancelled = try XCTUnwrap(assistant.proposalReview)
+        XCTAssertTrue(cancelled.allowsSelection)
+        cancelled.selected = [1]
         if fromComments {
             XCTAssertEqual(cancelled.commentTopic, "")
             cancelled.commentTopic = "Discarded private topic"
@@ -873,6 +945,7 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertTrue(siblings.isEmpty)
         assistant.reviewProposals(at: 0)
         let preview = try XCTUnwrap(assistant.proposalReview)
+        XCTAssertEqual(preview.selected, [1], "Coming back must not silently select rejected edits")
         XCTAssertEqual(preview.files.map(\.id), [urls.first, urls.other])
         XCTAssertEqual(preview.files[1].hunks.count, 2)
         if fromComments {
@@ -902,6 +975,7 @@ final class AssistantReplyTests: XCTestCase {
             assistant.reviewProposals(at: 0)
             let remaining = try XCTUnwrap(assistant.proposalReview)
             XCTAssertEqual(remaining.files.map(\.id), [urls.other])
+            XCTAssertEqual(remaining.selected, [0, 1], "A different revision must not inherit unrelated indices")
             remaining.selected = [0]
             remaining.close(.OK)
         }
@@ -997,6 +1071,8 @@ final class AssistantReplyTests: XCTestCase {
                 XCTAssertTrue(prompt.contains(setting))
                 XCTAssertFalse(prompt.contains(original))
                 XCTAssertFalse(prompt.contains("Gateway timing discussion"))
+                XCTAssertEqual(prompt.contains("> " + expected), fromComments)
+                XCTAssertEqual(prompt.contains("> " + setting), fromComments)
                 rechecked = true
                 return "Both say 30 seconds. [[cite:" + expected + "]] [[cite:" + setting + "]]"
             }

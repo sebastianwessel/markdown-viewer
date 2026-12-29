@@ -19,7 +19,7 @@
 "Change" = "Änderung";
 "Preserve" = "Beibehalten";
 "Comment type" = "Kommentarart";
-"For your eyes only. Excluded from reviews." = "Nur für dich. Bleibt von Reviews ausgeschlossen.";
+"For your eyes only. Excluded from reviews." = "Nur du siehst diese Notiz. Beim Beenden wird sie gelöscht.";
 "Ask for clarification in your review." = "Stelle eine Rückfrage im Review.";
 "Describe the change you want to see." = "Beschreibe die gewünschte Änderung.";
 "Explain what should stay as it is." = "Erkläre, was so bleiben soll.";
@@ -40,4 +40,5 @@
 "Finding open requests…" = "Offene Anfragen werden gesucht…";
 "No other open requests in this folder." = "Keine weiteren offenen Anfragen in diesem Ordner.";
 "prepareHelp" = "Offene Kommentare auswählen und als Feedback weitergeben.";
-"historyHelp" = "Dateien mit einer gespeicherten Übergabe vergleichen und erledigte Anfragen erkennen.";
+"historyHelp" = "Mit einer Übergabe aus dieser Sitzung vergleichen.";
+"Import Earlier Private Notes" = "Frühere private Notizen importieren";

@@ -74,4 +74,4 @@
 "copy" = "Copiar mensaje";
 "other" = "Este pasaje ha cambiado en más de una versión.";
 "checkTogether" = "Revisa las páginas combinadas";
-"private" = "Estas decisiones se guardan en este Mac hasta que las compartas.";
+"private" = "Las decisiones solo se aplican a esta revisión.";

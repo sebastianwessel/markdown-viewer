@@ -9,10 +9,10 @@ The [interactive example](knowledge-walkthrough.html) uses three hand-written qu
 | Question | Current route | What remains a human decision |
 | --- | --- | --- |
 | Which unit does 30 use? | **Suggested fixes → Review fix** links the definition in `settings.md` to the instruction in `clarity.md`. The expanded preview compares both sources. **Open draft** creates an undoable edit. Save and return to check both sources. | Approve the wording and verify the number independently. |
-| How long should the desk wait? | Under **Decisions to make**, look for “export timeout”. **Ask the team** records a question about 10 and 20 seconds. **Team questions** shows replies, decisions and changed sources in this copy. | Establish whether the pilot has an exception. Share the Markdown record through the team’s usual workflow. |
+| How long should the desk wait? | Under **Decisions to make**, find “export timeout” and draft a private question about 10 and 20 seconds. | Ask about a possible exception on the PR. Verify the decision in the affected instructions. |
 | Who covers the evening shift? | Filter **Open tasks** for “evening shift” and choose **Open task** to read the duty lead’s existing request in `tasks.md`. | Confirm the branch and update the task. Opening it does not assign work or notify anyone. |
 
-**Current boundary.** A portable discussion file can move with the project. Its status reflects the copy on disk. A saved reply gives no delivery or identity guarantee. The reader performs no automatic synchronization, assignment or publication. Private notes and hidden results stay separate.
+**Current boundary.** Private comments disappear at quit. GitHub owns PR conversations. A recorded decision belongs in the relevant document. Sending feedback and committing a correction are separate choices.
 
 **Proposed extensions.** The design below explores broader discovery, consequences, cross-repository decisions and shared handoffs. Validate them with independent working copies before relying on them for coordination.
 

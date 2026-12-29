@@ -100,12 +100,8 @@
             guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
             let model = AssistantModel.external(.codex)
             defaults.set(model.preference, forKey: AssistantModel.defaultKey)
-            defaults.set(false, forKey: LocalDocumentReview.key)
             let owner = try ReaderWindow(root: folder, document: file)
             defer { owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.defaults = defaults
-            owner.localReview.ready = { false }
             let controller = owner.relatedPassages
             controller.chatServices.defaults = defaults
             controller.chatServices.availability = { .available }
@@ -374,8 +370,6 @@
                 guard url == file, let draft = try? ReaderWindow(root: folder, document: url),
                     let tab = draft.window
                 else { return nil }
-                draft.localReview.cancel()
-                draft.localReview.ready = { false }
                 draft.writingSessions = sessions
                 draft.onEditMarkdown = { _, _, _ in }
                 window.addTabbedWindow(tab, ordered: .above)
@@ -490,8 +484,6 @@
             }
 
             let source = try ReaderWindow(root: reference.deletingLastPathComponent(), document: reference)
-            source.localReview.cancel()
-            source.localReview.ready = { false }
             defer {
                 owner.onOpenSourceTab = { _ in nil }
                 source.close()

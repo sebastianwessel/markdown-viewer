@@ -26,6 +26,16 @@ struct AssistantFindings: Sendable {
         var judgment: String?
         var question: String?
         var proposalBatch: UUID?
+        // The source question stays available if its proposed solution is declined.
+        var suggestedResolution: UUID?
+        // A refinement may replace only one of several files. Retain the
+        // connection to untouched siblings without combining approval batches.
+        var previousResolutionBatches = Set<UUID>()
+
+        func addresses(_ batch: UUID) -> Bool {
+            suggestedResolution == batch || previousResolutionBatches.contains(batch)
+        }
+
         var unmatchedEdits = [Int]()
         var isProposal: Bool { proposalBatch != nil }
         var needsReview: Bool {
@@ -130,6 +140,15 @@ struct AssistantFindings: Sendable {
             return true
         }
         var remaining = references[...]
+        // The provider may repeat the same finding with a new citation number.
+        // Merge only when we can prove that the passages and wording match.
+        struct CitedFinding: Hashable {
+            let kind: Kind
+            let text: String
+            let locations: [NSRange]
+            let replacement: String?
+        }
+        var seen = Set<CitedFinding>()
         result.partial = lines(turn.answer) { line, range in
             // Never interpret a typed "[1]" as a reference. Use the marker ranges
             // produced by AssistantEvidence, including both sides of a conflict.
@@ -155,6 +174,9 @@ struct AssistantFindings: Sendable {
             if let bullet = body.prefixMatch(of: #/^(?:[-*+]|\d+[.)])\h+/#) {
                 body.removeSubrange(bullet.range)
             }
+            // The reader displays the real input scope. A provider's access
+            // note must never produce a task, a proposed edit or a comment.
+            guard !body.lowercased().hasPrefix("[scope]") else { return true }
             let kind = Kind.tags.first { body.lowercased().hasPrefix("[\($0.rawValue)]") }
             if let kind {
                 body.removeFirst(kind.rawValue.count + 2)
@@ -186,6 +208,11 @@ struct AssistantFindings: Sendable {
                     >= (citations.map { NSMaxRange($0.sourceRange) }.min() ?? Int.max)
             let verifiedKind: Kind =
                 kind == .conflict && !distinct ? .question : kind ?? .interpretation
+            if !citations.isEmpty {
+                let key = CitedFinding(
+                    kind: verifiedKind, text: body, locations: citations.map(\.sourceRange), replacement: replacement)
+                guard seen.insert(key).inserted else { return true }
+            }
             result.items.append(
                 Item(
                     kind: verifiedKind, text: body, evidence: citations,

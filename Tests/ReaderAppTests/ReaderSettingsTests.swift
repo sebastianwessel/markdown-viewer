@@ -106,9 +106,6 @@ final class ReaderSettingsTests: XCTestCase {
             XCTAssertEqual(rescan.title, assistantString("Rescan"))
             XCTAssertTrue(rescan.keyEquivalent.isEmpty)
             XCTAssertEqual(local.stringValue, availability.hint)
-            let prepare = try XCTUnwrap(buttons.first { $0.title == localized("prepareLocal", table: "Settings") })
-            XCTAssertTrue(prepare.isEnabled)
-            XCTAssertEqual(prepare.state, .on)
             _ = try controls(settings, .assistant)
             XCTAssertGreaterThanOrEqual(local.bounds.height, local.intrinsicContentSize.height)
             #if APP_STORE
@@ -132,27 +129,6 @@ final class ReaderSettingsTests: XCTestCase {
             #endif
         }
         XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
-    }
-
-    func testSummaryPreferenceCanBeDisabledBeforeLocalModelBecomesAvailable() throws {
-        _ = NSApplication.shared
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = ReadingPreferences(defaults: defaults)
-        let settings = ReaderSettings(preferences: preferences)
-        defer { settings.window.close() }
-        let title = localized("prepareLocal", table: "Settings")
-        let toggle = try XCTUnwrap(controls(settings, .assistant).first { $0.title == title })
-        XCTAssertEqual(toggle.state, .on)
-        toggle.performClick(nil)
-        XCTAssertFalse(LocalDocumentReview.preferred(in: defaults))
-        let reopened = ReaderSettings(preferences: preferences)
-        defer { reopened.window.close() }
-        let restored = try XCTUnwrap(controls(reopened, .assistant).first { $0.title == title })
-        XCTAssertEqual(restored.state, .off)
-        restored.performClick(nil)
-        XCTAssertTrue(LocalDocumentReview.preferred(in: defaults))
     }
 
     #if !APP_STORE

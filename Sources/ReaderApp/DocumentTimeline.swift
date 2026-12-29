@@ -34,7 +34,7 @@ struct DocumentTimeline: Sendable {
     func matches(_ snapshot: GitSnapshot) -> Bool {
         guard snapshot.currentCommit == nil, head == snapshot.baseCommit, root == snapshot.change.root,
             file.standardizedFileURL.path.utf8.elementsEqual(snapshot.change.url.standardizedFileURL.path.utf8),
-            snapshot.new == (exists ? Data(current.utf8) : nil)
+            matchesWorkingBytes(snapshot.new)
         else { return false }
         guard let last = entries.last, last.commit == nil else { return snapshot.old == snapshot.new }
         return snapshot.change.oldPath == last.oldPath
@@ -45,10 +45,28 @@ struct DocumentTimeline: Sendable {
         guard let source = try? GitInspection(timeout: .seconds(4)).timelineSource(file),
             source.root == root, source.head == head, source.branch == branch
         else { return false }
-        guard let data = source.data else { return !exists }
+        return matchesWorkingBytes(source.data)
+    }
+
+    private func matchesWorkingBytes(_ data: Data?) -> Bool {
+        guard let data else { return !exists }
         // Contiguous Data equality compares exact bytes without iterating
         // millions of individual UTF-8 elements for each slider movement.
         return exists && data == Data(current.utf8)
+    }
+
+    /// If another editor saved while the reader chose a commit, resolve that
+    /// immutable change in a fresh timeline. A working-copy slot has no stable
+    /// identity, and even a branch switch at the same HEAD ends this selection.
+    func reloadingCommit(at index: Int) throws -> (document: Self, slot: Int) {
+        guard entries.indices.contains(index), let commit = entries[index].commit else {
+            throw GitInspectionError.failed
+        }
+        let fresh = try Self.load(file, replacing: self)
+        guard let slot = fresh.entries.firstIndex(where: { $0.commit == commit }),
+            fresh.entries[slot] == entries[index]
+        else { throw GitInspectionError.failed }
+        return (fresh, slot)
     }
 
     func patch(for index: Int) throws -> String {
@@ -65,8 +83,13 @@ struct DocumentTimeline: Sendable {
         return diff
     }
 
-    static func load(_ url: URL) throws -> Self {
+    static func load(_ url: URL, replacing previous: Self? = nil) throws -> Self {
         let source = try GitInspection(timeout: .seconds(4)).timelineSource(url)
+        if let previous {
+            guard previous.file == url, source.root == previous.root, source.branch == previous.branch,
+                source.head == previous.head, !previous.matchesWorkingBytes(source.data)
+            else { throw GitInspectionError.failed }
+        }
         let current =
             try source.data.map { data in
                 guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {

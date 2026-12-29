@@ -76,7 +76,7 @@ struct FolderMatch: Sendable, Identifiable {
             try Task.checkCancellation()
             // The Comments search already includes the discussion. Its copied
             // quotations are not independent source passages.
-            guard !TeamQuestions.isRecord(doc.file, bytes: doc.data) else { continue }
+            guard !LegacyDiscussion.isRecord(doc.file, bytes: doc.data) else { continue }
             let source = doc.text as NSString
             let path = doc.file.path(below: root)
             let start = result.count

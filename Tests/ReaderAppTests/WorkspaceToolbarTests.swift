@@ -16,6 +16,27 @@ final class WorkspaceToolbarTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
     }
 
+    func testDocumentCommandsStayWithTheDocumentWhileAReportIsSuspended() throws {
+        _ = NSApplication.shared
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        try Data("# Meeting notes".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let owner = try ReaderWindow(url: file)
+        defer { owner.close() }
+        let toolbar = try XCTUnwrap(owner.window?.toolbar)
+        let find = try XCTUnwrap(toolbar.items.compactMap { $0 as? NSSearchToolbarItem }.first)
+        let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" })
+        let report = NSView()
+        owner.presentReviewBrief(report, onClose: {})
+        XCTAssertTrue(find.isHidden && more.isHidden)
+        try select(.comments, in: toolbar)
+        try select(.work, in: toolbar)
+        XCTAssertTrue(owner.reviewContent === report)
+        XCTAssertTrue(find.isHidden && more.isHidden)
+        owner.closeReviewBrief()
+        XCTAssertFalse(find.isHidden || more.isHidden)
+    }
+
     func testVisitingCommentsKeepsAnUnsavedEditAndRestoresItsControls() async throws {
         _ = NSApplication.shared
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
@@ -58,7 +79,7 @@ final class WorkspaceToolbarTests: XCTestCase {
         XCTAssertEqual(writer.editor.string, original)
     }
 
-    func testSearchSelectionOpensSavedPageAndRetainsResultsAndDiscussionAcrossDestinations() async throws {
+    func testSearchSelectionOpensSavedPageAndRetainsResultsAndCommentAcrossDestinations() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -70,11 +91,9 @@ final class WorkspaceToolbarTests: XCTestCase {
         try Data("# Deliveries\n\nDeliver parcels within 6 hours.".utf8).write(to: reference)
         let index = try KnowledgeIndex.scan(root: root)
         let issue = try XCTUnwrap(index.issues.first { $0.kind == .changedCopy })
-        var draft = try XCTUnwrap(TeamQuestion(issue: issue, root: root))
-        draft.owner = "Dispatch"
-        let question = try XCTUnwrap(
-            draft.proposal(author: "Eli", text: draft.suggestedQuestion, action: .reply, checked: false))
-        try question.save(grant: XCTUnwrap(ProjectFolderIdentity(root)), checkout: nil)
+        let draft = try XCTUnwrap(FolderQuestion(issue: issue, root: root))
+        let question = try XCTUnwrap(draft.suggestedQuestion(for: issue))
+        try draft.savePrivate(question, grant: XCTUnwrap(ProjectFolderIdentity(root)), checkout: nil)
         let owner = try ReaderWindow(root: root, document: source)
         let results = try ReaderWindow(root: root)
         let visit = try ReaderWindow(root: root, document: reference)
@@ -116,8 +135,8 @@ final class WorkspaceToolbarTests: XCTestCase {
         XCTAssertEqual(body.selectedRange(), selection)
         results.showWindow(nil)
         results.showWorkspace(.comments)
-        while results.commentsWorkspace.loadingQuestions { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(results.commentsWorkspace.questions.map(\.id), [question.id])
+        while results.commentsWorkspace.loading { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(results.commentsWorkspace.items.map(\.note.comment), [question])
         try await captureExploreWindow(try XCTUnwrap(results.window), named: "folder-comments")
         results.showWorkspace(.work)
         XCTAssertTrue(results.folderFind === find)

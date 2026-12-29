@@ -50,7 +50,7 @@ struct ReviewEvidence: Identifiable, Sendable {
 
 /// A bookmark is only a rename hint. Never search the folder for similar
 /// content or follow a reference outside the user's original review root.
-struct CheckpointFile: Codable, Sendable {
+struct CheckpointFile: Sendable {
     let text: String?
     private let bookmark: Data?
 

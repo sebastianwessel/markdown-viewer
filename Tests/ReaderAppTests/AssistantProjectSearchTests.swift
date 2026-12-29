@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class AssistantProjectSearchTests: XCTestCase {
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("No UI update")
+    }
+
     private func sample() throws -> AssistantRelatedContext {
         let temporary = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -149,6 +157,50 @@ final class AssistantProjectSearchTests: XCTestCase {
                 try await request.validate(in: context)
                 XCTFail("Sharing stale results after ignore rules changed")
             } catch {}
+        }
+
+        func testConnectedRelatedCheckUsesOnlyChosenExcerptsWithoutAnotherPrompt() async throws {
+            _ = NSApplication.shared
+            let context = try sample()
+            let chat = try XCTUnwrap(
+                ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
+            let window = NSWindow(
+                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            defer {
+                chat.close()
+                window.close()
+            }
+            chat.relatedRoot = { context.root }
+            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            chat.services.availability = { .unavailable }
+            chat.services.discover = {
+                [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
+            }
+            chat.services.confirm = { _, _ in
+                XCTFail("Already connected")
+                return .cancel
+            }
+            var prompts = [String]()
+            chat.services.answer = { prompt, installation in
+                XCTAssertEqual(installation.provider, .codex)
+                prompts.append(prompt)
+                return "[]"
+            }
+            chat.present(in: window)
+            try await wait { chat.panel.ready }
+            chat.findRelated()
+            let sheet = try XCTUnwrap(chat.searchSheet)
+            try await wait { sheet.search != nil }
+            sheet.selection = [context.root.appendingPathComponent("ops/budget.md")]
+            let check = try XCTUnwrap(sheet.search?.checks(local: false, selection: sheet.selection).first)
+            XCTAssertTrue(prompts.isEmpty)
+            sheet.check()
+            try await wait { !sheet.checking }
+            XCTAssertEqual(prompts, [check.prompt])
+            XCTAssertNil(chat.project)
         }
 
         func testExternalExcerptCheckRequiresSeparateApprovalAndRevalidatesAfterConfirmation() async throws {
@@ -639,19 +691,12 @@ final class AssistantProjectSearchTests: XCTestCase {
             sent.append(prompt)
             return "A short answer."
         }
-        chat.services.localAnalysis = { prompt in
+        chat.services.inference.analysis = { prompt, _ in
             sent.append(prompt)
             return "Pilot\n[question] Which unit? [[cite:ATLAS_TIMEOUT to 30 seconds.]]"
         }
         let panel = chat.panel
         chat.present(in: host)
-        func wait(_ done: () -> Bool) async throws {
-            for _ in 0..<500 {
-                if done() { return }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTFail("No UI update")
-        }
         try await wait { panel.ready && panel.related.options == [console] }
         XCTAssertTrue(sent.isEmpty)
         panel.question.string = "What is the setting?"

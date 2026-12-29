@@ -32,9 +32,7 @@ final class CommentWorkspace: NSView {
         get { state.actions }
         set { state.actions = newValue }
     }
-    var onQuestion: ((TeamQuestion) -> Void)?
     var onSuggestion: ((CommentItem) -> Void)?
-    var loadQuestions: (() async throws -> [TeamQuestion])?
     var onShow: ((CommentItem) -> Void)?
     var onEditComment: ((CommentItem) -> Void)?
     var onExplore: ((CommentItem) -> Void)?
@@ -44,8 +42,7 @@ final class CommentWorkspace: NSView {
 
     private let state = CommentWorkspaceState()
     var items: [CommentItem] { state.items }
-    var questions: [TeamQuestion] { state.questions }
-    var loadingQuestions: Bool { state.checkingFolder }
+    var loading: Bool { state.loading }
     var showingPull: Bool { state.showingPull }
     var commentOnSelection: (() -> Void)? { state.commentOnSelection }
 
@@ -137,17 +134,13 @@ final class CommentWorkspaceState: ObservableObject {
         }
         set { preferLocalFor = newValue ? nil : discussion?.pull }
     }
-    @Published var questions = [TeamQuestion]()
-    @Published var questionError = false
-    @Published var checkingFolder = false
     @Published var receipts = [CommentItem.ID: GitHubReviewReceipt]()
     @Published var loading = false
-    private var questionTask: Task<Void, Never>?
-    var hasItems: Bool { !items.isEmpty || !questions.isEmpty }
+    var hasItems: Bool { !items.isEmpty }
     var firstComment = CommentWorkspace.FirstComment.unavailable
     private var canStartComment: Bool {
         document != nil && !showingPull && !hasItems && !done && query.isEmpty
-            && !loading && !checkingFolder && message == nil && !questionError && scope.current
+            && !loading && message == nil && scope.current
     }
     var commentOnSelection: (() -> Void)? {
         guard case .compose(let compose) = firstComment, canStartComment else { return nil }
@@ -157,10 +150,7 @@ final class CommentWorkspaceState: ObservableObject {
         }
     }
     var hasCompletedItems: Bool {
-        items.contains { $0.note.resolved } || questions.contains { $0.resolved && !$0.needsCheck }
-    }
-    var matchingQuestions: [TeamQuestion] {
-        TeamQuestions.matching(query, in: questions).filter { ($0.resolved && !$0.needsCheck) == done }
+        items.contains { $0.note.resolved }
     }
 
     @Published var blocked = Set<CommentItem.ID>()
@@ -182,7 +172,6 @@ final class CommentWorkspaceState: ObservableObject {
 
     deinit {
         task?.cancel()
-        questionTask?.cancel()
     }
 
     private func clearSelection() {
@@ -200,7 +189,6 @@ final class CommentWorkspaceState: ObservableObject {
     func reload(root: URL?, document: URL?, grant: ProjectFolderIdentity?) {
         let next = root.map { CommentCollection.Scope.folder($0, grant) } ?? .file(document)
         if scope != next {
-            questions = []
             receipts = [:]
             items = []
             done = false
@@ -219,21 +207,6 @@ final class CommentWorkspaceState: ObservableObject {
     /// An automatic refresh keeps an explained exception while its comments are unchanged.
     func refresh(notice: String? = nil, automatically: Bool = false) {
         task?.cancel()
-        questionTask?.cancel()
-        checkingFolder = false
-        questionError = false
-        if let load = workspace?.loadQuestions, case .folder = scope {
-            checkingFolder = true
-            questionTask = Task { [weak self] in
-                let result = try? await load()
-                guard let self, !Task.isCancelled else { return }
-                self.checkingFolder = false
-                self.questionError = result == nil || !self.scope.current
-                self.questions = self.questionError ? [] : result ?? []
-            }
-        } else {
-            questions = []
-        }
         if !automatically || blocked.isEmpty {
             blocked.removeAll()
             message = notice
@@ -253,7 +226,7 @@ final class CommentWorkspaceState: ObservableObject {
                 if case .folder(let root, _) = scope {
                     receipts = Dictionary(
                         uniqueKeysWithValues: loaded.compactMap { item in
-                            GitHubReviewReceipt.latest(for: item, root: root).map { (item.id, $0) }
+                            GitHubReviewReceipt.Session.shared.latest(for: item, root: root).map { (item.id, $0) }
                         })
                 }
                 if loaded != items {
@@ -365,8 +338,7 @@ private struct CommentCollectionView: InspectorAppearance {
 
     var body: some View {
         VStack(spacing: 0) {
-            if state.hasItems || state.checkingFolder || state.questionError || state.message != nil || state.loading
-                || state.discussion != nil
+            if state.hasItems || state.message != nil || state.loading || state.discussion != nil
                 || state.actions.openPull != nil
             {
                 header
@@ -397,13 +369,13 @@ private struct CommentCollectionView: InspectorAppearance {
         HStack(spacing: ReaderChrome.gap) {
             if let discussion = state.discussion {
                 Picker(collectionString("comments"), selection: $state.showingPull) {
-                    Text(assistantString("On This Mac")).tag(false)
+                    Text(collectionString("session")).tag(false)
                     Text(verbatim: "#\(discussion.pull.number)").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 .id(ObjectIdentifier(discussion.view))
             } else {
-                Text(state.questions.isEmpty ? assistantString("On This Mac") : collectionString("comments"))
+                Text(collectionString("session"))
                     .font(.headline).layoutPriority(1).accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: ReaderChrome.inset)
@@ -427,7 +399,7 @@ private struct CommentCollectionView: InspectorAppearance {
                         status.pickerStyle(.menu).fixedSize()
                     }
                 }
-                if state.loading || state.checkingFolder {
+                if state.loading {
                     ProgressView().controlSize(.small)
                         .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                         .accessibilityLabel(collectionString("comments"))
@@ -476,13 +448,8 @@ private struct CommentCollectionView: InspectorAppearance {
             }
             .padding(.horizontal, ReaderChrome.inset).padding(.bottom, ReaderChrome.gap)
         }
-        if state.questionError {
-            Label(flowString("unavailable"), systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.secondary).padding(.horizontal)
-        }
-        let questions = state.matchingQuestions
-        if visible.isEmpty && questions.isEmpty {
-            if state.loading || state.checkingFolder || state.message != nil || state.questionError {
+        if visible.isEmpty {
+            if state.loading || state.message != nil {
                 Spacer()
             } else if state.hasItems || !state.query.isEmpty || state.done {
                 ContentUnavailableView {
@@ -516,15 +483,6 @@ private struct CommentCollectionView: InspectorAppearance {
             }
         } else {
             List {
-                if !questions.isEmpty, let open = workspace?.onQuestion {
-                    Section(maintenanceString("folderQuestions")) {
-                        ForEach(questions) { question in TeamQuestionRow(item: question) { open(question) } }
-                    }
-                }
-                if !questions.isEmpty && !sections.isEmpty {
-                    Text(flowString("private")).font(.headline).foregroundStyle(.secondary).accessibilityAddTraits(
-                        .isHeader)
-                }
                 ForEach(sections) { group in
                     if let topic = group.topic, group.items.count == 1, let item = group.items.first,
                         item.note.topic == nil && item.note.acceptedSuggestion == nil

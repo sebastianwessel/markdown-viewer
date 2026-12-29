@@ -121,8 +121,12 @@ final class MarkdownWritingStyleTests: XCTestCase {
         let view = editor(source)
         let style = MarkdownWritingStyle()
         let caret = NSRange(location: source.utf16.count, length: 0)
+        style.foldsHeader = true
         style.apply(to: view, selection: caret, live: true, textSize: .standard)
         XCTAssertEqual(try attribute(.foregroundColor, "#", in: view) as NSColor, .clear)
+        XCTAssertEqual(try attribute(.foregroundColor, "**metadata", in: view) as NSColor, .clear)
+        let insideHeader = (source as NSString).range(of: "metadata")
+        style.apply(to: view, selection: insideHeader, live: true, textSize: .standard)
         for token in ["**metadata", #"\*escaped"#, "**example", "**sample"] {
             XCTAssertNotEqual(try attribute(.foregroundColor, token, in: view) as NSColor, .clear)
             XCTAssertFalse(
@@ -134,18 +138,25 @@ final class MarkdownWritingStyleTests: XCTestCase {
     }
 
     func testTaskAndQuoteStylesRespondToSameLengthAndStructuralEdits() throws {
-        let view = editor("- [x] Done\n> Quoted\n- More\nLast")
+        let view = editor("- [x] Done ~~obsolete~~\n> Quoted\n- More\nLast")
         let text = try XCTUnwrap(view.textStorage)
         let style = MarkdownWritingStyle()
         func refresh() {
             style.apply(to: view, selection: NSRange(location: text.length, length: 0), live: true, textSize: .large)
         }
         refresh()
-        XCTAssertEqual(try attribute(.strikethroughStyle, "Done", in: view) as Int, NSUnderlineStyle.single.rawValue)
+        XCTAssertTrue(try attribute(MarkdownWritingStyle.taskState, "x", in: view) as Bool)
+        XCTAssertNil(
+            text.attribute(.strikethroughStyle, at: text.mutableString.range(of: "Done").location, effectiveRange: nil))
+        XCTAssertEqual(
+            try attribute(.strikethroughStyle, "obsolete", in: view) as Int, NSUnderlineStyle.single.rawValue)
         XCTAssertGreaterThan((try attribute(.paragraphStyle, "Quoted", in: view) as NSParagraphStyle).headIndent, 0)
         XCTAssertGreaterThan((try attribute(.paragraphStyle, "More", in: view) as NSParagraphStyle).headIndent, 0)
         text.replaceCharacters(in: text.mutableString.range(of: "x"), with: " ")
         refresh()
+        XCTAssertEqual(text.attribute(MarkdownWritingStyle.taskState, at: 3, effectiveRange: nil) as? Bool, false)
+        XCTAssertEqual(
+            try attribute(.strikethroughStyle, "obsolete", in: view) as Int, NSUnderlineStyle.single.rawValue)
         XCTAssertNil(
             text.attribute(.strikethroughStyle, at: text.mutableString.range(of: "Done").location, effectiveRange: nil))
         text.replaceCharacters(in: NSRange(), with: "```\n")
@@ -244,6 +255,15 @@ final class MarkdownWritingStyleTests: XCTestCase {
                 }
                 if index < full.length { try check(source, [(NSRange(location: index, length: 1), "")]) }
             }
+        }
+    }
+
+    func testOrderedMarkerRenumberingAfterLocalAndStructuralChanges() throws {
+        for source in ["1. A\n1. B\n1. C\n1. D\n1. E", "1. A\n2. B\n3. C\n4. D\n5. E"] {
+            try check(source, [insertion("new ", before: "C", in: source)])
+            try check(source, [insertion("\n1. Next", before: "C", in: source)])
+            try check(source, [(NSRange(5..<10), "")])
+            try check(source, [(NSRange(0..<1), "8")])
         }
     }
 
@@ -382,9 +402,11 @@ final class MarkdownWritingStyleTests: XCTestCase {
                 try check(source, [((source as NSString).range(of: "---\n", options: .backwards), "")], live: live)
             }
         }
-        let filler = String(repeating: "Some *plain* prose.\n\n", count: 40)
-        let local = "---\ntitle: a\n---\n\n" + filler
-        XCTAssertLessThan(try check(local, [insertion("x", before: "Some", in: local)]), 200)
+        let header = "---\ntitle: a\n---\n"
+        let local = header + "\nSome *plain* prose.\n\nAnother paragraph.\n\nLast paragraph."
+        let restyled = try check(local, [insertion("x", before: "Some", in: local)])
+        XCTAssertLessThan(restyled, (local as NSString).range(of: "Last paragraph").location)
+        try check(local, [(NSRange(location: header.utf16.count, length: 1), "")])
     }
 
     func testListItemTakesInTheIndentedFenceBelowIt() throws {

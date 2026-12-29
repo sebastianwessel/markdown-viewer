@@ -540,7 +540,6 @@ final class EvidenceCanvasTests: XCTestCase {
             guard let target = try? ReaderWindow(root: atlas, document: url), let tab = target.window else {
                 return nil
             }
-            target.localReview.ready = { false }
             owner?.window?.addTabbedWindow(tab, ordered: .above)
             target.showWindow(nil)
             sibling = target
@@ -557,7 +556,7 @@ final class EvidenceCanvasTests: XCTestCase {
         let report = try XCTUnwrap(owner.reviewContent)
         let reportTitle = owner.visibleReviewTitle
         let pages = FolderReviewDetail(
-            model: review, item: issue, index: index, status: review.snapshot?.team.status(for: issue)
+            model: review, item: issue, index: index
         ).sources
         let open = try XCTUnwrap(pages.presentCanvas)
         XCTAssertTrue(open(pages))

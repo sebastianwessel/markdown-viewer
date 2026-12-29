@@ -1193,10 +1193,8 @@ extension GitHubReviewTests {
 
 extension GitHubReviewTests {
     @MainActor
-    func testReceiptsBelongOnlyToIncludedOriginalCommentsAndStoreNoWording() throws {
-        let suite = "Receipt." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testReceiptLinksBelongOnlyToIncludedOriginalCommentsForThisSession() throws {
+        let session = GitHubReviewReceipt.Session()
         let fixture = Fixture()
         let draft = try fixture.draft(comment: "Private thinking", intent: .note)
         let original = CommentItem(url: draft.url, note: draft.note, path: "guide.md")
@@ -1206,25 +1204,21 @@ extension GitHubReviewTests {
         copy.comment = "Share this question only"
         let outgoing = ReviewDraft(url: draft.url, note: copy, source: draft.source)
         for state in [GitHubReviewReceipt.State.unconfirmed, .pending, .sent] {
-            GitHubReviewReceipt.record(
+            session.record(
                 items: [original, excluded], sent: [outgoing], root: fixture.root, repository: "team/docs",
-                number: 42, state: state, review: 123, defaults: defaults)
+                number: 42, state: state, review: 123)
             let lookup = try XCTUnwrap(
-                GitHubReviewReceipt.latest(for: original, root: fixture.root, defaults: defaults))
+                session.latest(for: original, root: fixture.root))
             XCTAssertEqual(lookup.state, state)
             let suffix = state == .pending ? "/files" : state == .sent ? "#pullrequestreview-123" : ""
             XCTAssertEqual(lookup.url.absoluteString, "https://github.com/team/docs/pull/42" + suffix)
-            XCTAssertNil(GitHubReviewReceipt.latest(for: excluded, root: fixture.root, defaults: defaults))
+            XCTAssertNil(session.latest(for: excluded, root: fixture.root))
             let changed = CommentItem(url: draft.url, note: copy, path: "guide.md")
-            XCTAssertNil(GitHubReviewReceipt.latest(for: changed, root: fixture.root, defaults: defaults))
+            XCTAssertNil(session.latest(for: changed, root: fixture.root))
             XCTAssertNil(
-                GitHubReviewReceipt.latest(
-                    for: original, root: fixture.root.deletingLastPathComponent(), defaults: defaults))
+                session.latest(
+                    for: original, root: fixture.root.deletingLastPathComponent()))
         }
-        let data = try XCTUnwrap(defaults.persistentDomain(forName: suite)?.values.first as? Data)
-        let receipt = String(decoding: data, as: UTF8.self)
-        for secret in [copy.comment, draft.note.comment, "guide.md", fixture.current] {
-            XCTAssertFalse(receipt.contains(secret))
-        }
+        XCTAssertNil(GitHubReviewReceipt.Session().latest(for: original, root: fixture.root))
     }
 }

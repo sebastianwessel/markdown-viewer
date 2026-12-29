@@ -2,6 +2,10 @@
 "exploreSelection" = "Explore Selection";
 "selectionHelp" = "Ask your assistant about the selection and related passages. To check sources first, choose More (…) → Explore.";
 "selectionOnlyHelp" = "Ask your assistant to explain just the selected text. Explore won’t search other files.";
+"includeFolder" = "Include folder…";
+"explainWithFolder" = "Explain with folder";
+"folderHelp" = "Choose a folder containing %@. Your assistant will explain the selection in a new tab using the surrounding sentence and relevant passages from that folder.";
+"folderRequired" = "Choose a project folder containing %@.";
 "choosePassage" = "Select text and choose Explore beside it to ask for an explanation. To check sources first, choose More (…) → Explore.";
 "impact" = "Review Impact";
 "linked" = "Linked from this file";
@@ -53,3 +57,4 @@
 "includedPassages" = "%ld passages";
 "selectionOnly" = "This passage only";
 "restoreSources" = "Restore sources";
+"reviewSource" = "The Markdown contains more than the selection shows. Check the source before choosing Explain.";

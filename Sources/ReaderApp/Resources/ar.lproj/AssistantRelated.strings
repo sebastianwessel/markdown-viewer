@@ -30,3 +30,5 @@
 "localCheck" = "فحص على هذا الـ Mac";
 "localProgress" = "جارٍ الفحص على هذا الـ Mac…";
 "localResults" = "اقتراحات على هذا الـ Mac · %ld من %ld";
+"checkWith" = "مراجعة مع %@";
+"checkLinked" = "مراجعة مع صفحة مرتبطة";

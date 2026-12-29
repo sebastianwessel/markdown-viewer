@@ -115,7 +115,10 @@ final class DiscoverPaneTests: XCTestCase {
 
         func testAtlasOffersSettingsWithNoManualSearchOrSelection() async throws {
             let owner = try reader("product/clarity.md")
-            defer { owner.close() }
+            defer {
+                owner.close()
+                XCTAssertTrue(owner.reader.textView.string.isEmpty, "A closed Explore window must release its document")
+            }
             try prepareExploreProvider(owner)
             let list = try await inspect("timeout to 30", in: owner)
             for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }

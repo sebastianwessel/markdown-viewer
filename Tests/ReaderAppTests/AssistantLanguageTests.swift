@@ -49,7 +49,7 @@ final class AssistantLanguageTests: XCTestCase {
         let prompt = chat.prompt(
             AssistantConversation.Scope.document.summaryQuestion, scope: .document, provider: .onDevice,
             includeCitations: false, instructions: AssistantConversation.analysisInstructions(for: .onDevice))
-        let answer = try await AppleAssistant.analyze(prompt)
+        let answer = try await AppleAssistant.analyze(prompt, evidence: guide)
         let overview = try XCTUnwrap(answer.split(separator: "\n").first)
         print("Local overview", answer)
         XCTAssertEqual(NLLanguageRecognizer.dominantLanguage(for: String(overview)), .german)
@@ -133,6 +133,76 @@ final class AssistantLanguageTests: XCTestCase {
         }
         let summary = AssistantConversation.Scope.diff.summaryQuestion
         XCTAssertTrue(chat.prompt(summary, scope: .diff, provider: .onDevice).contains(policy))
+    }
+
+    func testGermanSelectionAnswerKeepsOriginalCitationAndLanguageRequestInThatConversation() throws {
+        let quote = "Si llueve, los músicos ensayan en el vestíbulo."
+        var chat = AssistantConversation(markdown: quote, diff: nil, selection: quote)
+        func selectionTurn(_ question: String) -> AssistantTurn {
+            AssistantTurn(
+                question: question, provider: .onDevice, scope: .selection, project: nil, replying: nil,
+                analyzing: false, focused: nil, exploring: false, requireCheckedEvidence: false)
+        }
+        let request = selectionTurn("Please reply in German from now on. Where do they rehearse if it rains?")
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: request, conversation: chat))
+        XCTAssertEqual(context.input.question, request.question)
+        XCTAssertEqual(context.input.passages, [quote])
+        let prose = "Bei Regen proben die Musiker in der Eingangshalle."
+        let reply = try context.render(.init(points: [.init(detail: "Probenort", sources: [1], answer: prose)]))
+        XCTAssertNotNil(try request.record(reply.text, in: &chat, coverage: reply.coverage))
+        let stored = try XCTUnwrap(chat.turns(scope: .selection, provider: .onDevice).first)
+        XCTAssertEqual(stored.answer, prose + " [1]")
+        let citation = try XCTUnwrap(stored.evidence.first)
+        XCTAssertTrue(citation.quote.utf8.elementsEqual(quote.utf8))
+        XCTAssertEqual((stored.answer as NSString).substring(with: citation.markerRange), "[1]")
+
+        let next = selectionTurn("Who rehearses there?")
+        let followup = try XCTUnwrap(AssistantEvidenceContext(turn: next, conversation: chat))
+        XCTAssertTrue(followup.input.history.contains(request.question))
+        XCTAssertTrue(followup.input.history.contains(quote))
+        chat.replaceSelection("Les choristes répètent dans la cour.")
+        let fresh = try XCTUnwrap(AssistantEvidenceContext(turn: next, conversation: chat))
+        XCTAssertEqual(fresh.input.language, AssistantLanguage.name)
+        XCTAssertTrue(fresh.input.history.isEmpty)
+    }
+
+    func testGermanReviewKeepsMultilingualEditsAndSourceRangesInTheirOriginalFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = ["fleurs.md", "reception.md"].map { folder.appendingPathComponent($0) }
+        let french = "De\u{301}poser les fleurs à l’entrée."
+        let japanese = "入口で花を受け取る。"
+        let originals = ["# 🌷 Livraison\r\n\r\n\(french)\r\n", "# 🌷 受け取り\n\n\(japanese)\n"]
+        for (file, original) in zip(files, originals) {
+            try Data(original.utf8).write(to: file)
+        }
+        let project = try XCTUnwrap(AssistantProject(files))
+        let reply = try XCTUnwrap(
+            AssistantReply(question: "Welcher Eingang ist gemeint?", anchor: french, canEdit: true))
+        let changes: [AssistantReply.Response.Change] = [
+            .init(
+                file: 2, before: japanese, after: "北口で花を受け取る。",
+                reason: "Die Abholung findet am Nordeingang statt."),
+            .init(
+                file: 1, before: french, after: "De\u{301}poser les fleurs à l’entrée nord.",
+                reason: "Auch die Lieferung geht zum Nordeingang."),
+        ]
+        let payload = AssistantReply.Response(summary: "Beide Anleitungen nennen den Nordeingang.", changes: changes)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        let review = try reply.review(json, answer: "Der Nordeingang.", source: project.source, project: project)
+        XCTAssertFalse(review.partial)
+        XCTAssertEqual(review.turn.evidence.count, changes.count)
+        for (item, change) in zip(review.turn.evidence, changes) {
+            let (file, range) = try XCTUnwrap(project.resolve(item))
+            XCTAssertEqual(file, files[change.file - 1])
+            let original = (originals[change.file - 1] as NSString).substring(with: range)
+            XCTAssertTrue(original.utf8.elementsEqual(change.before.utf8))
+            let proposal = try XCTUnwrap(review.turn.proposals[item.number])
+            XCTAssertTrue(proposal.utf8.elementsEqual(change.after.utf8))
+            XCTAssertTrue(review.turn.answer.contains(change.reason))
+        }
     }
 
     func testLocalizedFindingUsesVerbatimSourceForReplyAndRejectsTranslatedCitation() throws {

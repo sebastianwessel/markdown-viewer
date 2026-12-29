@@ -139,7 +139,6 @@ struct FolderAmendment: Sendable {
         guard let current = index.issues.first(where: { $0.id == item.id && $0.fingerprint == item.fingerprint }),
             current.source.sameSource(as: item.source),
             current.related.elementsEqual(item.related, by: { $0.sameSource(as: $1) }),
-            index.team.status(for: current) == nil,
             let fresh = FolderAmendment(current, in: index),
             let replacement = fresh.replacement(for: response),
             self.replacement(for: response)?.utf8.elementsEqual(replacement.utf8) == true,

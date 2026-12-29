@@ -38,6 +38,8 @@
 "bullet" = "Lista con viñetas";
 "numbered" = "Lista numerada";
 "task" = "Lista de tareas";
+"completeTasks" = "Completar las tareas seleccionadas";
+"reopenTasks" = "Reabrir las tareas seleccionadas";
 "completeTask" = "Marcar tarea como completada";
 "reopenTask" = "Marcar tarea como pendiente";
 "quote" = "Bloque de cita";

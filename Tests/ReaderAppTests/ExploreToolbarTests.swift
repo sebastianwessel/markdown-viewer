@@ -41,8 +41,6 @@ final class ExploreToolbarTests: XCTestCase {
         let file = folder.appendingPathComponent("Venue.md")
         try Data("# Venue\n\n\(phrase)\n".utf8).write(to: file)
         let owner = try folderAccess ? ReaderWindow(root: folder, document: file) : ReaderWindow(url: file)
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
 
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")

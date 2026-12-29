@@ -295,6 +295,10 @@
                 project: project, check: { threadCurrent })
             try await waitForState { chat.proposalReview != nil }
             let review = try XCTUnwrap(chat.proposalReview)
+            // This verified discussion does not grant ordinary editing rights in a PR preview.
+            XCTAssertFalse(chat.allowsProposals)
+            XCTAssertTrue(chat.analysis.canReviewEdit(at: 0))
+            XCTAssertFalse(chat.analysis.canAdjust(0))
             XCTAssertEqual(Set(review.files.map(\.id)), [page, companion])
             XCTAssertTrue(siblings.isEmpty)
             let selection = review.selected

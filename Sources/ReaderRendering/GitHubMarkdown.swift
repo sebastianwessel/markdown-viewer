@@ -223,3 +223,54 @@ package enum GitHubAlert: String, CaseIterable, Sendable {
         }
     }
 }
+
+extension MarkdownSourceLines {
+    /// Resolve parser offsets the same way for displayed text and editable syntax.
+    mutating func inlinePosition(
+        for run: AttributedString.Runs.Run, content: @autoclosure () -> String, in source: String,
+        after cursor: String.Index, table: Bool, followsBreak: inout Bool,
+        continuation: inout (line: Int, offset: Int)?
+    ) -> AttributedString.MarkdownSourcePosition? {
+        defer { followsBreak = !(run.inlinePresentationIntent ?? []).intersection([.softBreak, .lineBreak]).isEmpty }
+        guard let position = run.markdownSourcePosition else { return nil }
+        if position.startLine == 0 {
+            return Self.followingText(in: source, content(), at: cursor, until: source.endIndex).flatMap(self.position)
+        }
+        if table { return tablePosition(position) }
+        if followsBreak { continuation = continuationOffset(for: content(), at: position, after: cursor) }
+        guard let continuation, position.startLine == continuation.line, position.endLine == continuation.line
+        else { return position }
+        return .init(
+            startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
+            endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
+    }
+
+    static func autolinkRange(
+        in source: String, for run: AttributedString.Runs.Run, text: String, cursor: String.Index,
+        excluding removed: [Range<String.Index>] = [], until end: String.Index? = nil
+    ) -> Range<String.Index>? {
+        // Foundation supplies the extended autolink URL, but www and email runs can
+        // lack source positions entirely. Only infer offsets for an actual autolink.
+        guard let link = run.link, !text.isEmpty,
+            [text, "http://" + text, "mailto:" + text].contains(link.absoluteString),
+            run.markdownSourcePosition == nil
+        else { return nil }
+        var next = cursor
+        let limit = end ?? source.endIndex
+        while next < limit, let match = source[next..<limit].range(of: text, options: .literal) {
+            guard let skipped = removed.first(where: { $0.contains(match.lowerBound) }) else { return match }
+            next = skipped.upperBound
+        }
+        return nil
+    }
+
+    static func followingText(in source: String, _ text: String, at cursor: String.Index, until end: String.Index)
+        -> Range<String.Index>?
+    {
+        let rest = source.utf8[cursor...]
+        guard !text.isEmpty, cursor <= end, rest.starts(with: text.utf8),
+            let last = rest.index(cursor, offsetBy: text.utf8.count, limitedBy: end)
+        else { return nil }
+        return cursor..<last
+    }
+}

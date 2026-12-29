@@ -19,7 +19,7 @@
 "Change" = "変更";
 "Preserve" = "維持";
 "Comment type" = "コメントの種類";
-"For your eyes only. Excluded from reviews." = "自分だけに表示され、レビューには含まれません。";
+"For your eyes only. Excluded from reviews." = "このメモは自分だけに表示され、終了時に消えます。";
 "Ask for clarification in your review." = "レビューで説明を求めます。";
 "Describe the change you want to see." = "希望する変更内容を説明します。";
 "Explain what should stay as it is." = "そのまま残したい内容を説明します。";
@@ -40,4 +40,5 @@
 "Finding open requests…" = "未解決の依頼を検索中…";
 "No other open requests in this folder." = "このフォルダにほかの未解決の依頼はありません。";
 "prepareHelp" = "未解決のコメントを選んでフィードバックとして共有します。";
-"historyHelp" = "引き渡し時の保存内容と比較して、対応済みの依頼を確認します。";
+"historyHelp" = "このセッションの引き継ぎと比較します。";
+"Import Earlier Private Notes" = "以前の非公開メモを読み込む";

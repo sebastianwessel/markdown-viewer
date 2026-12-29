@@ -36,8 +36,6 @@ final class ReaderAssistantSessionTests: XCTestCase {
         try Data((phrase + "\n\nProduction only.").utf8).write(to: second)
         let owner = try ReaderWindow(root: root, document: first)
         defer { owner.close() }
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1200, height: 720))

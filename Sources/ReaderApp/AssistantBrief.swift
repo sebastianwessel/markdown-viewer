@@ -9,7 +9,7 @@ func briefString(_ key: String) -> String {
 /// so a view reorder cannot move a checkmark or edit to another quotation.
 struct AssistantBrief {
     enum Group: String, CaseIterable {
-        case conflicts, risks, questions, proposals, tasks, decisions, updates, facts
+        case conflicts, risks, questions, proposals, tasks, decisions, updates, facts, handled
     }
 
     struct Section: Identifiable {
@@ -44,9 +44,16 @@ struct AssistantBrief {
     let sections: [Section]
     var order: [Int] { sections.flatMap(\.indices) }
 
-    init(items: [AssistantFindings.Item], corrections: Set<Int>) {
+    init(
+        items: [AssistantFindings.Item], corrections: Set<Int>,
+        handled: Set<Int> = [], awaitingProposal: Set<Int> = []
+    ) {
         let grouped = Dictionary(grouping: items.indices) { index -> Group in
             let item = items[index]
+            if handled.contains(index) { return .handled }
+            // The question and its sources remain available as context, but
+            // only the proposed solution needs a decision at this point.
+            if awaitingProposal.contains(index) { return .facts }
             if corrections.contains(index) || item.replacement != nil { return .proposals }
             switch item.kind {
             case .conflict: return .conflicts
@@ -74,6 +81,14 @@ extension AssistantOverview {
     var brief: AssistantBrief {
         AssistantBrief(items: findings.items, corrections: Set(knowledgeFixes.keys))
     }
+
+    /// Keep the original reading order for advancing after a decision. Only
+    /// the displayed sections move completed cards out of the open groups.
+    var displayedBrief: AssistantBrief {
+        AssistantBrief(
+            items: findings.items, corrections: Set(knowledgeFixes.keys), handled: Set(status.keys),
+            awaitingProposal: Set(visible.filter { pendingProposal(for: findings.items[$0]) != nil }))
+    }
 }
 
 /// The context is supplied only by the window that owns this conversation.
@@ -83,12 +98,12 @@ struct AssistantBriefContext {
     var project: AssistantProject?
     var showFiles: (() -> Void)?
     let close: () -> Void
+    var recheck: (() -> Void)? = nil
 }
 
 struct AssistantBriefHeader: View {
     let context: AssistantBriefContext
     @ObservedObject var model: AssistantOverview
-    let order: [Int]
 
     var body: some View {
         let heading = VStack(alignment: .leading, spacing: 2) {
@@ -109,7 +124,10 @@ struct AssistantBriefHeader: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     heading
-                    controls.frame(maxWidth: .infinity, alignment: .trailing)
+                    ViewThatFits(in: .horizontal) {
+                        controls
+                        controls.labelStyle(.iconOnly)
+                    }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .padding(.horizontal, ReaderChrome.inset).padding(.vertical, ReaderChrome.gap)
@@ -118,22 +136,51 @@ struct AssistantBriefHeader: View {
     }
 
     private var controls: some View {
-        let position = order.firstIndex(of: model.selection)
+        let count = model.openCountLabel
         return HStack(spacing: ReaderChrome.gap) {
+            if !model.stale, let page = model.linkedPages.first {
+                if model.linkedPages.count == 1 {
+                    Button(relatedString("checkWith", page), systemImage: "doc.badge.plus") {
+                        model.onCheckLink?(page)
+                    }
+                    .lineLimit(1).truncationMode(.middle).help(page)
+                } else {
+                    Menu(relatedString("checkLinked"), systemImage: "doc.badge.plus") {
+                        ForEach(model.linkedPages, id: \.self) { name in
+                            Button(relatedString("checkWith", name)) { model.onCheckLink?(name) }
+                        }
+                    }
+                    .fixedSize()
+                }
+            }
             if let showFiles = context.showFiles {
                 Button(sidebarString("Changed files"), systemImage: "doc.on.doc", action: showFiles)
                     .labelStyle(.iconOnly)
                     .help(sidebarString("Changed files"))
                     .disabled(model.stale || model.briefBusy)
             }
-            if let position, order.count > 1 {
-                Text(String(format: overviewString("position"), position + 1, order.count))
+            if model.stale, let recheck = context.recheck {
+                Button(briefString("recheck"), systemImage: "arrow.clockwise", action: recheck)
+                    .help(briefString("recheck"))
+                    .disabled(model.briefBusy)
+            } else if !count.isEmpty {
+                Text(verbatim: count)
                     .font(.body).monospacedDigit().foregroundStyle(.secondary)
                     .lineLimit(1).fixedSize()
-                ControlGroup {
-                    step(position - 1, title: overviewString("previous"), symbol: "chevron.up")
-                    step(position + 1, title: overviewString("next"), symbol: "chevron.down")
-                }.fixedSize()
+            }
+            if model.nextOpen != nil {
+                let contextOnly = model.aiTotal == 0
+                let next =
+                    contextOnly
+                    ? overviewString("next")
+                    : briefString(model.isOpen(model.selection) ? "skip" : "nextOpen")
+                HStack(spacing: ReaderChrome.gap) {
+                    if model.previousOpen != model.nextOpen {
+                        let previous = contextOnly ? overviewString("previous") : briefString("previousOpen")
+                        step(previous: true, title: previous).labelStyle(.iconOnly)
+                    }
+                    step(previous: false, title: next)
+                }.fixedSize().disabled(model.briefBusy)
             }
             Button(action: context.close) {
                 Image(systemName: "xmark")
@@ -146,13 +193,10 @@ struct AssistantBriefHeader: View {
         .fixedSize()
     }
 
-    private func step(_ position: Int, title: String, symbol: String) -> some View {
-        var available: Bool { order.indices.contains(position) && !model.stale && !model.briefBusy }
-        return Button(title, systemImage: symbol) {
-            guard available else { return }
-            model.go(to: order[position])
-        }
-        .labelStyle(.iconOnly).help(title)
-        .disabled(!available)
+    private func step(previous: Bool, title: String) -> some View {
+        let revision = model.revision
+        return Button(title, systemImage: previous ? "chevron.up" : "chevron.down") {
+            model.stepOpen(previous: previous, revision: revision)
+        }.help(title)
     }
 }

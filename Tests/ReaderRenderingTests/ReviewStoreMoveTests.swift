@@ -13,6 +13,10 @@ final class ReviewStoreMoveTests: XCTestCase {
     private var destination: ReviewStore { ReviewStore(pinnedDocument: new, directory: directory) }
     private let note = ReviewNote(anchor: .document, comment: "Needs a map", isDocument: true)
 
+    override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
     override func tearDownWithError() throws {
         try FileManager.default.removeItem(at: root)
     }
@@ -50,24 +54,18 @@ final class ReviewStoreMoveTests: XCTestCase {
             }
         ) { XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteFileExists) }
         XCTAssertEqual(try original.load(), [note])
-        XCTAssertEqual(
-            try FileManager.default.contentsOfDirectory(atPath: directory.path), [original.url.lastPathComponent])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
-    func testRenameCannotOverwriteExistingOrUnexpectedDestinationNotes() throws {
+    func testRenameCannotOverwriteExistingDestinationNotes() throws {
         let other = ReviewNote(anchor: .document, comment: "Other document", isDocument: true)
         try original.update { $0 = [note] }
         try destination.update { $0 = [other] }
         XCTAssertThrowsError(try original.moveDocument(to: new) { XCTFail("Occupied destination") }) {
             XCTAssertEqual($0 as? ReviewStore.MoveFailure, .occupied)
         }
-        let stored = try Data(contentsOf: destination.url)
-        try destination.update { $0 = [] }
-        XCTAssertThrowsError(try original.moveDocument(to: new) { try stored.write(to: destination.url) }) {
-            XCTAssertEqual($0 as? ReviewStore.MoveFailure, .cleanup)
-        }
         XCTAssertEqual(try original.load(), [note])
         XCTAssertEqual(try destination.load(), [other])
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 }

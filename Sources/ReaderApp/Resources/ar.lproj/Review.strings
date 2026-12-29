@@ -19,7 +19,7 @@
 "Change" = "تغيير";
 "Preserve" = "إبقاء";
 "Comment type" = "نوع التعليق";
-"For your eyes only. Excluded from reviews." = "تراها أنت فقط. تُستبعد من المراجعات.";
+"For your eyes only. Excluded from reviews." = "لا يراها سواك. تُحذف عند إنهاء التطبيق.";
 "Ask for clarification in your review." = "اطلب توضيحًا في مراجعتك.";
 "Describe the change you want to see." = "صِف التغيير المطلوب.";
 "Explain what should stay as it is." = "اشرح ما يجب إبقاؤه كما هو.";
@@ -40,4 +40,5 @@
 "Finding open requests…" = "جارٍ البحث عن طلبات مفتوحة…";
 "No other open requests in this folder." = "لا توجد طلبات مفتوحة أخرى في هذا المجلد.";
 "prepareHelp" = "اختر التعليقات المفتوحة لمشاركتها كملاحظات.";
-"historyHelp" = "قارن الملفات بتسليم محفوظ لمعرفة الطلبات التي عولجت.";
+"historyHelp" = "مقارنة مع تسليم من هذه الجلسة.";
+"Import Earlier Private Notes" = "استيراد الملاحظات الخاصة السابقة";

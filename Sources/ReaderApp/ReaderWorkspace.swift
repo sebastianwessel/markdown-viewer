@@ -39,21 +39,6 @@ extension ReaderWindow {
         let view = commentsWorkspace
         let firstComment = firstCommentFromWork
         view.onBack = { [weak self] in self?.showWorkspace(.work) }
-        if let scope = knowledgeScope {
-            view.loadQuestions = { [weak self, knowledgeSession] in
-                guard self?.knowledgeScope == scope else { throw CancellationError() }
-                let questions = try await knowledgeSession.questions(in: scope.root, authorizedBy: scope.grant)
-                guard self?.knowledgeScope == scope else { throw CancellationError() }
-                return questions
-            }
-            view.onQuestion = { [weak self] record in
-                guard let self, self.knowledgeScope == scope else { return }
-                self.showFolderQuestions(record)
-            }
-        } else {
-            view.loadQuestions = nil
-            view.onQuestion = nil
-        }
         view.onSuggestion =
             knowledgeRoot != nil && reviewDestination == .local ? { [weak self] in self?.resumeSuggestion($0) } : nil
         view.onShow = { [weak self] in self?.followComment($0, action: .show) }

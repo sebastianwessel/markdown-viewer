@@ -74,4 +74,4 @@
 "copy" = "Nachricht kopieren";
 "other" = "Diese Textstelle wurde in beiden Versionen geändert.";
 "checkTogether" = "Gemeinsame Fassung prüfen";
-"private" = "Deine Auswahl bleibt auf diesem Mac, bis du sie teilst.";
+"private" = "Die Auswahl gilt nur für diese Prüfung.";

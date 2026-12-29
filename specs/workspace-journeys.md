@@ -2,9 +2,34 @@
 
 [Reader contract](reader.md#work-comments-and-pull-requests) · [Verification](verification.md#native-comment-workspace)
 
+## What lasts between sessions
+
+Keep decisions in the documents. Git records their history. GitHub owns PR conversations and their resolution. A private comment lasts until quit. Only feedback sent to GitHub survives as a shared comment.
+
+```mermaid
+flowchart TD
+    Open[Open document or PR] --> Read[Read current files and revisions]
+    Read --> Work[Review, analyze or comment]
+    Work --> Check{Sources still current?}
+    Check -->|Changed| Refresh[Pause affected actions and show what changed]
+    Refresh --> Read
+    Check -->|Yes| Decide{What should last?}
+    Decide -->|Private| Session[Keep in this session]
+    Decide -->|Document change| SaveDoc[Review and save the edit]
+    SaveDoc --> Commit[Review changes and commit in Git]
+    Decide -->|PR feedback| Post[Review and send to GitHub]
+    Commit & Post --> Read
+    Session -->|Quit| End[Release private work]
+```
+
+- **Stay in context.** Returning to an open review preserves its conversation and progress. Check the actual evidence again on return and before action. A new review starts fresh. Never repeat an AI request just because a file changed.
+- **Hand off deliberately.** Turn a finding into a prefilled private question. Select comments under **This session** and prepare PR feedback. Review the text and destination before sending. GitHub attributes the message to the signed-in account.
+- **Start fresh.** Keep private notes, indexes, assistant results, review baselines, responses and decisions in memory. Read project files and PR messages from their owners. Earlier private records stay untouched and require an explicit import for notes.
+- **Protect work in transit.** Settings, access grants, recent locations and navigation preferences can survive quitting. Keep the recovery data needed to reconcile an interrupted publication with the server. A pending transfer is never evidence that a PR is up to date.
+
 ## Following one decision
 
-Start with a saved or draft passage. Keep the question, verified sources, person, project and audience visible at each handoff. A local note, a discussion file and a GitHub reply have different audiences. A saved file does not establish delivery. Keep a person in charge of sharing and publication. A role belongs to the review and account even after opening another tab.
+Start with a saved or draft passage. Keep the question, verified sources, person, project and audience visible at each handoff. A private note and a GitHub reply have different audiences. A saved file does not establish delivery. Keep a person in charge of sharing and publication. A role belongs to the review and account even after opening another tab.
 
 A question can require several answers and affect multiple files. Preserve prior answers within the approved scope. Proposals identify unmatched passages before approval. Keep the approved drafts together, validate each revision again at save and offer a focused check. An interrupted or uncertain send must be reconciled before repeating it.
 
@@ -141,7 +166,7 @@ flowchart TD
 
 ### What ships in the native implementation
 
-1. **Capture as you read.** Select text and choose **Comment**, or keep a question from an Assistant finding. Save it locally and continue reading. A question can stand on its own. Existing saved passages retain their original anchors.
+1. **Capture as you read.** Select text and choose **Comment**, or keep a question from an Assistant finding. Keep it for this session and continue reading. A question can stand on its own. Existing saved passages retain their original anchors.
 2. **Work through the collection.** Open **Comments** from the toolbar or Go. Search the folder you explicitly opened, or work on the current document alone. Open a source, explore the passage, revise the comment or work on the file. The inspector’s Notes view follows just the current file. In Comments, switch between the local collection and a loaded PR.
 3. **Choose the questions that belong together.** Select one or several and choose **Ask Assistant**. The app checks the selected comments and saved documents. The Assistant receives file references, quotes, authorship where known and the chosen messages. Check each proposed before and after. Keep, refine or undo the resulting drafts. An older version, an unresolved source or another person’s PR needs inspection before a local edit.
 4. **Publish the right thing.** To ask the team on an existing PR, prepare a separate outgoing copy from Comments. To send changes, save the chosen drafts, open **Pull Requests** and review the files for a new request or update. The overview reuses the working copy shown in Files. A different branch’s changes cannot supply that list. Inspect the complete diff for unrelated edits.
@@ -202,8 +227,8 @@ An explicit question uses only the chosen conversation and eligible evidence. Ap
 
 | Record | Authority | How it connects |
 | --- | --- | --- |
-| Private comment or unsent draft | Local profile, project and account | Keep durable local drafts. Share only an explicitly prepared copy. Preserve the private original and attach a delivery link after confirmation. |
-| Team decision that should survive a PR | The reviewed Markdown in Git | Prefer the corrected instruction or an existing decision record. Use the existing optional team question format for open issues that need to travel with the repository. Preview the file and audience. No automatic chat transcripts. |
+| Private comment or unsent draft | Current session, project and account | Keep private drafts in memory. Share only an explicitly prepared copy. Preserve the private original and attach a delivery link after confirmation. |
+| Team decision that should survive a PR | The reviewed Markdown in Git | Update the relevant instruction or existing decision record. Keep the conversation on GitHub. |
 | Review and discussion | The GitHub request and its messages | Load line threads, review bodies and general conversation. Bind author, reply and delivery IDs to the correct repository and PR. Keep gaps visible. |
 | Proposed or saved correction | Editor, working file, then verified Git revisions | Link each affected passage to the originating comments. Saving, publishing, verifying and resolving are independent events. |
 | AI interpretation | A single attributed turn and its checked sources | Keep it private until someone chooses the exact outgoing text. Invalidate proposed actions on changed evidence. |
@@ -228,7 +253,7 @@ flowchart TD
 
 ## Staying in sync without taking over
 
-- **Three independent records.** Keep private work with the person and project, including recovery of their notes and unsent drafts on their Mac. Identify the shared request by host, repository and PR number. Key private review progress by account and request. Pin each reviewed version to its actual base and head. File visits and sending comments never advance a checkpoint.
+- **Three independent records.** Keep private work within the current session and project. Identify the shared request by host, repository and PR number. Key private review progress by account and request. Pin each reviewed version to its actual base and head. File visits and sending comments never advance a checkpoint.
 - **Refresh at useful moments.** Reconcile authorized sources locally on save, undo and return. Refresh an authorized review on open, return and confirmed writes, coalescing redundant checks. Respect offline and manual refresh settings. Keep the last known state with its time and coverage. New replies or changed sources get one quiet update on that review. Never move the reader, overwrite an editor, change branch or silently ask a model.
 - **Recheck only what changed.** Invalidate a suggestion if its text, definition, relevant reply or target changed. Show the previous and current evidence together. Keep the draft and require a fresh look before reuse. Hold back the affected item while other responses can proceed. Show coverage for inline comments, overall reviews and general discussion separately when incomplete.
 - **Distinguish delivery.** Use “Only on this Mac”, “Pending on GitHub”, “Sent” and “Resolved” for the corresponding facts. An accepted edit can still be unsaved. A commit can exist before a push succeeds. If the push succeeds and a reply fails, retry just the reply. Verify uncertain delivery before retrying. Never infer agreement from a push.
@@ -442,11 +467,11 @@ Use navigation history for visits and tabs for work worth returning to. The user
 | Sequence | Reuse and simplify | Verify from the user’s seat |
 | --- | --- | --- |
 | 1 · One local conversation | Extend `ReviewNote`, `ReviewStore`, `ReviewCaptureContext` and `CommentSheet`. Migrate existing highlights privately. Replace Notes and the collection with one Comments model filtered by passage, document or project. | Start with one standalone file offline. Add two different questions to the same sentence. Edit during capture. Restart and return to the correct passages. Test keyboard, VoiceOver and private text on disk. |
-| 2 · One team view | Feed existing `TeamQuestions` and `PullReviewReport` records to that model. Keep `PullRequestWorkspace` for lookup. Reuse `PullReplySession` with shared draft and write tracking across windows. Fetch review summaries, general and inline comments separately. | Load two PRs with the same head. Receive a summary-only question. Partially load one conversation. Check concurrent replies, changed identity, revoked access, offline history and pending versus submitted delivery. |
+| 2 · One team view | Use `PullReviewReport` for shared feedback. Keep `PullRequestWorkspace` for lookup. Reuse `PullReplySession` with shared draft and write tracking across windows. Fetch review summaries, general and inline comments separately. | Load two PRs with the same head. Receive a summary-only question. Partially load one conversation. Check concurrent replies, changed identity, revoked access, offline history and pending versus submitted delivery. |
 | 3 · Assisted decisions | Reuse `AssistantConsent`, exact evidence assembly, `ReviewDiscussion` and the paper canvas. Build an approved selection per thread. Add an attributed contribution on request. Route proposed actions through `ReviewDestination`. | Verify the actual payload contains no neighboring private message or unrelated PR. Change a definition without touching the target. Reject stale actions, keep the draft, avoid false agreement, then exercise refusal and provider changes. |
 | 4 · Publish and return | Keep the editor, full-file comparison and publication checks. Connect resulting confirmed messages, revisions and changed paths back to the original comments. Retain the reader’s place. | Accept an edit, rewrite another, send a reply without changing text. Exclude a file and an overlapping edit. Fail after push, recover without repeating it and compare with the reviewer’s own checkpoint. |
 | 5 · Retire duplicates | Update the native guide, menus, commands, translations and MD-REVIEW-PRIVATE, MD-REVIEW-COMMENT-MODES, MD-REVIEW-PR, MD-REVIEW-PULL, MD-REVIEW-ASSISTANT, MD-CONNECTED-REVIEW and MD-KNOWLEDGE before retiring old entry points. | Compare with current flows on Atlas and unfamiliar multilingual projects. Test whether first-time readers can identify the audience, locate an unsent reply, decline a change, recover their place and explain who still needs to act. |
 
-**Identity and recovery.** Give a local thread a stable ID. A remote record carries host, repository, PR, source kind and server ID. Store messages separately with author identity, delivery receipts and links to immutable evidence including side, path, revision, exact quote and range. One decision can reference several files and reviews. One line can have several discussions. Never merge by matching text, position or commit alone. Check the expected version on apply, resolution, reopen and undo. Reconcile ambiguous results with server state before repeating an operation.
+**Identity and recovery.** Give a private thread an ID for this session. A remote record carries host, repository, PR, source kind and server ID. Read messages with author identity and match delivery receipts to immutable evidence including side, path, revision, exact quote and range. One decision can reference several files and reviews. One line can have several discussions. Never merge by matching text, position or commit alone. Check the expected version on apply, resolution, reopen and undo. Reconcile ambiguous results with server state before repeating an operation.
 
 **Judgment to test.** Writing a comment can cost more than a single bookmark click. Observe whether people abandon capture while reading. Try a short, editable question from an existing finding and rapid keyboard entry. Keep ordinary saving and direct editing available. If people cannot distinguish private work from a team message, revise the audience and send controls before adding more automation.

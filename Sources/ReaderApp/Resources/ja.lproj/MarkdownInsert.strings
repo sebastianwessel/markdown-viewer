@@ -50,3 +50,9 @@
 "Header %ld" = "見出し%ld";
 "Row %ld, column %ld" = "%ld行%ld列";
 "Title (optional)" = "タイトル（任意）";
+"Code Block" = "コードブロック";
+"Language" = "言語";
+"Code" = "コード";
+"Check the language name." = "言語名を確認してください。";
+"Edit Code Block…" = "コードブロックを編集…";
+"Edit Diagram…" = "図を編集…";

@@ -19,7 +19,7 @@
 "Change" = "更改";
 "Preserve" = "保留";
 "Comment type" = "评论类型";
-"For your eyes only. Excluded from reviews." = "仅你可见，不会纳入审查。";
+"For your eyes only. Excluded from reviews." = "笔记仅自己可见，退出时清除。";
 "Ask for clarification in your review." = "在审查中请求澄清。";
 "Describe the change you want to see." = "描述希望进行的更改。";
 "Explain what should stay as it is." = "说明应保留的内容。";
@@ -40,4 +40,5 @@
 "Finding open requests…" = "正在查找未解决的请求…";
 "No other open requests in this folder." = "此文件夹中没有其他未解决的请求。";
 "prepareHelp" = "选择未解决的评论作为反馈共享。";
-"historyHelp" = "将文件与已存储的交接版本比较，查看哪些请求已处理。";
+"historyHelp" = "与本次会话的交接内容比较。";
+"Import Earlier Private Notes" = "导入以前的私人笔记";

@@ -75,7 +75,7 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(Set(try store.load().map(\.id)), Set(notes.map(\.id)))
     }
 
-    func testPrivateRoundTripAndCorruptFilePreservation() throws {
+    func testSessionSharesCommentsAcrossWindowsWithoutWritingAndStartsEmptyAfterRestart() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -87,9 +87,74 @@ final class ReviewNoteTests: XCTestCase {
         try store.update { $0.append(note) }
         XCTAssertEqual(try store.load(), [note])
         XCTAssertEqual(try String(contentsOf: md, encoding: .utf8), "Try this")
-        try Data("invalid".utf8).write(to: store.url)
-        XCTAssertThrowsError(try store.update { $0 = [] })
-        XCTAssertEqual(try Data(contentsOf: store.url), Data("invalid".utf8))
+        let directory = root.appendingPathComponent("private")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        XCTAssertEqual(try ReviewStore(document: md, directory: directory).load(), [note])
+        XCTAssertTrue(try ReviewStore(document: md, directory: directory, session: .init()).load().isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["notes.md"])
+    }
+
+    func testAtomicSaveKeepsNotesButReplacingTheProjectFolderDoesNot() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let project = root.appendingPathComponent("Guide")
+        try manager.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let file = project.appendingPathComponent("Cover.md")
+        try Data("Policy".utf8).write(to: file)
+        let original = ReviewStore(document: file)
+        let note = ReviewNote(anchor: .document, comment: "For the first project only", isDocument: true)
+        try original.update { $0 = [note] }
+        try Data("Updated policy".utf8).write(to: file, options: .atomic)
+        XCTAssertEqual(try ReviewStore(document: file).load(), [note])
+        let first = root.appendingPathComponent("First")
+        try manager.moveItem(at: project, to: first)
+        try manager.createDirectory(at: project, withIntermediateDirectories: false)
+        try Data("Updated policy".utf8).write(to: file)
+        let replacement = ReviewStore(document: file)
+        XCTAssertThrowsError(try original.load())
+        XCTAssertThrowsError(try original.update { $0.removeAll() })
+        XCTAssertTrue(try replacement.load().isEmpty)
+        XCTAssertTrue(try ReviewStore.documents(in: project).isEmpty)
+        let other = ReviewNote(anchor: .document, comment: "Second project", isDocument: true)
+        try replacement.update { $0 = [other] }
+        XCTAssertEqual(try ReviewStore(document: file).load(), [other])
+        try manager.removeItem(at: project)
+        try manager.moveItem(at: first, to: project)
+        XCTAssertEqual(try original.load(), [note])
+        XCTAssertEqual(try ReviewStore.documents(in: project), [file])
+    }
+
+    func testEarlierPrivateNotesRequireExplicitImportAndRemainUntouched() throws {
+        struct Legacy: Encodable {
+            let path: String
+            let notes: [ReviewNote]
+        }
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent("private")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let document = root.appendingPathComponent("Policy.md")
+        try "Policy".write(to: document, atomically: true, encoding: .utf8)
+        let store = ReviewStore(document: document, directory: directory)
+        let earlier = ReviewNote(anchor: .document, comment: "From a previous version", isDocument: true)
+        let current = ReviewNote(anchor: .document, comment: "For this session", isDocument: true)
+        let legacy = try JSONEncoder().encode(Legacy(path: document.path, notes: [earlier]))
+        try legacy.write(to: store.url)
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertTrue(try ReviewStore.documents(in: root, directory: directory).isEmpty)
+        try store.update { $0 = [current] }
+        XCTAssertEqual(try store.importEarlierNotes(), [current, earlier])
+        try store.update { $0[1].comment = "Edited" }
+        XCTAssertEqual(try store.importEarlierNotes().map(\.comment), ["For this session", "Edited"])
+        try store.update { $0.removeAll() }
+        XCTAssertEqual(try Data(contentsOf: store.url), legacy)
+        let invalid = try JSONEncoder().encode(Legacy(path: "Another file", notes: [earlier]))
+        try invalid.write(to: store.url)
+        XCTAssertThrowsError(try store.importEarlierNotes())
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: store.url), invalid)
     }
 
     func testRemainingCopyOfRemovedPassageCannotStealItsNote() throws {
@@ -137,7 +202,7 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertNotEqual(snapshot.url, store.url)
         XCTAssertTrue(try snapshot.load().isEmpty)
         XCTAssertEqual(try ReviewStore.documents(in: repo, directory: directory), [original.resolvingSymlinksInPath()])
-        XCTAssertEqual(try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
+        XCTAssertFalse(fm.fileExists(atPath: directory.path))
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: nested.path), ["guide.md"])
         try store.update { $0.removeAll() }
         XCTAssertFalse(fm.fileExists(atPath: store.url.path))
@@ -145,11 +210,12 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(try other.load(), [general])
     }
 
-    func testBrokenRecordDoesNotHideAnotherFoldersNotes() throws {
+    func testBrokenLegacyRecordDoesNotBlockSessionComments() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appendingPathComponent("one")
         let directory = root.appendingPathComponent("private")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let valid = ReviewStore(document: first.appendingPathComponent("guide.md"), directory: directory)
         let broken = ReviewStore(document: root.appendingPathComponent("two/guide.md"), directory: directory)
         let note = ReviewNote(anchor: .document, comment: "Review", isDocument: true)
@@ -157,8 +223,11 @@ final class ReviewNoteTests: XCTestCase {
         try Data("invalid".utf8).write(to: broken.url)
         XCTAssertEqual(
             try ReviewStore.documents(in: first, directory: directory).map(\.lastPathComponent), ["guide.md"])
-        XCTAssertThrowsError(try broken.load())
-        XCTAssertThrowsError(try broken.update { $0.removeAll() })
+        XCTAssertThrowsError(try broken.importEarlierNotes())
+        XCTAssertTrue(try broken.load().isEmpty)
+        try broken.update { $0.append(note) }
+        XCTAssertEqual(try broken.load(), [note])
+        XCTAssertEqual(try Data(contentsOf: broken.url), Data("invalid".utf8))
         XCTAssertThrowsError(try valid.update { $0.append(note) })
         XCTAssertEqual(try valid.load(), [note])
     }
@@ -256,12 +325,12 @@ final class ReviewNoteTests: XCTestCase {
         let first = ReviewNote(anchor: try anchor("Try this", quote: "this"), comment: "First")
         try store.update { $0.append(first) }
         try store.update { $0[0].comment = "Newer" }
-        let prior = try Data(contentsOf: store.url)
+        let prior = try store.load()
         XCTAssertThrowsError(
             try store.update { notes in
                 guard notes[0] == first else { throw CocoaError(.fileWriteFileExists) }
                 notes.removeAll()
             })
-        XCTAssertEqual(try Data(contentsOf: store.url), prior)
+        XCTAssertEqual(try store.load(), prior)
     }
 }

@@ -81,6 +81,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private var worker: Task<Void, Never>?
     private var lookupFix: Task<Void, Never>?
     var chatServices = ReviewAssistant.Services()
+    var openInSelectedFolder: ((URL, URL) -> ReaderWindow?)?
     private var cache: RelatedPassageIndex?
     // Leaving Explore drops its results but keeps the saved pages of this
     // grant. The next search checks every file version before reusing one.
@@ -88,10 +89,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private var popover: NSPopover?
     private var popoverRequest: Request?
     private var suspended = false
+    private var choosingFolder = false
     private var savedResults: RelatedPassageList.Bookmark?
     private var revision = UUID()
 
-    private var pendingExplanation = DeferredAssistantCommand<UUID>()
+    private var pendingExplanation = DeferredAssistantCommand<(revision: UUID, recipient: AssistantModel?)>()
 
     func cancelSelectionExplanation() {
         guard pendingExplanation.isPending else { return }
@@ -409,7 +411,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func resumeSourcePopover(afterRestoring decision: EvidenceAction? = nil) {
-        guard suspended, paperView == nil, let request = popoverRequest, let list, let owner, let host = owner.window,
+        guard suspended, !choosingFolder, paperView == nil, let request = popoverRequest, let list, let owner,
+            let host = owner.window,
             host.tabGroup == nil || host.tabGroup?.selectedWindow === host
         else { return }
         suspended = false
@@ -541,7 +544,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 if isPinned, list != nil { owner.revealExploration() } else { resumeWorkspace() }
                 if explainSelection, isPinned, chat?.hasConversation != true {
                     workspace?.discussing = true
-                    pendingExplanation.prepare(revision, defaults: chatServices.defaults)
+                    pendingExplanation.prepare((revision, nil), defaults: chatServices.defaults)
                     if let chat, list?.sourcesReady == true {
                         if chat.assistant.explorationProvider != nil { discuss(true) }
                         explainSelectionIfReady(chat)
@@ -633,6 +636,61 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         begin(pin, evidence: evidence, retained: retained, needsRanking: needsRanking)
     }
 
+    private func chooseFolder(for pin: ExploreAnchor) {
+        guard let window = owner?.window, window.attachedSheet == nil, pin.canIncludeFolder, matches(pin) else {
+            list?.notice(passageString("stale"))
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.directoryURL = pin.document.deletingLastPathComponent()
+        panel.prompt = passageString("explainWithFolder")
+        panel.message = String.localizedStringWithFormat(passageString("folderHelp"), pin.document.lastPathComponent)
+        // A transient Explore popover would otherwise be dismissed as the
+        // folder picker takes focus, losing the pending action on small windows.
+        choosingFolder = true
+        suspendSourcePopover()
+        panel.beginSheetModal(for: window) { [weak self, weak workspace] result in
+            guard let self else { return }
+            self.choosingFolder = false
+            guard let workspace, self.workspace === workspace else { return }
+            if result == .OK, let url = panel.url { self.includeFolder(url) }
+            self.resumeSourcePopover()
+        }
+    }
+
+    /// Opening a file never grants access to its neighbours. Give the
+    /// expanded explanation its own tab and leave the first chat intact.
+    func includeFolder(_ url: URL) {
+        guard let pin = workspace?.anchor, let list, isPinned, pin.canIncludeFolder, matches(pin), list.sourcesReady,
+            chat?.assistant.explorationIsCurrent != false
+        else {
+            list?.notice(passageString("stale"))
+            return
+        }
+        let folder = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard pin.document.isWithin(folder), AssistantProjectSearch.canSuggest(in: folder),
+            let identity = ProjectFolderIdentity(folder)
+        else {
+            let message = passageString("folderRequired")
+            list.notice(String.localizedStringWithFormat(message, pin.document.lastPathComponent))
+            return
+        }
+        let recipient = chat?.assistant.explorationProvider
+        guard let target = openInSelectedFolder?(pin.document, folder), target !== owner,
+            target.openedProjectRoot == folder, target.projectIdentity == identity,
+            let expanded = pin.restoringSelection(in: target)
+        else {
+            list.notice(passageString("unavailable"))
+            return
+        }
+        // A tab can have a different provider from the default for new chats.
+        // Never send the broader context to a different recipient automatically.
+        target.relatedPassages.begin(expanded, explain: recipient != nil, recipient: recipient)
+    }
+
     func showFolder(_ root: URL, destination: FolderReview.Destination = .resume) {
         guard let owner, owner.knowledgeRoot == root, owner.window?.attachedSheet == nil, workspace == nil else {
             return
@@ -655,7 +713,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
 
     private func begin(
         _ pin: ExploreAnchor, evidence: [RelatedPassage] = [], retained: Bool = false,
-        needsRanking: Bool = false, explain: Bool = false
+        needsRanking: Bool = false, explain: Bool = false, recipient: AssistantModel? = nil
     ) {
         let pages = savedPages
         discardWorkspace()
@@ -666,7 +724,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         workspace?.needsRanking = needsRanking
         present(request(for: pin))
         if explain, isPinned {
-            pendingExplanation.prepare(revision, defaults: chatServices.defaults)
+            pendingExplanation.prepare((revision, recipient), defaults: chatServices.defaults)
         }
     }
 
@@ -730,6 +788,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         content.include = { [weak self] passages in self?.validate(request, chosen: passages, attach: true) }
         if let pin = request.pinned {
             content.pin(pin)
+            if openInSelectedFolder != nil, pin.canIncludeFolder {
+                content.offerFolder { [weak self] in self?.chooseFolder(for: pin) }
+            }
             content.canDiscuss = false
             content.preparingChat = workspace?.discussing == true
             content.onExplain = { [weak self] in
@@ -1279,8 +1340,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             }
         }
         mountChat()
-        if let chat { explainSelectionIfReady(chat) }
         if presenting { discuss(true) }
+        if let chat { explainSelectionIfReady(chat) }
     }
 
     private func explainSelectionIfReady(_ chat: ExploreChat) {
@@ -1301,12 +1362,22 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
         list.finishActivity()
         guard pendingExplanation.isPending, let owner, let window = owner.window,
-            pendingExplanation.take(in: window, defaults: chatServices.defaults) == revision,
+            let command = pendingExplanation.take(in: window, defaults: chatServices.defaults),
+            command.revision == revision,
+            command.recipient == nil || command.recipient == assistant.explorationProvider,
             window.isVisible,
             assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),
             let anchor = workspace?.anchor, owner.documentURL == anchor.document,
             isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
         else { return }
+        // A rendered selection can hide a link destination. Show the original
+        // passage before an external request, even with a connected provider.
+        if anchor.requiresSourcePreview, assistant.explorationProvider != .onDevice {
+            discuss(false)
+            list.preview(anchor.document, anchor.range)
+            list.notice(passageString("reviewSource"))
+            return
+        }
         assistant.explainExploration()
     }
 

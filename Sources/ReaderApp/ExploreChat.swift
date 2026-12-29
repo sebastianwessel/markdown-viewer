@@ -25,7 +25,6 @@ final class ExploreChat {
                 document: anchor.document, markdown: nil, diff: nil, selection: String(anchor.source[range]))
         else { return nil }
         assistant.services = services
-        assistant.requiresExploreSourcePreview = anchor.requiresSourcePreview
         guard
             let content = assistant.embedExploration(
                 selection, question: question,

@@ -2,22 +2,7 @@ import CoreServices
 import Foundation
 import ReaderRendering
 
-/// A replacement at the same path needs a new user grant.
-struct ProjectFolderIdentity: Codable, Equatable, Sendable {
-    private let device: dev_t
-    private let inode: ino_t
-
-    init?(_ url: URL) {
-        guard let path = try? ReaderFileData.physicalPath(url) else { return nil }
-        let fd = open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else { return nil }
-        device = info.st_dev
-        inode = info.st_ino
-    }
-}
+typealias ProjectFolderIdentity = ReaderDirectoryIdentity
 
 // Events are hints. Reconcile the bounded inventory even when the OS coalesces
 // events. Never open a path supplied by a watcher.
@@ -28,7 +13,12 @@ final class ProjectEvents {
     }
     private let stream: FSEventStreamRef
 
-    init?(_ root: URL, changed: @escaping @MainActor @Sendable () -> Void) {
+    convenience init?(_ root: URL, changed: @escaping @MainActor @Sendable () -> Void) {
+        self.init(folders: [root], changed: changed)
+    }
+
+    init?(folders: Set<URL>, changed: @escaping @MainActor @Sendable () -> Void) {
+        guard !folders.isEmpty else { return nil }
         let callback = Callback(changed)
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(callback).toOpaque(),
@@ -46,7 +36,7 @@ final class ProjectEvents {
                     guard let info else { return }
                     let action = Unmanaged<Callback>.fromOpaque(info).takeUnretainedValue().run
                     Task { @MainActor in action() }
-                }, &context, [root.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.6,
+                }, &context, folders.map(\.path) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.6,
                 FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot))
         }
         guard let created else { return nil }

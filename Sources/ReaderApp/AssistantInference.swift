@@ -33,7 +33,7 @@ struct AssistantInference {
         }
     }
 
-    var analysis: Generate = AppleAssistant.analyze
+    var analysis: (String, String) async throws -> String = AppleAssistant.analyze
     var proposal: Generate = AppleAssistant.propose
     var answer: Generate = AppleAssistant.answer
     var evidence: Evidence? = { try await localEvidence($0) }
@@ -70,7 +70,7 @@ struct AssistantInference {
     /// does not, `shorter` asks the same local model with the latest exchange only.
     func respond(
         _ prompt: String, shorter: String? = nil, turn: AssistantTurn, context: AssistantEvidenceContext?,
-        approved installation: AssistantInstallation? = nil
+        analysisSource: String? = nil, approved installation: AssistantInstallation? = nil
     ) async throws -> Reply {
         try Task.checkCancellation()
         guard turn.provider.externalProvider == installation?.provider else {
@@ -80,7 +80,10 @@ struct AssistantInference {
             return Reply(text: try await generate(prompt, approved: installation))
         }
         if turn.replying?.canEdit == true { return Reply(text: try await proposal(prompt)) }
-        if turn.analyzing { return Reply(text: try await analysis(prompt)) }
+        if turn.analyzing {
+            guard let analysisSource, !analysisSource.isEmpty else { throw LocalEvidenceReasoner.Failure.invalid }
+            return Reply(text: try await analysis(prompt, analysisSource))
+        }
         if let evidence, turn.replying == nil,
             turn.exploring || turn.scope == .selection || turn.focused != nil || turn.project?.excerptsOnly == true
         {

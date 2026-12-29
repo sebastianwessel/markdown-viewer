@@ -32,6 +32,19 @@ public enum ReaderChrome {
         return effect
     }
 
+    /// Hidden glass can still leave an empty shape in its sampling container.
+    /// Mount the surface only while its controls belong to the current view.
+    package static func setVisible(_ visible: Bool, surface: NSView, in parent: NSView) {
+        guard visible != (surface.superview != nil) else { return }
+        if visible {
+            parent.addSubview(surface)
+            surface.isHidden = false
+        } else {
+            surface.isHidden = true
+            surface.removeFromSuperview()
+        }
+    }
+
     /// Keep a full pointer and keyboard target around each symbol. Use inside
     /// existing system surfaces, without adding a second material or border.
     public static func configureAction(_ button: NSButton, title: String, symbol: String) {

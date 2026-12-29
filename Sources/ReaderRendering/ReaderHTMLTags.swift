@@ -96,12 +96,14 @@ struct ReaderHTMLTags {
         return nil
     }
 
-    static func tokens(in html: String) -> [Token] {
+    static func tokens(in html: String, including extra: Set<String> = []) -> [Token] {
         let text = html as NSString
         var found: [Token] = []
         func append(_ match: NSTextCheckingResult) {
             let name = text.substring(with: match.range(at: 2)).lowercased()
-            guard ReaderHTML.hidden.contains(name) || ReaderHTML.blocks.contains(name) else { return }
+            guard extra.contains(name) || ReaderHTML.hidden.contains(name) || ReaderHTML.blocks.contains(name) else {
+                return
+            }
             found.append(Token(name: name, closing: match.range(at: 1).length > 0, range: match.range))
         }
         for match in tagsAndComments.matches(in: html, range: NSRange(location: 0, length: text.length)) {

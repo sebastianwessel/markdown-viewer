@@ -118,6 +118,15 @@ extension PassageFacts {
             #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|\#(durationJoin)(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
     )
 
+    // The second group holds the value. The other captures cover prefix
+    // currency symbols, percentages, durations and suffix units.
+    private static func unitRange(in token: NSTextCheckingResult) -> NSRange? {
+        for index in [1, 3, 4, 5] where token.range(at: index).location != NSNotFound {
+            return token.range(at: index)
+        }
+        return nil
+    }
+
     // Compare measurements only for a subject independently corroborated
     // by the question. A shared unit alone never admits a new source.
     static func measurementLabels(_ body: String) -> Set<String> {
@@ -125,10 +134,7 @@ extension PassageFacts {
         let text = body as NSString
         return Set(
             regex.matches(in: body, range: NSRange(0..<text.length)).compactMap { match in
-                for index in [1, 3, 4, 5] where match.range(at: index).location != NSNotFound {
-                    return text.substring(with: match.range(at: index))
-                }
-                return nil
+                unitRange(in: match).map { text.substring(with: $0) }
             })
     }
 
@@ -163,6 +169,41 @@ extension PassageFacts {
         let plain = text.replacingOccurrences(of: #"[\x60*_]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\b(\d{1,2})\h?h\h?(\d{2})\b"#, with: "$1:$2", options: .regularExpression)
         return normalizeClocks(plain)
+    }
+
+    /// A model can ask for a missing unit even when the quoted value carries
+    /// one. Only veto that question if every occurrence of the specified
+    /// number has a recognized unit. Another value's unit is never sufficient.
+    static func hasExplicitUnit(for number: String, in excerpt: String, source: String? = nil) -> Bool {
+        guard !number.isEmpty, !excerpt.isEmpty, let quantity else { return false }
+        let target = measurementText(number).trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        let span = NSRange(0..<target.length)
+        guard let match = quantity.firstMatch(in: target as String, range: span), match.range == span
+        else { return false }
+        let value = target.substring(with: match.range(at: 2))
+        func occurrences(in line: String) -> [NSTextCheckingResult] {
+            let text = measurementText(line) as NSString
+            return quantity.matches(in: text as String, range: NSRange(0..<text.length)).filter {
+                text.substring(with: $0.range(at: 2)) == value
+            }
+        }
+        let quoted = occurrences(in: excerpt)
+        guard !quoted.isEmpty else { return false }
+        // A verbatim excerpt can stop immediately before a unit or omit a
+        // leading currency sign. Check complete matching lines only, and never
+        // use an unrelated line to resolve an ambiguous occurrence.
+        guard let source else { return quoted.allSatisfy { unitRange(in: $0) != nil } }
+        let text = source as NSString
+        var offset = 0
+        while offset < text.length {
+            let match = text.range(of: excerpt, options: .literal, range: NSRange(offset..<text.length))
+            guard match.location != NSNotFound else { break }
+            let line = text.lineRange(for: match)
+            let values = occurrences(in: text.substring(with: line))
+            guard !values.isEmpty, values.allSatisfy({ unitRange(in: $0) != nil }) else { return false }
+            offset = line.upperBound
+        }
+        return offset > 0
     }
 
     private static func quantities(_ text: String) -> Set<String> {

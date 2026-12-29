@@ -254,6 +254,32 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         }
     }
 
+    /// Reconcile edits in sibling windows even when the Markdown did not change.
+    /// Keep a live editor intact and let its optimistic conflict check run on save.
+    func refreshSessionComments() -> Bool {
+        guard !isComposing, let store else { return false }
+        do {
+            let current = try store.load()
+            guard current != notes else { return false }
+            refresh(current)
+        } catch {
+            self.store = nil
+            refresh([])
+        }
+        return true
+    }
+
+    /// Another window can resolve, edit or remove a comment without changing
+    /// the Markdown. Only the current private record can authorize sharing.
+    func openComments(for document: URL) -> String? {
+        guard let store, store.url == ReviewStore(pinnedDocument: document).url,
+            let saved = try? store.load()
+        else { return nil }
+        let open = saved.filter { !$0.resolved && !$0.comment.isEmpty }
+        guard !open.isEmpty else { return nil }
+        return open.map { $0.anchor.quote + "\n" + $0.comment }.joined(separator: "\n\n")
+    }
+
     func closeDocument() {
         dismissComposer()
         documentGeneration = UUID()
@@ -347,7 +373,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         item("Delete Annotation", #selector(deleteNote), visible: note != nil)
         menu.addItem(.separator())
         addReviewActions(to: menu)
+        item("Import Earlier Private Notes", #selector(importEarlierNotes), visible: hasEarlierNotes)
         item("Import Companion Notes", #selector(importNotes), visible: hasCompanion)
+    }
+
+    private var hasEarlierNotes: Bool {
+        store.map { FileManager.default.fileExists(atPath: $0.url.path) } ?? false
     }
 
     private var hasCompanion: Bool {
@@ -401,6 +432,8 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         case #selector(toggleResolved):
             item.title = reviewString(note?.resolved == true ? "Reopen" : "Resolve")
             return note?.comment.isEmpty == false
+        case #selector(importEarlierNotes):
+            return hasEarlierNotes
         case #selector(importNotes):
             return hasCompanion
         default: return true
@@ -410,10 +443,13 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     @objc private func prepare() { if canPresent { prepareReview?() } }
     @objc private func check() { if hasReviewHistory && !isWaiting && canPresent { checkChanges?() } }
 
-    @objc private func importNotes() {
+    @objc private func importEarlierNotes() { mergeImportedNotes { try $0.importEarlierNotes() } }
+    @objc private func importNotes() { mergeImportedNotes { try $0.importCompanion() } }
+
+    private func mergeImportedNotes(_ read: (ReviewStore) throws -> [ReviewNote]) {
         guard canEditNotes, let store else { return }
         do {
-            let imported = try store.importCompanion()
+            let imported = try read(store)
             let firstNew = imported.first { new in !notes.contains { $0.id == new.id } }
             showNotes()
             refresh(imported, reveal: firstNew?.id ?? imported.first?.id)
@@ -435,13 +471,29 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         }
     }
 
-    func draftComment(in surface: ReaderView, body: String, intent: ReviewIntent? = nil) {
+    typealias StoredComment = (ReviewStore, ReviewNote) -> Void
+
+    /// A finding owns a reference to one local note. Never infer identity
+    /// from a shared passage, and never recreate a removed note on edit.
+    func editFindingComment(_ link: FindingComment, didClose: @escaping () -> Void) {
+        guard canEditNotes, store?.url == link.store.url else { return }
+        reload()
+        guard let note = notes.first(where: { $0.id == link.note.id }) else {
+            didClose()
+            return
+        }
+        prompt(note, replacing: note, didClose: didClose)
+    }
+
+    func draftComment(
+        in surface: ReaderView, body: String, intent: ReviewIntent? = nil, onStored: StoredComment? = nil
+    ) {
         guard let passage = selection(in: surface), let range = passage.selection, var draft = passage.capture() else {
             return
         }
         draft.intent = intent ?? (body.isEmpty ? (guidedIntent ?? .note) : .question)
         onRevealPassage?(surface, range)
-        prompt(draft, replacing: nil, placement: (surface, range), proposed: body)
+        prompt(draft, replacing: nil, placement: (surface, range), proposed: body, onStored: onStored)
     }
 
     @objc func addComment() {
@@ -576,11 +628,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     private func prompt(
         _ draft: ReviewNote, replacing original: ReviewNote?,
-        placement: (reader: ReaderView, range: NSRange)? = nil, proposed: String? = nil
+        placement: (reader: ReaderView, range: NSRange)? = nil, proposed: String? = nil,
+        onStored: StoredComment? = nil, didClose: (() -> Void)? = nil
     ) {
         guard let window, window.attachedSheet == nil, composer == nil else { return }
         for context in contexts { context.reader.dismissSelectionActions() }
-        let position = placement == nil && original == nil ? nil : anchor(for: placement)
+        let position = didClose != nil || (placement == nil && original == nil) ? nil : anchor(for: placement)
         let generation = documentGeneration
         let sheet = CommentSheet(draft: draft, proposed: proposed) { [weak self] comment, intent in
             guard let self, generation == documentGeneration, composer != nil else { return false }
@@ -592,7 +645,9 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             updated.intent = intent
             if intent == .note { updated.relatedID = nil }
             if let original { return replace(original, with: updated) }
-            return mutate(reveal: updated.id) { $0.append(updated) }
+            guard let store, mutate(reveal: updated.id, { $0.append(updated) }) else { return false }
+            onStored?(store, updated)
+            return true
         }
         if let original {
             sheet.onDelete = { [weak self] in
@@ -613,6 +668,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         sheet.present(on: window, anchor: position) { [weak self, weak sheet] in
             guard let self, composer === sheet else { return }
             composer = nil
+            didClose?()
             updateCommentAction()
             DispatchQueue.main.async { [weak self] in self?.updateCommentAction() }
         }

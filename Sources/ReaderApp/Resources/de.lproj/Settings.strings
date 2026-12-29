@@ -3,7 +3,6 @@
 "defaultAssistant" = "Standardassistent";
 "lastUsed" = "Zuletzt verwendet";
 "notFound" = "Nicht verfügbar";
-"sharingHelp" = "Mit „In allen Chats erlauben“ erhält der Anbieter beim Senden deine Frage, letzte Nachrichten und die ausgewählten gespeicherten Texte, auch aus „Erkunden“. Entwürfe, Notizen und zusätzliche Dateien musst du weiterhin freigeben. Es können Kosten anfallen.";
 "reading" = "Lesen";
 "updates" = "Updates";
 "sampleTitle" = "Textvorschau";
@@ -44,5 +43,4 @@
 "bundled" = "In %@";
 "desktopOnly" = "Nur Desktop-App";
 "cliHelp" = "Für Codex und Claude Code brauchst du das jeweilige verifizierte Befehlszeilentool (CLI). Fehlt es in der Desktop-App, installiere es separat.";
-"prepareLocal" = "Zusammenfassungen beim Lesen vorbereiten";
-"prepareLocalHelp" = "„Auf diesem Mac“ fasst gespeicherte Dateien bis 8 KiB zusammen.";
+"sharingHelp" = "„In allen Chats erlauben“ teilt bei einer Anfrage den gewählten Kontext, auch Entwürfe, Kommentare, hinzugefügte Dateien und letzte Nachrichten. Es können Kosten entstehen.";

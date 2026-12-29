@@ -149,6 +149,49 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try font("timeout").pointSize, NSFont.systemFontSize)
     }
 
+    func testPreviousVersionIsInertWhileNewAnswersKeepTheirOwnCitationIndices() throws {
+        let view = makeTranscript()
+        func cited(_ answer: String) -> Turn {
+            let citation = AssistantEvidence(
+                number: 1, quote: "Source only", sourceRange: NSRange(location: 0, length: 11),
+                markerRange: (answer as NSString).range(of: "[1]"))
+            return Turn(question: "What changed?", answer: answer, evidence: [citation])
+        }
+        let old = cited("🪴 Earlier wording [1]. Literal [1] and [web](https://example.org).")
+        var oldReview = Turn(question: "Hidden instruction", answer: "Review complete\n[question] Private detail")
+        oldReview.analysis = true
+        let previous = [old, oldReview]
+        view.show([old], provider: "Test", pending: nil)
+        view.show([], provider: "Test", pending: nil, previous: previous)
+        let text = view.textView
+        checkPassive(text)
+        XCTAssertTrue(text.string.hasPrefix(timelineString("earlier")))
+        XCTAssertTrue(text.string.contains("🪴 Earlier wording"))
+        XCTAssertTrue(text.string.contains("Literal [1]"))
+        XCTAssertFalse(text.string.contains("wording [1]"))
+        XCTAssertTrue(text.string.contains("Review complete"))
+        XCTAssertFalse(text.string.contains("Hidden instruction"))
+        XCTAssertFalse(text.string.contains("Private detail"))
+        XCTAssertFalse(text.string.contains("Source only"))
+
+        let current = cited("New wording [1]")
+        view.show([], provider: "Test", pending: current.question, previous: previous)
+        view.preview("Working")
+        view.show([current], provider: "Test", pending: nil, previous: previous)
+        XCTAssertFalse(text.string.contains("Working"))
+        XCTAssertTrue(text.string.contains(summaryString("after")))
+        let latest = try XCTUnwrap(text.string.range(of: "[1]", options: .backwards))
+        let location = NSRange(latest, in: text.string).location
+        let link = try XCTUnwrap(text.attributedString().attribute(.link, at: location, effectiveRange: nil))
+        var clicks = [Int]()
+        view.onCitation = { index, _ in clicks.append(index) }
+        text.clicked(onLink: link, at: location)
+        XCTAssertEqual(clicks, [0])
+        view.show([current], provider: "Test", pending: nil)
+        XCTAssertFalse(text.string.contains("Earlier wording"))
+        XCTAssertFalse(text.string.contains(timelineString("earlier")))
+    }
+
     func testCitationsPreserveMarkdownOffsetsAndActivateEarlierTurns() throws {
         let view = makeTranscript()
         let raw = "### 🧭 Amber\n\n- **Rollback** [1]\n- Check `service` [2]. Plain [1] and [web](https://example.org)."
@@ -304,7 +347,7 @@ final class AssistantTranscriptTests: XCTestCase {
         let second = Turn(question: "Question 2", answer: "Answer 2")
         view.show([first], provider: "Claude Code", pending: second.question)
         let text = view.textView
-        XCTAssertTrue(text.string.hasSuffix(second.question))
+        XCTAssertTrue(text.string.contains(second.question + "\nClaude Code"))
         let word = (text.string as NSString).range(of: first.answer)
         text.setSelectedRange(word)
         view.show([first, second], provider: "Claude Code", pending: nil)
@@ -352,12 +395,55 @@ final class AssistantTranscriptTests: XCTestCase {
         var summary = Turn(question: "Analyze", answer: "The returns policy needs clarification.")
         summary.analysis = true
         view.show([first], provider: "Test", pending: "")
+        XCTAssertTrue(view.progress.superview === text)
+        XCTAssertFalse(view.progress.isHidden)
         view.preview("A provisional summary")
+        XCTAssertFalse(view.progress.isHidden)
         view.show([first, summary], provider: "Test", pending: nil)
         XCTAssertTrue(text.string.contains(quote))
         XCTAssertEqual(text.selectedRange(), range)
         XCTAssertFalse(text.string.contains("provisional"))
         XCTAssertTrue(text.string.hasSuffix(summary.answer))
+    }
+
+    func testReplyProgressSurvivesStreamingAndClearsOnAnswerOrCancellation() throws {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { withExtendedLifetime(window) {} }
+        let turn = Turn(question: "Quand faut-il partir ?", answer: "Am Sonntag.")
+        let text = view.textView
+        view.show([], provider: "Test", pending: turn.question)
+        view.layoutSubtreeIfNeeded()
+        let spinner = view.progress
+        XCTAssertTrue(spinner.superview === text)
+        XCTAssertEqual(spinner.accessibilityLabel(), assistantString("Waiting for a reply…"))
+        XCTAssertEqual(view.accessibilityChildren()?.filter { $0 as AnyObject === spinner }.count, 1)
+        XCTAssertEqual(spinner.frame.size, spinner.intrinsicContentSize)
+        XCTAssertTrue(view.documentVisibleRect.contains(spinner.frame))
+        let question = (text.string as NSString).range(of: turn.question)
+        let rect = window.convertFromScreen(text.firstRect(forCharacterRange: question, actualRange: nil))
+        XCTAssertGreaterThan(spinner.frame.minY, text.convert(rect, from: nil).maxY)
+        view.preview("Vorläufig")
+        view.layoutSubtreeIfNeeded()
+        XCTAssertFalse(spinner.isHidden)
+        XCTAssertEqual(spinner.controlSize, .regular)
+        XCTAssertTrue(spinner.superview === text)
+        XCTAssertEqual(spinner.frame.size, spinner.intrinsicContentSize)
+        XCTAssertTrue(view.documentVisibleRect.contains(spinner.frame))
+        view.preview("")
+        XCTAssertTrue(spinner.superview === text)
+        XCTAssertFalse(spinner.isHidden)
+        view.show([], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
+        XCTAssertTrue(spinner.isHidden)
+        view.preview("Late reply")
+        XCTAssertTrue(text.string.isEmpty)
+        view.show([], provider: "Test", pending: turn.question)
+        view.show([turn], provider: "Test", pending: nil)
+        XCTAssertTrue(spinner.isHidden)
+        XCTAssertEqual(text.string, "\(assistantString("You"))\n\(turn.question)\nTest\n\(turn.answer)")
+        checkPassive(text)
     }
 
     func testRepeatedPartialTextPreservesSelectionAndRevisedReplyReplacesIt() throws {
@@ -412,7 +498,8 @@ final class AssistantTranscriptTests: XCTestCase {
         }
         view.preview("")
         XCTAssertFalse(text.string.contains("Ålesund"))
-        XCTAssertTrue(text.string.hasSuffix("Which port?"))
+        XCTAssertTrue(text.string.contains("Which port?\nTest"))
+        XCTAssertTrue(view.progress.superview === text)
     }
 
     func testReceivingAnAnswerPreservesAReadersPositionInHistory() {

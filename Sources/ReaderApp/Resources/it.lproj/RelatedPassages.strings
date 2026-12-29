@@ -2,6 +2,10 @@
 "exploreSelection" = "Esplora selezione";
 "selectionHelp" = "Chiedi all’assistente di spiegare la selezione e i passaggi correlati. Per controllare prima le fonti, scegli «Altro (…) → Esplora».";
 "selectionOnlyHelp" = "Chiedi all’assistente di spiegare solo il testo selezionato. Non verranno esaminati altri file.";
+"includeFolder" = "Includi cartella…";
+"explainWithFolder" = "Spiega con la cartella";
+"folderHelp" = "Scegli una cartella che contiene %@. In un nuovo pannello, l’assistente spiegherà la selezione considerando la frase intera e i passaggi pertinenti della cartella.";
+"folderRequired" = "Scegli una cartella di progetto che contiene %@.";
 "choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per chiedere una spiegazione. Per controllare prima le fonti, scegli «Altro (…) → Esplora».";
 "impact" = "Valuta l’impatto";
 "linked" = "Link in questo file";
@@ -53,3 +57,4 @@
 "includedPassages" = "%ld passaggi";
 "selectionOnly" = "Solo questo passaggio";
 "restoreSources" = "Ripristina fonti";
+"reviewSource" = "Il Markdown contiene più della selezione visibile. Controlla la fonte prima di chiedere la spiegazione.";

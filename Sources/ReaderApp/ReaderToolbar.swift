@@ -111,12 +111,15 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
 
     func refreshModes() {
         guard let reader, let toolbar = window?.toolbar else { return }
-        let covered = reader.workspaceDestination != .work
+        let covered = reader.reviewContent != nil || reader.workspaceDestination != .work
+        if covered { find.leaveDocument() }
+        // History and the path describe the current tab, even under a
+        // discussion or report. Only commands targeting hidden text leave.
         for item in toolbar.items {
             let hide: Bool
             switch item.itemIdentifier {
             case Self.findID: hide = covered || writer?.mode == .edit
-            case Self.historyID, Self.pathID, Self.moreID: hide = covered
+            case Self.moreID: hide = covered
             default: continue
             }
             if item.isHidden != hide { item.isHidden = hide }
@@ -145,7 +148,6 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         }
         let selected = choices.firstIndex(of: destination) ?? 0
         if item.selectedIndex != selected { item.selectedIndex = selected }
-        if destination != .work { find.leaveDocument() }
         if updatingModes { refreshModes() }
     }
 

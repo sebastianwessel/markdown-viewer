@@ -56,12 +56,16 @@ final class AssistantPreviewTests: XCTestCase {
         #if !APP_STORE
             chat.services.discover = { [] }
         #endif
-        chat.services.localAnalysis = { prompt in
+        let panel = chat.panel
+        chat.services.inference.analysis = { [weak panel] prompt, _ in
+            let panel = try XCTUnwrap(panel)
+            XCTAssertTrue(panel.progress.superview === panel.transcript.textView)
+            XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
+            try await captureExploreWindow(panel, named: "analysis-waiting")
             XCTAssertFalse(prompt.contains("Related private setting"))
             return "Pilot\n[fact] Detail\n[question] Which unit? [[cite:Set timeout to 30.]]"
         }
         chat.present(in: window)
-        let panel = chat.panel
         func wait(_ done: () -> Bool) async throws {
             for _ in 0..<300 {
                 if done() { return }
@@ -96,10 +100,14 @@ final class AssistantPreviewTests: XCTestCase {
         panel.submit.performClick(nil)
         try await wait { panel.transcript.textView.string.contains("30 seconds") }
         XCTAssertFalse(panel.transcript.textView.string.contains("changes"))
+        XCTAssertTrue(panel.progress.superview === panel.transcript.textView)
+        XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
+        try await captureExploreWindow(panel, named: "proposal-streaming")
         XCTAssertFalse(chat.analysis.isAnalysis)
         XCTAssertEqual(chat.analysis.total, 0)
         panel.submit.performClick(nil)
         XCTAssertTrue(panel.ready)
+        XCTAssertTrue(panel.progress.isHidden)
         XCTAssertEqual(panel.question.string, "Seconds.")
         XCTAssertFalse(panel.transcript.textView.string.contains("30 seconds"))
         XCTAssertEqual(try Data(contentsOf: file), Data(source.utf8))

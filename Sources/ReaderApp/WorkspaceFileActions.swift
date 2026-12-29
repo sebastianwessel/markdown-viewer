@@ -262,7 +262,6 @@ final class WorkspaceFileActions {
             for sheet in sheets { sheet.sheetParent?.endSheet(sheet) }
             isMoving = false
         }
-        var cleanupFailed = false
         var original: Data?
         let scopes = Set(readers().compactMap { $0.integrityScope(for: file.url) })
         do {
@@ -278,8 +277,6 @@ final class WorkspaceFileActions {
             }
         } catch ReviewStore.MoveFailure.occupied {
             throw WorkspaceFile.Failure.retainedNotes
-        } catch ReviewStore.MoveFailure.cleanup {
-            cleanupFailed = true
         }
         for scope in scopes {
             if let original {
@@ -292,7 +289,6 @@ final class WorkspaceFileActions {
         }
         for reader in readers() { reader.fileMoved(from: file.url, to: target) }
         if let target { NSDocumentController.shared.noteNewRecentDocumentURL(target) }
-        if cleanupFailed { throw WorkspaceFile.Failure.cleanup }
     }
 }
 

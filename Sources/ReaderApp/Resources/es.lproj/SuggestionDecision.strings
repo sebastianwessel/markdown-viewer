@@ -2,7 +2,7 @@
 "before" = "Original";
 "after" = "Texto propuesto";
 "draft" = "Al aceptar se abre un borrador sin guardar y tu decisión se registra de forma privada en Comentarios.";
-"private" = "Guarda la sugerencia en Comentarios en este Mac. El documento no cambia.";
+"private" = "Mantener en Comentarios hasta salir. El documento no cambia.";
 "topic" = "Tema";
 "accept" = "Aceptar como borrador";
 "adjust" = "Ajustar…";

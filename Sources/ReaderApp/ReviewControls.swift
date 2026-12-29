@@ -3,10 +3,12 @@ import ReaderRendering
 import SwiftUI
 
 extension NSProgressIndicator {
-    static func smallSpinner() -> NSProgressIndicator {
+    static func smallSpinner() -> NSProgressIndicator { spinner(size: .small) }
+
+    static func spinner(size: NSControl.ControlSize) -> NSProgressIndicator {
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
-        spinner.controlSize = .small
+        spinner.controlSize = size
         spinner.isDisplayedWhenStopped = false
         spinner.isHidden = true
         return spinner

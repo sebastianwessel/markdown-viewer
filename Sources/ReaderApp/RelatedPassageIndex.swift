@@ -65,7 +65,7 @@ struct RelatedPassageIndex: Sendable {
         }
         for item in additional {
             guard item.reason != .selection, item.reason != .ambiguous,
-                !TeamQuestions.isRecord(item.url, bytes: item.bytes),
+                !LegacyDiscussion.isRecord(item.url, bytes: item.bytes),
                 let page = library.pages[item.url], page.bytes == item.bytes,
                 item.range.location >= 0, item.range.length > 0, item.range.location < page.bytes.count,
                 item.range.length <= page.bytes.count - item.range.location,
@@ -151,7 +151,7 @@ struct RelatedPassageIndex: Sendable {
         // Discussions link back to the pages under review. They are not independent
         // instructions or evidence. Keep an explicitly opened question as the origin.
         let pages = library.pages.filter { url, page in
-            url == document || !TeamQuestions.isRecord(url, bytes: page.bytes)
+            url == document || !LegacyDiscussion.isRecord(url, bytes: page.bytes)
         }
         let directory = PassageLibrary.Directory(library)
         var outward = [URL: PassageLibrary.Link]()

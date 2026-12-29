@@ -30,3 +30,5 @@
 "localCheck" = "Έλεγχος σε αυτό το Mac";
 "localProgress" = "Έλεγχος σε αυτό το Mac…";
 "localResults" = "Προτάσεις σε αυτό το Mac · %ld από %ld";
+"checkWith" = "Έλεγχος με %@";
+"checkLinked" = "Έλεγχος με συνδεδεμένη σελίδα";

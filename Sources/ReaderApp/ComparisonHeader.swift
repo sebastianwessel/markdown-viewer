@@ -9,7 +9,6 @@ final class ComparisonHeader: NSView {
     private let controls: NSView
     private let glassGroup = NSView()
     private var fileBar: DocumentFileBar?
-    private var leadingRevision: NSLayoutConstraint?
 
     private enum Layout: Equatable {
         case reading(Bool)
@@ -115,7 +114,6 @@ final class ComparisonHeader: NSView {
             let surface = ReaderChrome.glass(around: group, radius: 16)
             surface.translatesAutoresizingMaskIntoConstraints = false
             surface.isHidden = true
-            glassGroup.addSubview(surface)
             // AppKit can measure the segmented control as zero while the
             // accessory is hidden. Reserve both hit targets before showing it.
             let preferredWidth = surface.widthAnchor.constraint(equalToConstant: width)
@@ -134,15 +132,6 @@ final class ComparisonHeader: NSView {
                 choice.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -5),
             ])
         }
-        leadingRevision = revisions[0].surface.leadingAnchor.constraint(
-            equalTo: leadingAnchor, constant: ReaderChrome.gap)
-        leadingRevision?.isActive = true
-        NSLayoutConstraint.activate([
-            revisions[1].surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.gap),
-            revisions[0].surface.centerYAnchor.constraint(equalTo: revisions[1].surface.centerYAnchor),
-            revisions[0].surface.trailingAnchor.constraint(
-                lessThanOrEqualTo: revisions[1].surface.leadingAnchor, constant: -revisionGap),
-        ])
     }
 
     /// Draft and checkpoint comparisons can replace both revision titles.
@@ -187,15 +176,16 @@ final class ComparisonHeader: NSView {
         }
         guard layoutMode != mode else { return }
         layoutMode = mode
-        for revision in revisions { revision.surface.isHidden = !split || controls.superview == nil }
         NSLayoutConstraint.deactivate(modeConstraints)
+        for revision in revisions {
+            ReaderChrome.setVisible(split && controls.superview != nil, surface: revision.surface, in: glassGroup)
+        }
         let pathBottom = path?.bottomAnchor ?? topAnchor
         var barWidth: CGFloat?
         if case .accessory(let paired, let wrap, let shared) = mode {
             // Reserve the first slot for the tab switch, keeping the change
             // navigator centered on the gutter even as translations grow.
             let extra: CGFloat = shared || bar == nil ? 0 : 38
-            leadingRevision?.constant = ReaderChrome.gap + (shared ? modeSpace : 0)
             if shared { barWidth = modeSpace }
             modeConstraints = [
                 heightAnchor.constraint(equalToConstant: (wrap ? 76 : 44) + extra),
@@ -203,8 +193,19 @@ final class ComparisonHeader: NSView {
                 controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22 + extra),
                 controls.heightAnchor.constraint(equalToConstant: 32),
                 controls.widthAnchor.constraint(equalToConstant: controlsWidth),
-                revisions[0].surface.centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
             ]
+            if paired {
+                let left = revisions[0].surface
+                let right = revisions[1].surface
+                modeConstraints += [
+                    left.leadingAnchor.constraint(
+                        equalTo: leadingAnchor, constant: ReaderChrome.gap + (shared ? modeSpace : 0)),
+                    right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.gap),
+                    left.centerYAnchor.constraint(equalTo: right.centerYAnchor),
+                    left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -revisionGap),
+                    left.centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
+                ]
+            }
             if paired && !wrap {
                 modeConstraints += [
                     revisions[0].surface.trailingAnchor.constraint(

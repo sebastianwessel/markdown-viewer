@@ -174,6 +174,24 @@
             XCTAssertFalse(dirty.isCurrent())
         }
 
+        func testReloadingASelectedCommitRejectsWorkingSlotsAndDifferentCheckouts() throws {
+            let file = try save(old, as: guide, title: "First")
+            _ = try save(updated, as: guide)
+            let original = try DocumentTimeline.load(file)
+            _ = try save("Changed elsewhere", as: guide)
+            XCTAssertThrowsError(try original.patch(for: 0))
+            XCTAssertThrowsError(try original.reloadingCommit(at: 1))
+            let (fresh, slot) = try original.reloadingCommit(at: 0)
+            XCTAssertEqual(fresh.entries[slot], original.entries[0])
+            XCTAssertEqual(fresh.current, "Changed elsewhere")
+            XCTAssertTrue(try fresh.patch(for: slot).contains("Lock the gate"))
+            try git("switch", "-qc", "alternate")
+            XCTAssertThrowsError(try original.reloadingCommit(at: 0))
+            try git("switch", "-q", "trunk")
+            _ = try save("Another change", as: "Other.md", title: "Advance HEAD")
+            XCTAssertThrowsError(try original.reloadingCommit(at: 0))
+        }
+
         func testUnbornEmptyAdditionAndDeletionAreDistinctFromMissingFiles() throws {
             let url = try save("", as: guide)
             let new = try DocumentTimeline.load(url)

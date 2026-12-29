@@ -214,12 +214,8 @@ final class FreshKnowledgeTests: XCTestCase {
             guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
             let model = AssistantModel.external(.codex)
             defaults.set(model.preference, forKey: AssistantModel.defaultKey)
-            defaults.set(false, forKey: LocalDocumentReview.key)
             let owner = try ReaderWindow(root: folder, document: file)
             defer { owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.defaults = defaults
-            owner.localReview.ready = { false }
             let controller = owner.relatedPassages
             controller.chatServices.defaults = defaults
             controller.chatServices.availability = { .available }

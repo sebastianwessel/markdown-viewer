@@ -7,6 +7,7 @@ final class AssistantProposalSession {
     private(set) var sheet: AssistantProposalReview?
 
     func reset() {
+        choices.removeAll()
         approvedDrafts.removeAll()
         lastGroup = nil
         lastProvider = nil
@@ -15,8 +16,22 @@ final class AssistantProposalSession {
     private weak var lastGroup: AssistantDraftGroup?
     private var lastProvider: AssistantModel?
 
+    // Cancel keeps checkboxes only, never an approval or a discarded topic.
+    // An index is reusable only for the same batch, revision and open edits.
+    private struct Choices {
+        let revision: UUID
+        let available: Set<Int>
+        let selected: Set<Int>
+    }
+    private var choices = [UUID: Choices]()
+
     func canRecheck(_ project: AssistantProject, provider: AssistantModel) -> Bool {
         provider == lastProvider && lastGroup?.matchesSavedProject(project) == true
+    }
+
+    func savedPassages(in project: AssistantProject, provider: AssistantModel) -> [String] {
+        guard provider == lastProvider else { return [] }
+        return lastGroup?.savedPassages(in: project) ?? []
     }
 
     func present(_ review: AssistantProposalReview, on host: NSWindow, completed: @escaping (Bool) -> Void) {
@@ -31,22 +46,38 @@ final class AssistantProposalSession {
 
     func review(
         model: AssistantOverview, index: Int, project: AssistantProject?, document: URL, source: String,
-        provider: AssistantModel?,
+        provider: AssistantModel?, fromCard: Bool = false,
         on host: NSWindow, validate: @escaping (AssistantOverview) -> Bool
     ) {
         guard
             let review = AssistantProposalReview(
-                model: model, index: index, project: project, document: document, source: source)
+                model: model, index: index, project: project, document: document, source: source),
+            let batch = model.findings.items[index].proposalBatch
         else { return }
-        present(review, on: host) { [weak self, weak model] confirmed in
-            guard confirmed, let model else { return }
+        let available = review.selected
+        choices = choices.filter { $0.value.revision == review.revision }
+        if let prior = choices[batch], prior.available == available {
+            review.selected = prior.selected
+        }
+        let finish: (Bool) -> Void = { [weak self, weak model] confirmed in
+            guard let self, let model, model.revision == review.revision, !model.stale else { return }
+            guard confirmed else {
+                if review.allowsSelection {
+                    self.choices[batch] = Choices(
+                        revision: review.revision, available: available, selected: review.selected)
+                }
+                return
+            }
+            self.choices[batch] = nil
             Task { @MainActor [weak self] in
                 guard let self, model.revision == review.revision, validate(model) else { return }
                 if let project {
-                    let included = review.files.filter { file in file.hunks.contains { review.selected.contains($0.id) }
+                    let included = review.files.compactMap { file -> (URL, [String])? in
+                        let edits = file.hunks.filter { review.selected.contains($0.id) }.map(\.after)
+                        return edits.isEmpty ? nil : (file.id, edits)
                     }
                     if included.count > 1 {
-                        openingGroup = AssistantDraftGroup(project: project, approved: included.map(\.id))
+                        openingGroup = AssistantDraftGroup(project: project, approved: included)
                     }
                 }
                 lastGroup = openingGroup
@@ -54,21 +85,28 @@ final class AssistantProposalSession {
                 defer { openingGroup = nil }
                 model.approveSelection(review) { index in
                     let item = model.findings.items[index]
-                    guard let passage = item.evidence.first, let replacement = item.replacement else { return }
-                    if let project {
-                        let group = model.proposals(for: passage)
-                        guard !group.isEmpty,
-                            let edit = AssistantFileEdit(
-                                passage: passage, replacement: replacement, proposals: group, source: project.source,
-                                project: project),
-                            let (url, _) = project.resolve(passage)
-                        else { return }
-                        self.approvedSelection = (url, edit.item, edit.replacement)
-                    }
+                    guard let passage = item.evidence.first, let replacement = item.replacement,
+                        let file = review.files.first(where: { $0.hunks.contains { $0.id == index } })
+                    else { return }
+                    let group = model.proposals(for: passage)
+                    guard !group.isEmpty,
+                        let edit = AssistantFileEdit(
+                            passage: passage, replacement: replacement, proposals: group, source: source,
+                            project: project)
+                    else { return }
+                    self.approvedSelection = (file.id, edit.item, edit.replacement)
+                    defer { self.approvedSelection = nil }
                     model.perform(.propose, at: index, revision: review.revision)
-                    self.approvedSelection = nil
                 }
             }
+        }
+        if fromCard {
+            guard project == nil, model.canOpenDraft(at: index), review.canConfirm, review.selected == [index],
+                !review.allowsSelection, review.unmatchedNotice == nil, sheet == nil, host.attachedSheet == nil
+            else { return }
+            finish(true)
+        } else {
+            present(review, on: host, completed: finish)
         }
     }
 
@@ -114,7 +152,7 @@ final class AssistantProposalSession {
             approved.revision == analysis.revision, let writer = approved.writer,
             writer.draft.fileURL == url, writer.draft.text.utf8.elementsEqual(approved.text.utf8),
             writer.editor.string.utf8.elementsEqual(approved.text.utf8),
-            let next = AssistantProject(old.files.map(\.url)),
+            let next = AssistantProject(resuming: old),
             zip(old.files, next.files).allSatisfy({ before, after in
                 before.url == url
                     ? before.bytes == approved.original && after.bytes == writer.draft.savedBytes

@@ -51,7 +51,6 @@
                 quote: reference, heading: "Access", metadata: "", reason: .possible, score: 1)
             let owner = try ReaderWindow(root: root, document: first)
             addTeardownBlock { @MainActor in owner.close() }
-            owner.localReview.ready = { false }
             owner.showWindow(nil)
             let host = try XCTUnwrap(owner.window?.contentView)
             host.layoutSubtreeIfNeeded()
@@ -375,7 +374,7 @@
             }
         }
 
-        func testConnectedExploreDraftPinStillAsksEveryTime() async throws {
+        func testLegacyFileGrantDoesNotCoverExploreDraftPin() async throws {
             let (chat, _) = try await mount(checked: false)
             let assistant = chat.assistant
             let first = try XCTUnwrap(assistant.project?.files.first)
@@ -385,7 +384,7 @@
             let project = try XCTUnwrap(
                 AssistantProject(passages: [selection], pinnedRevision: assistantString("Draft")))
             XCTAssertTrue(assistant.updateExploration(project, question: nil))
-            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
             var approvals = 0
             assistant.services.confirm = { alert, _ in
                 approvals += 1

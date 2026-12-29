@@ -3,7 +3,6 @@
 "defaultAssistant" = "Asistente por omisión";
 "lastUsed" = "Último usado";
 "notFound" = "No disponible";
-"sharingHelp" = "Con «Permitir en todos los chats», cada envío incluye tu pregunta, los mensajes recientes y los textos guardados seleccionados, incluidos los pasajes de Explorar. Los borradores, notas y archivos adicionales siguen requiriendo tu permiso. Puede haber cargos.";
 "reading" = "Lectura";
 "updates" = "Actualizaciones";
 "sampleTitle" = "Vista previa del texto";
@@ -44,5 +43,4 @@
 "bundled" = "En %@";
 "desktopOnly" = "Solo app de escritorio";
 "cliHelp" = "Codex y Claude Code requieren una herramienta de línea de comandos (CLI) verificada. Si la app de escritorio no la incluye, instálala por separado.";
-"prepareLocal" = "Preparar resúmenes al leer";
-"prepareLocalHelp" = "«En este Mac» resume los archivos guardados de hasta 8 KiB.";
+"sharingHelp" = "Al permitir todos los chats, cada solicitud comparte el contexto elegido, incluidos borradores, comentarios, archivos añadidos y mensajes recientes. Puede haber cargos.";

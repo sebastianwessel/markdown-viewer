@@ -29,12 +29,15 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     }
 
     // One source of titles, shortcuts and actions across Format, Insert and slash completion.
-    static let inline = [
+    static let selectionFormats = [
         Choice("bold", "bold", .format(.bold), keyEquivalent: "b"),
         Choice("italic", "italic", .format(.italic), keyEquivalent: "i"),
         Choice("strike", "strikethrough", .format(.strike)),
         Choice("code", "chevron.left.forwardslash.chevron.right", .format(.code)),
-        Choice("underline", "underline", .format(.inlineTag("ins"))),
+    ]
+    static let inline =
+        selectionFormats + [
+            Choice("underline", "underline", .format(.inlineTag("ins"))),
         Choice("superscript", "textformat.superscript", .format(.inlineTag("sup"))),
         Choice("subscript", "textformat.subscript", .format(.inlineTag("sub"))),
         Choice("keyboard", "keyboard", .format(.inlineTag("kbd"))),

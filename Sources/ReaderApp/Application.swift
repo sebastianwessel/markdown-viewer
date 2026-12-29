@@ -417,7 +417,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // folder with no selected file.
     @discardableResult
     private func openSibling(
-        of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination, root: URL? = nil
+        of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination, root: URL? = nil,
+        inheritAccess: Bool = true, background: Bool = false
     )
         -> ReaderWindow?
     {
@@ -426,14 +427,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let sibling = try ReaderWindow(
                 root: root ?? origin.treeRoot, document: document, textSize: preferences.textSize)
             guard let window = sibling.window else { return nil }
-            sibling.inheritProjectAccess(from: origin)
+            if inheritAccess { sibling.inheritProjectAccess(from: origin) }
             register(sibling)
             workspace.remember(sibling)
             switch destination {
-            case .tab: host.addTabbedWindow(window, ordered: .above)
+            case .tab: host.addTabbedWindow(window, ordered: background ? .below : .above)
             case .window: window.tabbingMode = .disallowed
             }
-            sibling.showWindow(nil)
+            if !background { sibling.showWindow(nil) }
             window.tabbingMode = .automatic
             sibling.showDocumentTabs()
             return sibling
@@ -466,10 +467,19 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let reader, let root = reader.knowledgeRoot else { return nil }
             return self?.openSibling(of: reader, document: nil, destination: .tab, root: root)
         }
+        reader.onKeepSourceTab = { [weak self, weak reader] url in
+            guard let reader, reader.documentURL == url, ReaderWindow.isReadableOriginal(url) else { return nil }
+            return self?.openSibling(of: reader, document: url, destination: .tab, background: true)
+        }
         reader.onOpenSourceTab = { [weak self, weak reader] url in
             guard let reader, ReaderWindow.isReadableOriginal(url) else { return nil }
             let root = ReaderWindow.browsingRoot(for: url, within: reader.treeRoot)
             return self?.openSibling(of: reader, document: url, destination: .tab, root: root)
+        }
+        reader.relatedPassages.openInSelectedFolder = { [weak self, weak reader] document, folder in
+            guard let reader else { return nil }
+            return self?.openSibling(
+                of: reader, document: document, destination: .tab, root: folder, inheritAccess: false)
         }
         reader.onOpenEmptyTab = { [weak self, weak reader] in
             guard let reader else { return nil }

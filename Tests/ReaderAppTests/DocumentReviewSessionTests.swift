@@ -662,7 +662,58 @@ final class DocumentReviewSessionTests: XCTestCase {
         try await waitForLoad(session)
         for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(session.timeline.selectedIndex, 0)
+        XCTAssertTrue(session.isHistorical)
         XCTAssertTrue(session.focusedReader.textView.string.contains("Original text"))
+
+        // Returning to the latest slot must use the external save, not the
+        // working bytes cached when Compare was opened.
+        session.timeline.select(session.timeline.count - 1)
+        for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(session.isHistorical)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("New external text"))
+        XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: url))
+    }
+
+    func testReturningFromHistoryReloadsExternalSavesAndRespectsOpenDiscussion() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        for _ in 0..<200 where !session.timeline.available { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(session.timeline.available)
+        func select(_ slot: Int, blockAfterRequest: Bool = false) async throws {
+            session.timeline.canChange = { true }
+            session.timeline.select(slot)
+            if blockAfterRequest { session.timeline.canChange = { false } }
+            for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertFalse(session.timeline.selectingRevision)
+        }
+        try await select(0)
+        XCTAssertTrue(session.isHistorical)
+        let saved = Data("# Saved while viewing history".utf8)
+        try saved.write(to: url)
+        try await select(session.timeline.count - 1, blockAfterRequest: true)
+        XCTAssertEqual(session.timeline.selectedIndex, 0)
+        XCTAssertTrue(session.isHistorical)
+        try await select(session.timeline.count - 1)
+        XCTAssertFalse(session.isHistorical)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, saved)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved while viewing history"))
+
+        // A revert removes the working slot. Returning to the latest version
+        // must still succeed, without selecting a vanished index.
+        let committed = try XCTUnwrap(session.summaryInput?.snapshot.old)
+        try await select(0)
+        try committed.write(to: url)
+        try await select(session.timeline.count - 1)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, committed)
+        XCTAssertFalse(session.timeline.available)
+        XCTAssertNil(session.timeline.bar.superview)
     }
 
     func testDiscussionProtectsMountedComparisonWhenGitBecomesUnavailable() async throws {

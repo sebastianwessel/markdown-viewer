@@ -18,6 +18,10 @@ extension MarkdownWritingInput {
         Self.quotePrefix.firstMatch(in: source, range: line)?.range
     }
 
+    var insideQuotedFence: Bool {
+        insideFence(Self.quotedFence, in: NSRange(0..<lines.location))
+    }
+
     var insideFrontMatter: Bool {
         let selected = lines
         if let header = ReaderDocumentProperties(markdown: source) {

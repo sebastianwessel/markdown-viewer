@@ -476,7 +476,11 @@ final class DocumentReviewSession: NSViewController {
         surface.textSize = reader.textSize
         surface.allowsMediaInspection = false
         surface.allowsRemoteImages = false
-        surface.showsInlineDocumentProperties = reader.showsInlineDocumentProperties
+        if reader.propertiesButton != nil {
+            surface.enablePropertiesHeader(title: localized("Document properties"))
+        } else {
+            surface.showsInlineDocumentProperties = reader.showsInlineDocumentProperties
+        }
         surface.onExternalLink = reader.onExternalLink
         surface.onOpenDocument = reader.onOpenDocument
         surface.onHeadingLink = { [weak surface] id in surface?.scrollToHeading(id: id) }
@@ -614,8 +618,9 @@ final class DocumentReviewSession: NSViewController {
         let headerContainer = accessories?.top ?? container
         timeline.mount(in: accessories?.bottom ?? container, accessory: accessories != nil)
         timeline.bar.onWillExpand = { [weak self] in self?.keepLastLineVisible() }
-        timeline.onDisplay = { [weak self] snapshot, range in
+        timeline.onDisplay = { [weak self] snapshot, range, refreshedWorking in
             guard let self, isReady, baseline == .workingTree else { return }
+            if let refreshedWorking { working = refreshedWorking }
             snapshotID = UUID()
             self.snapshot = snapshot
             navigation.selected = 0
@@ -625,6 +630,10 @@ final class DocumentReviewSession: NSViewController {
                 let responder = view.window?.firstResponder
                 _ = revealSource(snapshotID, range: range, earlier: false, comment: false)
                 if let slider = responder as? NSSlider { view.window?.makeFirstResponder(slider) }
+            }
+            if let refreshedWorking {
+                onChangedFiles?(
+                    ProjectChanges(markdown: refreshedWorking.changes, other: refreshedWorking.otherChanges))
             }
         }
         for surface in [reader, reviewSurface, header, guidance] {

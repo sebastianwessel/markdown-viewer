@@ -2,7 +2,7 @@
 "What would you like clarified?" = "Que souhaitez-vous éclaircir ?";
 "What needs to change?" = "Que faut-il modifier ?";
 "What should stay the same?" = "Que faut-il conserver ?";
-"Included in your review. Nothing is sent on save." = "Inclus dans la révision. L’enregistrement n’envoie rien.";
+"Included in your review. Nothing is sent on save." = "Dans la révision jusqu’à la fermeture de l’app. Aucun envoi.";
 "Save your edits first." = "Enregistrez d’abord vos modifications.";
 "Delete this highlight?" = "Supprimer ce surlignage ?";
 "Delete this comment?" = "Supprimer ce commentaire ?";

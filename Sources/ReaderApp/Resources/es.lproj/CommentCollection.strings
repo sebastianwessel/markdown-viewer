@@ -13,3 +13,4 @@
 "more" = "Acciones del comentario";
 "unavailable" = "No se han podido cargar los comentarios. Comprueba los permisos y actualiza la vista.";
 "updateFailed" = "No se ha podido actualizar el comentario. Revisa la versión actual e inténtalo de nuevo.";
+"session" = "Esta sesión";

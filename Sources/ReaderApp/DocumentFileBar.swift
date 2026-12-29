@@ -17,11 +17,30 @@ final class DocumentFileBar: NSView {
     let insert = ReaderActionButton()
     let save = ReaderActionButton()
     let options = ReaderActionButton()
+    let summary = ReaderActionButton()
+    var showsSummary = false {
+        didSet {
+            guard oldValue != showsSummary else { return }
+            summaryGroup.setVisible(showsSummary && writer == nil, in: self)
+            needsLayout = true
+        }
+    }
+
+    func updateSummary(ready: Bool, files: Bool) {
+        let title =
+            ready ? assistantString("Findings") : assistantString(files ? "Check Consistency" : "Analyze Document")
+        guard title != summary.title else { return }
+        summary.title = title
+        summary.toolTip = title
+        summary.setAccessibilityLabel(title)
+        needsLayout = true
+    }
 
     private let caption = FileCommandCaption()
     private var pointer: NSPoint?
     private var modeHints = ["", " (⇧⌘E)", " (⇧⌘D)"]
     private let modeGroup = Group()
+    private let summaryGroup = Group()
     private let styleGroup = Group()
     private let tools = Group()
     private let saving = Group()
@@ -33,6 +52,10 @@ final class DocumentFileBar: NSView {
     @MainActor private final class Group {
         let content = NSView()
         lazy var surface = ReaderChrome.glass(around: content, radius: 16)
+
+        func setVisible(_ visible: Bool, in bar: DocumentFileBar) {
+            ReaderChrome.setVisible(visible, surface: surface, in: bar)
+        }
 
         func place(in bar: DocumentFileBar, leading: CGFloat, controls: [(NSControl, CGFloat)]) {
             let width = controls.reduce(CGFloat(8)) { $0 + $1.1 }
@@ -70,11 +93,16 @@ final class DocumentFileBar: NSView {
     init() {
         super.init(frame: .zero)
         isHidden = true
-        for group in [modeGroup, styleGroup, tools, saving] {
-            addSubview(group.surface)
-        }
+        addSubview(modeGroup.surface)
+        for group in [styleGroup, tools, saving, summaryGroup] { group.surface.isHidden = true }
         modes.setAccessibilityLabel(guidanceString("Document view"))
         modeGroup.content.addSubview(modes)
+        summary.title = assistantString("Analyze Document")
+        ReaderChrome.configureAction(summary, title: summary.title, symbol: "text.document")
+        summary.imagePosition = .imageLeading
+        summary.contentTintColor = .controlAccentColor
+        summary.lineBreakMode = .byTruncatingTail
+        summaryGroup.content.addSubview(summary)
         style.setAccessibilityLabel(writingString("mode"))
         style.setAccessibilityHelp([writingString("liveHelp"), writingString("sourceHelp")].joined(separator: " "))
         styleGroup.content.addSubview(style)
@@ -113,6 +141,8 @@ final class DocumentFileBar: NSView {
             onVisibilityChange?()
         }
         guard !hide else { return }
+        summary.target = reader
+        summary.action = #selector(ReaderWindow.showDocumentSummary)
         modes.target = reader
         modes.action = #selector(ReaderWindow.toggleChanges(_:))
         for (index, choice) in Self.choices.enumerated() {
@@ -136,9 +166,10 @@ final class DocumentFileBar: NSView {
             writer = reader.writer
             for control in [undo, redo, style, save] as [NSControl] { control.target = writer }
         }
+        summaryGroup.setVisible(writer == nil && showsSummary, in: self)
         let editing = writer?.mode == .edit
-        for group in [styleGroup, tools] { group.surface.isHidden = !editing }
-        saving.surface.isHidden = writer == nil
+        for group in [styleGroup, tools] { group.setVisible(editing, in: self) }
+        saving.setVisible(writer != nil, in: self)
         modes.isEnabled = writer?.canPerformCommands ?? true
         if let writer { updateDraft(writer) }
         needsLayout = true
@@ -219,7 +250,14 @@ final class DocumentFileBar: NSView {
         let editingBudget = modeBudget - modeWidth - 2 * (gap + 8)
         let compactTools = editingBudget < 6 * size
         modeGroup.place(in: self, leading: gap, controls: [(modes, modeWidth - 8)])
-        guard writer != nil else { return }
+        guard writer != nil else {
+            if showsSummary {
+                let room = max(0, width - modeWidth - 3 * gap - 8)
+                let buttonWidth = min(room, ceil(summary.intrinsicContentSize.width) + gap)
+                summaryGroup.place(in: self, leading: gap * 2 + modeWidth, controls: [(summary, buttonWidth)])
+            }
+            return
+        }
         if editable {
             styleGroup.place(in: self, leading: gap * 2 + modeWidth, controls: [(style, size * 2)])
             if insert.isHidden != compactTools {

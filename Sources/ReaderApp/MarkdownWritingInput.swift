@@ -54,11 +54,17 @@ final class MarkdownWritingInput {
 
     func format(_ format: MarkdownWritingTextView.Format, replacingCommand: Bool = false) -> Edit {
         let body = replacingCommand ? "" : ns.substring(with: selection)
+        func inline(_ marker: String) -> Edit {
+            if !replacingCommand, selection.length > 0, let change = formatListLabels(with: marker) {
+                return change
+            }
+            return wrapped(body, with: marker)
+        }
         switch format {
-        case .bold: return wrapped(body, with: "**")
-        case .italic: return wrapped(body, with: "*")
-        case .strike: return wrapped(body, with: "~~")
-        case .code: return wrapped(body, with: "`")
+        case .bold: return inline("**")
+        case .italic: return inline("*")
+        case .strike: return inline("~~")
+        case .code: return inline("`")
         case .formula: return wrapped(body, with: "$")
         case .inlineTag(let name):
             return tagged(body, name: name)
@@ -123,44 +129,6 @@ final class MarkdownWritingInput {
             selection: NSRange(location: selection.location + start.utf16.count, length: body.utf16.count))
     }
 
-    private func wrapped(_ body: String, with marker: String) -> Edit {
-        let content = trimmed(selection)
-        if content != selection {
-            return Self(source: source, selection: content).wrapped(ns.substring(with: content), with: marker)
-        }
-        let width = marker.utf16.count
-        let start = selection.location
-        let end = NSMaxRange(selection)
-        let outer = NSRange(location: start - width, length: selection.length + 2 * width)
-        func unwrapped(_ range: NSRange, _ content: String) -> Edit {
-            Edit(range: range, text: content, selection: NSRange(location: range.location, length: content.utf16.count))
-        }
-        if body.utf16.count >= 2 * width,
-            (body as NSString).substring(with: NSRange(location: 0, length: width)) == marker,
-            (body as NSString).substring(with: NSRange(location: body.utf16.count - width, length: width)) == marker,
-            marker != "*" || !body.hasPrefix("**") || body.hasPrefix("***")
-        {
-            let content = (body as NSString).substring(
-                with: NSRange(location: width, length: body.utf16.count - 2 * width))
-            return unwrapped(selection, content)
-        }
-        if body.utf16.count == selection.length, start >= width, end + width <= ns.length,
-            ns.substring(with: outer) == marker + body + marker,
-            marker != "*" || start < 2 || ns.character(at: start - 2) != 42
-                || (start >= 3 && ns.character(at: start - 3) == 42)
-        {
-            return unwrapped(outer, body)
-        }
-        return surround(body, with: marker, closing: marker)
-    }
-
-    private func surround(_ body: String, with opening: String, closing: String) -> Edit {
-        Edit(
-            range: selection, text: opening + body + closing,
-            selection: NSRange(location: selection.location + opening.utf16.count, length: body.utf16.count),
-            pairedOpening: opening)
-    }
-
     static let pairs = ["[": "]", "(": ")", "{": "}", "`": "`", "*": "*", "_": "_", "~": "~"]
 
     func completion(for key: String, beforeClosingMarker: Bool) -> Edit? {
@@ -213,8 +181,8 @@ final class MarkdownWritingInput {
         return delimiter != 0
     }
 
-    private static let list = try! NSRegularExpression(
-        pattern: #"^([ \t]*)(?:([-+*])|([0-9]{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?"#)
+    static let list = try! NSRegularExpression(
+        pattern: #"^([ \t]*)(?:([-+*])|([0-9]{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?"#)
 
     private func prefixed(_ format: MarkdownWritingTextView.Format, replacingCommand: Bool) -> Edit {
         let range = lines
@@ -279,6 +247,10 @@ final class MarkdownWritingInput {
         return Edit(range: range, text: result as String, selection: selected)
     }
 
+    var touchesFence: Bool {
+        MarkdownFence.opening.firstMatch(in: source, range: lines) != nil || insideFence
+    }
+
     var insideFence: Bool {
         insideFence(MarkdownFence.opening, in: NSRange(0..<lines.location))
     }
@@ -299,12 +271,15 @@ final class MarkdownWritingInput {
         return open != nil
     }
 
-    func continuation() -> Edit? {
+    func continuation(afterFoldedEnding: Bool = false) -> Edit? {
         guard selection.length == 0 else { return nil }
         let range = lines
         let line = ns.substring(with: range)
         let relative = selection.location - range.location
-        if let edit = continueQuote(line, relative: relative) { return edit }
+        let row = NSRange(0..<range.length)
+        let quoted = Self.listQuotePrefix.firstMatch(in: line, range: row)?.range.upperBound ?? 0
+        let prefix = Self.list.firstMatch(in: line, range: NSRange(quoted..<range.length))
+        if prefix == nil, let edit = continueQuote(line, relative: relative) { return edit }
         if relative == range.length,
             let fence = MarkdownFence.opening.firstMatch(in: line, range: NSRange(location: 0, length: range.length)),
             !insideFence, NSMaxRange(range) == ns.length
@@ -314,20 +289,22 @@ final class MarkdownWritingInput {
                 range: selection, text: newline + newline + marker,
                 selection: NSRange(location: selection.location + newline.utf16.count, length: 0))
         }
-        guard let match = Self.list.firstMatch(in: line, range: NSRange(location: 0, length: range.length)),
-            relative >= match.range.length, !insideFence
+        guard let match = prefix, relative >= match.range.upperBound, !insideFence,
+            quoted == 0 || !insideQuotedFence
         else { return nil }
         func group(_ index: Int) -> String {
             (line as NSString).substring(with: match.range(at: index))
         }
-        if line.dropFirst(match.range.length).allSatisfy(\.isWhitespace) {
-            return Edit(range: range, text: "", selection: NSRange(location: range.location, length: 0))
+        let quote = (line as NSString).substring(to: quoted)
+        if line.dropFirst(match.range.upperBound).allSatisfy(\.isWhitespace) {
+            return Edit(range: range, text: quote, selection: NSRange(location: range.location + quoted, length: 0))
         }
         let marker = match.range(at: 2).location != NSNotFound ? group(2) : "\((Int(group(3)) ?? 0) + 1)" + group(4)
         let task = match.range(at: 6).location == NSNotFound ? "" : "[ ] "
-        let text = newline + group(1) + marker + group(5) + task
+        let text = newline + quote + group(1) + marker + group(5) + task
+        let insertion = afterFoldedEnding ? NSRange(location: range.upperBound, length: 0) : selection
         return Edit(
-            range: selection, text: text, selection: NSRange(location: selection.location + text.utf16.count, length: 0)
+            range: insertion, text: text, selection: NSRange(location: insertion.location + text.utf16.count, length: 0)
         )
     }
 

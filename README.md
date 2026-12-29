@@ -4,6 +4,8 @@
 
 Preview Markdown with a tap of the space bar. Edit a page in Live or Source. When instructions change, see which other pages need attention and review the fixes with your team.
 
+Private comments last until you quit. Send feedback on a GitHub pull request to keep the conversation, and commit reviewed edits to keep decisions in your documents. [Read the review guide](docs/reader-guide.md).
+
 **Free and open source** · Apple silicon · macOS 26 or later
 
 [Download for Mac](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Watch the film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4) · [Explore the guide](docs/reader-guide.md) · [Visit the website](https://sebastianwessel.github.io/markdown-viewer/)

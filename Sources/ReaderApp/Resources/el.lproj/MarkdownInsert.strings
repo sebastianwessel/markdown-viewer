@@ -50,3 +50,9 @@
 "Header %ld" = "Κεφαλίδα %ld";
 "Row %ld, column %ld" = "Γραμμή %ld, στήλη %ld";
 "Title (optional)" = "Τίτλος (προαιρετικός)";
+"Code Block" = "Μπλοκ κώδικα";
+"Language" = "Γλώσσα";
+"Code" = "Κώδικας";
+"Check the language name." = "Ελέγξτε το όνομα της γλώσσας.";
+"Edit Code Block…" = "Επεξεργασία μπλοκ κώδικα…";
+"Edit Diagram…" = "Επεξεργασία διαγράμματος…";

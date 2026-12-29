@@ -243,9 +243,10 @@ final class CommentCollectionTests: XCTestCase {
         state.done = true
         XCTAssertNil(state.commentOnSelection)
         state.done = false
-        state.checkingFolder = true
+        state.message = "Comments unavailable"
         XCTAssertNil(state.commentOnSelection)
-        state.checkingFolder = false
+        state.message = nil
+        XCTAssertNotNil(state.commentOnSelection)
         state.items = [
             .init(url: url, note: .init(anchor: .document, comment: "Why?", isDocument: true), path: "Guide.md")
         ]
@@ -283,20 +284,27 @@ final class CommentCollectionTests: XCTestCase {
         XCTAssertFalse(state.containsVisible(original))
         XCTAssertTrue(state.containsVisible([unchanged]))
 
-        // The same path and unchanged private record now refer to another
-        // folder. Even a refresh must not silently take a new grant.
-        try FileManager.default.moveItem(at: root, to: parent.appendingPathComponent("moved"))
+        // A replacement folder at the same path cannot inherit private notes.
+        // Even a refresh must not silently take a new grant.
+        let moved = parent.appendingPathComponent("moved")
+        try FileManager.default.moveItem(at: root, to: moved)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        XCTAssertTrue(try ReviewStore(document: second).load().isEmpty)
+        let replacement = ReviewNote(anchor: .document, comment: "Which office moved?", isDocument: true)
+        try save([replacement], to: second)
         XCTAssertFalse(state.containsVisible([unchanged]))
         state.toggle(unchanged)
         for await loading in state.$loading.values where !loading { break }
         XCTAssertTrue(state.items.isEmpty)
         XCTAssertTrue(state.checked.isEmpty)
         XCTAssertNotNil(state.message)
-        XCTAssertEqual(try ReviewStore(document: second).load(), [question])
+        XCTAssertEqual(try ReviewStore(document: second).load(), [replacement])
         state.reload(root: root, document: second, grant: grant)
         for await loading in state.$loading.values where !loading { break }
         XCTAssertTrue(state.items.isEmpty)
+        try FileManager.default.moveItem(at: root, to: parent.appendingPathComponent("replacement"))
+        try FileManager.default.moveItem(at: moved, to: root)
+        XCTAssertEqual(try ReviewStore(document: second).load(), [question])
     }
 
     @MainActor

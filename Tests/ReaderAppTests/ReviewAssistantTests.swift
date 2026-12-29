@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -287,7 +288,7 @@ final class ReviewAssistantTests: XCTestCase {
         let chat = try await localChat(markdown: source)
         defer { chat.close() }
         var count = 0
-        chat.services.localAnalysis = { text in
+        chat.services.inference.analysis = { text, _ in
             count += 1
             XCTAssertTrue(text.contains(assistantString("analysis.language")))
             return """
@@ -324,7 +325,7 @@ final class ReviewAssistantTests: XCTestCase {
         let chat = try await localChat(markdown: "Atlas\n\nShip Friday.\n\nStop after 30 seconds.")
         defer { chat.close() }
         var requests = 0
-        chat.services.localAnalysis = { _ in
+        chat.services.inference.analysis = { _, _ in
             requests += 1
             return """
                 Check the plan.
@@ -365,7 +366,7 @@ final class ReviewAssistantTests: XCTestCase {
     func testProgressStaysVisibleDuringDraftAndPendingFollowUp() async throws {
         let chat = try await localChat(markdown: "Atlas")
         defer { chat.close() }
-        chat.services.localAnalysis = { _ in
+        chat.services.inference.analysis = { _, _ in
             """
             Atlas
             [question] Who owns it? [[cite:Deploy Friday.]]
@@ -435,7 +436,7 @@ final class ReviewAssistantTests: XCTestCase {
         try press(panel.source)
         XCTAssertTrue(panel.transcript.textView.string.isEmpty)
         var requests = [String]()
-        chat.services.localAnalysis = { text in
+        chat.services.inference.analysis = { text, _ in
             requests.append(text)
             if text.contains("Outside.") { throw AppleAssistant.Failure.context }
             return "[fact] First line [[cite:Here.]]"
@@ -456,7 +457,7 @@ final class ReviewAssistantTests: XCTestCase {
         let chat = try await localChat(
             markdown: String(repeating: "Public instruction.\n", count: 500) + "Final point.")
         defer { chat.close() }
-        chat.services.localAnalysis = { text in
+        chat.services.inference.analysis = { text, _ in
             XCTAssertTrue(text.contains("Final point."))
             return "[fact] End [[cite:Final point.]]"
         }
@@ -576,10 +577,10 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertTrue(chat.analysis.isAnalysis)
         }
 
-        func testSensitiveSourcesRequireConfirmationEvenWhenConnectedAndRecheckRevision() async throws {
+        func testLegacyFilePermissionStillConfirmsNotesAndRechecksRevision() async throws {
             let chat = try await makeChat([codex], selection: nil)
             let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
-            permission.mode = .connected
+            permission.mode = .always
             var latest = "Private comment"
             var calls = 0
             var approvals = 0
@@ -963,9 +964,81 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.question.string, "Local question")
     }
 
+    func testRemainingProposalsValidatePrivateCommentsWithoutResendingThem() throws {
+        let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString + ".md")
+        try Data("Send the confirmation.".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let comment = "Wait for approval."
+        let original = try XCTUnwrap(AssistantProject([file], documentComments: comment))
+        let resumed = try XCTUnwrap(AssistantProject(resuming: original))
+        XCTAssertNotEqual(resumed.revision, original.revision)
+        XCTAssertNil(resumed.documentComments)
+        XCTAssertFalse(resumed.source.contains(comment))
+        XCTAssertTrue(resumed.commentsAreCurrent(comment))
+        XCTAssertFalse(resumed.commentsAreCurrent(nil))
+        XCTAssertFalse(resumed.commentsAreCurrent("No approval needed."))
+        let fresh = try XCTUnwrap(AssistantProject([file]))
+        XCTAssertNotEqual(resumed.revision, fresh.revision)
+        XCTAssertTrue(fresh.commentsAreCurrent(nil))
+    }
+
     #if !APP_STORE
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
+
+        func testCommentResolvedInAnotherWindowDuringConfirmationIsNeverSent() async throws {
+            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
+            _ = NSApplication.shared
+            let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(UUID().uuidString + ".md")
+            try Data("Send the confirmation.".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let store = ReviewStore(document: file)
+            let note = ReviewNote(anchor: .document, comment: "Wait for approval.", isDocument: true)
+            try store.update { $0 = [note] }
+            defer { _ = try? store.update { $0.removeAll() } }
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
+            AssistantPermission(provider: .codex, defaults: defaults).mode = .ask
+            let owner = try ReaderWindow(url: file)
+            defer { owner.close() }
+            owner.assistantServices.defaults = defaults
+            owner.assistantServices.availability = { .unsupported }
+            owner.assistantServices.discover = { [codex] in [codex] }
+            let window = try XCTUnwrap(owner.window)
+            window.makeKeyAndOrderFront(nil)
+            owner.openAssistant(automatic: true)
+            let chat = try XCTUnwrap(owner.activeAssistant)
+            try await wait { chat.panel.ready }
+            var confirmed = false
+            chat.services.confirm = { [weak chat] _, _ in
+                XCTAssertTrue(chat?.sharedContent.contains(note.comment) == true)
+                do {
+                    try store.update { $0[0].resolved = true }
+                } catch {
+                    XCTFail("Could not resolve comment: \(error)")
+                    return .cancel
+                }
+                confirmed = true
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { _, _ in
+                XCTFail("Resolved comment sent to provider")
+                return ""
+            }
+            let menu = try XCTUnwrap(chat.panel.scopeMenu.menu)
+            chat.menuNeedsUpdate(menu)
+            let command = try XCTUnwrap(menu.item(withTitle: knowledgeFixString("summarizeComments")))
+            XCTAssertFalse(command.isHidden)
+            try press(command)
+            try await wait { chat.analysis.stale }
+            XCTAssertTrue(confirmed)
+            XCTAssertNil(chat.currentSource?(.notes))
+            XCTAssertFalse(chat.analysis.isAnalysis)
+        }
 
         func testOpenCodeModelSwitchClearsHistoryAndRequiresAnotherApproval() async throws {
             let suite = UUID().uuidString
@@ -1308,12 +1381,12 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertFalse(panel.transcript.textView.string.contains("External history."))
         }
 
-        func testExpandingAnExcerptDraftRequiresApprovalEvenWithAConnectedProvider() async throws {
+        func testExpandingAnExcerptRequiresApprovalUnderLegacyFilePermission() async throws {
             let source = String(repeating: "Public instruction.\n", count: 500) + "Additional details."
             let chat = try await localChat(markdown: source)
             defer { chat.close() }
             let panel = chat.panel
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
             panel.providers.selectItem(withTitle: codex.provider.title)
             try press(panel.providers)
             panel.source.selectItem(withTitle: assistantString("Document excerpt"))
@@ -1336,6 +1409,7 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertTrue(chat.sharedContent.contains("Additional details."))
 
             type("", in: chat)
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
             type("A new question about the whole document", in: chat)
             XCTAssertEqual(panel.sharing.accessibilityValue() as? String, AssistantPermission.Mode.connected.title)
             chat.services.answer = { request, _ in

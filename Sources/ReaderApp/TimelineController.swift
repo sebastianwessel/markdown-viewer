@@ -21,6 +21,33 @@ final class TimelineController {
             return Array(document.entries.indices)
         }
 
+        func comparison(at index: Int) async throws -> (snapshot: GitSnapshot, refreshed: PreparedHistory?) {
+            do {
+                return (try snapshot(at: index), nil)
+            } catch {
+                try Task.checkCancellation()
+                guard let working else { throw error }
+                let fresh: DocumentTimeline
+                let slot: Int
+                if document.entries[index].commit == nil {
+                    // The user requested the working copy, not the old slot
+                    // number. A save may even have restored the committed text.
+                    fresh = try .load(working.change.url, replacing: document)
+                    guard let newest = fresh.entries.indices.last else { throw GitInspectionError.failed }
+                    slot = newest
+                } else {
+                    (fresh, slot) = try document.reloadingCommit(at: index)
+                }
+                let latest = try await GitInspection().snapshot(for: working.change.url)
+                guard fresh.matches(latest) else { throw GitInspectionError.failed }
+                // Passage tracking starts in the old working bytes. Only the
+                // chosen commit's own range is still safe to reveal.
+                let history = History(document: fresh, working: latest, passage: nil, question: false)
+                let snapshot = try history.snapshot(at: slot)
+                return (snapshot, PreparedHistory(history: history, snapshot: snapshot, range: nil, slot: slot))
+            }
+        }
+
         func snapshot(at index: Int) throws -> GitSnapshot {
             guard let working else { throw GitInspectionError.failed }
             let item = document.entries[index]
@@ -44,7 +71,7 @@ final class TimelineController {
     var onPreview: ((DocumentTimeline.Entry?, NSRange?) -> Void)?
     var onAvailability: (() -> Void)?
     var onStale: (() -> Void)?
-    var onDisplay: ((GitSnapshot, NSRange?) -> Void)?
+    var onDisplay: ((GitSnapshot, NSRange?, GitSnapshot?) -> Void)?
     var canChange: (() -> Bool)?
     let visits: TimelineVisits
 
@@ -441,8 +468,8 @@ final class TimelineController {
                     onPreview?(entry, range)
                     return
                 }
-                let task = Task.detached(priority: .userInitiated) { try history.snapshot(at: indices[index]) }
-                let snapshot = try await withTaskCancellationHandler {
+                let task = Task.detached(priority: .userInitiated) { try await history.comparison(at: indices[index]) }
+                let (snapshot, refreshed) = try await withTaskCancellationHandler {
                     try await task.value
                 } onCancel: {
                     task.cancel()
@@ -450,10 +477,17 @@ final class TimelineController {
                 guard let self, !Task.isCancelled else { return }
                 request = nil
                 guard canChange?() != false else { return show() }
-                focused = next
-                selectedIndex = index
-                show()
-                onDisplay?(snapshot, next ? history.passage?.matches[index].after : nil)
+                if let refreshed {
+                    reset()
+                    install(refreshed)
+                } else {
+                    focused = next
+                    selectedIndex = index
+                    show()
+                }
+                let keptRange = refreshed == nil || history.document.entries[indices[index]].commit != nil
+                let range = next && keptRange ? history.passage?.matches[index].after : nil
+                onDisplay?(snapshot, range, refreshed?.history.working)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 request = nil

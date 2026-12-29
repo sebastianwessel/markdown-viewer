@@ -144,8 +144,8 @@ extension WritingWindow: NSMenuItemValidation {
             else { return false }
             return editor.validate(command, for: item)
         case #selector(toggleTask(_:)):
-            let task = canFormat ? editor.currentTask : nil
-            item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")
+            let task = canFormat ? editor.selectedTasks : nil
+            item.title = task?.title ?? writingString("completeTask")
             return task != nil
         case #selector(findInDocument(_:)):
             return canPerformCommands && visibleText.allowsFindAction(item)

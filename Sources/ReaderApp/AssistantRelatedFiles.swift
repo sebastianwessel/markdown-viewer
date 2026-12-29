@@ -10,6 +10,17 @@ struct AssistantRelatedContext: Equatable, Sendable {
     let root: URL
     let included: [URL]
 
+    struct Selection: Sendable {
+        let root: URL
+        let checkout: URL?
+        var files: [URL]
+
+        func isEligible(for document: URL) async -> Bool {
+            let context = AssistantRelatedContext(document: document, source: "", root: root, included: [document])
+            return await context.eligibleLinks(files, checkout: checkout) == files
+        }
+    }
+
     func suggestions() async -> [URL] {
         guard !Task.isCancelled, source.utf8.count <= 512 * 1024, source.contains("["),
             let parsed = try? AttributedString(markdown: source)
@@ -42,7 +53,7 @@ struct AssistantRelatedContext: Equatable, Sendable {
         guard !Task.isCancelled, !files.isEmpty, GitInspection.root(containing: root) == checkout else { return [] }
         let candidates = files.filter { file in
             let folders = file.pathComponents.dropFirst(root.pathComponents.count).dropLast()
-            return !TeamQuestions.hasRecordName(file)
+            return !LegacyDiscussion.hasRecordName(file)
                 && !folders.contains { ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased()) }
                 && accepts([file]) && GitInspection.root(containing: file.deletingLastPathComponent()) == checkout
         }
@@ -142,6 +153,14 @@ final class AssistantRelatedFiles: NSStackView {
     private var checkout: URL?
     private var canIncludeBoth = false
     private var links = Set<URL>()
+    var onLinksChanged: (() -> Void)?
+
+    /// Only actual Markdown links that passed the local inventory and content
+    /// check can start a review. Never resolve a name from generated prose.
+    var reviewedLinks: [AssistantProjectSearch.Match] {
+        recommendations.filter { links.contains($0.id) }
+    }
+    var reviewCheckout: URL? { checkout }
     private(set) var options: [URL] = []
     var onRecommendation: (([AssistantProjectSearch.Match], URL?, Bool) async -> Void)?
     var onUnavailable: (() -> Void)?
@@ -304,6 +323,7 @@ final class AssistantRelatedFiles: NSStackView {
 
     private func show(_ files: [URL]) {
         options = files
+        onLinksChanged?()
         canIncludeBoth =
             files.count > 1
             && files.prefix(2).allSatisfy { url in recommendations.contains { $0.id == url } }

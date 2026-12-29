@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "このシートを閉じ、「レビュー」から質問、変更または維持の依頼を追加します。";
 "Review preview" = "レビューのプレビュー";
 "Select a request to preview the Markdown." = "依頼を選択してMarkdownをプレビューします。";
-"handoffPrivacy" = "自分用のメモやハイライトは非公開です。引き渡し時にローカルコピーを保存します。";
+"handoffPrivacy" = "非公開メモは含まれません。終了まで比較できます。";
 "Copied to the clipboard." = "クリップボードにコピーしました。";
 "Markdown saved." = "Markdownを保存しました。";
 "Feedback returned." = "フィードバックを返しました。";
 "GitHub review sent." = "GitHubにレビューを送信し、送信済みの依頼の選択を解除しました。メモは未解決のままです。";
-"Saving local snapshot…" = "ローカルスナップショットを保存中…";
+"Saving local snapshot…" = "比較を準備中…";
 "Choose Check Changes to compare with this snapshot." = "このスナップショットと比較するには「変更を確認」を選びます。";
 "Since handoff" = "引き渡し後";
 "Checking files…" = "ファイルを確認中…";
@@ -81,7 +81,6 @@
 "Original selection" = "元の選択範囲";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "変更された依頼や利用できない依頼は除外しました。「メモ」で開き直してください。";
 "Choose a different file to avoid replacing a reviewed document." = "レビュー対象の書類を置き換えないよう別のファイルを選んでください。";
-"Some reviews could not be loaded." = "一部のレビューを読み込めませんでした。";
 "Overview" = "概要";
 "1 request" = "依頼1件";
 "%d requests" = "依頼%d件";

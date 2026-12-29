@@ -9,5 +9,5 @@
 "recheck" = "Salvato. Ricontrolla la definizione collegata.";
 "saved" = "Salvato. Verifica le modifiche prima di aggiornare la pull request.";
 "dismiss" = "Nascondi suggerimento";
-"preparing" = "Preparazione del riepilogo su questo Mac…";
 "checking" = "Verifica dei passaggi originali…";
+"summarizeComments" = "Verifica con i commenti privati aperti";

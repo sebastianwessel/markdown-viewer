@@ -1,14 +1,42 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Synchronization
 
-/// One atomic record per canonical document. Its path doubles as the folder
-/// index entry, so a save cannot commit notes without updating the index.
+/// Private comments are shared by the reader's windows for this process only.
+/// The app never writes them to the project or to the previous notes directory.
 public struct ReviewStore: Sendable {
-    private struct Record: Codable {
+    fileprivate struct Record: Decodable, Sendable {
         let path: String
         let notes: [ReviewNote]
     }
+
+    /// Atomic saves replace the file inode. Bind the session to its containing
+    /// directory instead, so a different checkout cannot inherit these notes.
+    fileprivate struct Key: Hashable, Sendable {
+        let url: URL
+        let folder: ReaderDirectoryIdentity?
+
+        static func folder(containing document: URL) -> ReaderDirectoryIdentity? {
+            var parent = document.deletingLastPathComponent()
+            // A historical comparison can refer to a removed directory.
+            var info = stat()
+            while lstat(parent.path, &info) == -1, errno == ENOENT, parent.pathComponents.count > 1 {
+                parent.deleteLastPathComponent()
+            }
+            return ReaderDirectoryIdentity(parent)
+        }
+    }
+
+    final class Session: Sendable {
+        static let current = Session()
+        // Serialize read-modify-write operations separately from snapshot reads.
+        // A file move can consult the current collection before it commits.
+        fileprivate let writer = NSLock()
+        fileprivate let records = Mutex<[Key: Record]>([:])
+    }
+
+    private let session: Session
 
     public static let directory: URL = {
         // App integration tests instantiate the same controllers as the reader.
@@ -21,7 +49,9 @@ public struct ReviewStore: Sendable {
             directoryHint: .isDirectory)
     }()
 
-    public let url: URL
+    /// Stable, path-derived identity. Only explicit import reads this legacy URL.
+    public var url: URL { key.url }
+    private let key: Key
     public let companionURL: URL
     private let document: URL
 
@@ -29,16 +59,25 @@ public struct ReviewStore: Sendable {
         self.init(document: document, directory: Self.directory)
     }
 
-    init(document: URL, directory: URL) {
-        self.init(pinnedDocument: document.standardizedFileURL.resolvingSymlinksInPath(), directory: directory)
+    init(document: URL, directory: URL, session: Session = .current) {
+        self.init(
+            pinnedDocument: document.standardizedFileURL.resolvingSymlinksInPath(),
+            directory: directory, session: session)
     }
 
     /// Reader navigation has already resolved explicit aliases. A path in a
     /// committed tree may now be a symlink to a different person's document.
     package init(pinnedDocument: URL, directory: URL = Self.directory) {
+        self.init(pinnedDocument: pinnedDocument, directory: directory, session: .current)
+    }
+
+    private init(pinnedDocument: URL, directory: URL, session: Session) {
+        self.session = session
         self.document = pinnedDocument
         companionURL = self.document.appendingPathExtension("review.json")
-        url = Self.recordURL(path: self.document.path, directory: directory)
+        key = Key(
+            url: Self.recordURL(path: pinnedDocument.path, directory: directory),
+            folder: Key.folder(containing: pinnedDocument))
     }
 
     private static func recordURL(path: String, directory: URL) -> URL {
@@ -71,57 +110,51 @@ public struct ReviewStore: Sendable {
         return results.sorted { $0.path < $1.path }
     }
 
-    /// Browsing the collection can consume the notes already decoded for the
-    /// folder index without opening every local record a second time.
+    /// Take one consistent snapshot before calling into collection or UI code.
     package static func forEachDocument(
         in root: URL, directory: URL = Self.directory, _ visit: (URL, [ReviewNote]) -> Void
     ) throws {
-        let files: [URL]
-        do {
-            files = try FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil,
-                options: .skipsHiddenFiles)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return
-        }
         let folder = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        for file in files where file.pathExtension == "json" {
+        let snapshot = Session.current.records.withLock { $0 }
+        for (key, record) in snapshot {
             try Task.checkCancellation()
-            // Discovery is best effort. One damaged or concurrently removed
-            // record must not block other files. Direct loads still report damage.
-            guard let record = try? read(file), !record.notes.isEmpty else { continue }
+            guard key.url.deletingLastPathComponent().path == directory.path else { continue }
             let candidate = URL(fileURLWithPath: record.path, isDirectory: false)
             guard candidate.pathComponents.starts(with: folder), candidate.pathComponents.count > folder.count,
-                candidate.path == record.path, isPinned(candidate)
+                candidate.path == record.path, isPinned(candidate),
+                let folder = key.folder, Key.folder(containing: candidate) == folder
             else { continue }
             visit(candidate, record.notes)
         }
     }
 
-    private static func read(_ file: URL) throws -> Record? {
-        do {
-            let data = try ReaderFileData.read(file, maximumBytes: recordLimit, requireSingleLink: true)
-            let record = try JSONDecoder().decode(Record.self, from: data)
-            guard
-                recordURL(path: record.path, directory: file.deletingLastPathComponent()).lastPathComponent
-                    == file.lastPathComponent,
-                Set(record.notes.map(\.id)).count == record.notes.count
-            else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            return record
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
+    private func validateFolder() throws {
+        guard let folder = key.folder, Key.folder(containing: document) == folder else {
+            throw CocoaError(.fileReadNoPermission)
         }
     }
 
     public func load() throws -> [ReviewNote] {
-        guard let record = try Self.read(url) else { return [] }
+        try validateFolder()
+        guard let record = session.records.withLock({ $0[key] }) else { return [] }
         guard record.path == document.path else { throw CocoaError(.fileReadCorruptFile) }
         return record.notes
     }
 
-    private static let recordLimit = 64 * 1024 * 1024
+    /// Older releases stored this document's private comments in Application
+    /// Support. Import only on request, leaving that original untouched.
+    @discardableResult
+    package func importEarlierNotes() throws -> [ReviewNote] {
+        let data = try ReaderFileData.read(url, maximumBytes: 64 * 1024 * 1024, requireSingleLink: true)
+        let record = try JSONDecoder().decode(Record.self, from: data)
+        guard record.path == document.path, Set(record.notes.map(\.id)).count == record.notes.count else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return try update { notes in
+            let known = Set(notes.map(\.id))
+            notes.append(contentsOf: record.notes.filter { !known.contains($0.id) })
+        }
+    }
 
     /// Only an explicit import reads the neighboring file. A companion may be
     /// part of an untrusted checkout. Never import request or revision metadata.
@@ -142,6 +175,7 @@ public struct ReviewStore: Sendable {
                 note.isDocument = false
                 note.relatedID = nil
                 note.topic = nil
+                note.evidenceID = nil
                 note.acceptedSuggestion = nil
                 notes.append(note)
             }
@@ -152,21 +186,23 @@ public struct ReviewStore: Sendable {
     /// the write. A throwing change leaves the previous record intact.
     @discardableResult
     public func update(_ change: (inout [ReviewNote]) throws -> Void) throws -> [ReviewNote] {
-        try withLock {
+        try session.writer.withLock {
             var notes = try load()
             try change(&notes)
-            try write(notes)
+            try validateFolder()
+            guard Set(notes.map(\.id)).count == notes.count else { throw CocoaError(.fileWriteUnknown) }
+            session.records.withLock { records in
+                records[key] = notes.isEmpty ? nil : Record(path: document.path, notes: notes)
+            }
             return notes
         }
     }
 
-    /// Validate every selected record under the shared writer lock before
-    /// replacing any file. An I/O error can still interrupt a multi-file
-    /// change, so callers reload all affected documents on either outcome.
+    /// Publish all topic edits together after every selected note still matches.
     package static func setTopic(_ topic: String?, for selected: [URL: [ReviewNote]]) throws {
-        guard let first = selected.keys.first else { throw CocoaError(.fileWriteUnknown) }
-        try ReviewStore(pinnedDocument: first).withLock {
-            var pending: [(URL, Data)] = []
+        guard !selected.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+        try Session.current.writer.withLock {
+            var pending: [Key: Record] = [:]
             for (document, expected) in selected {
                 guard isPinned(document) else { throw CocoaError(.fileReadNoPermission) }
                 let store = ReviewStore(pinnedDocument: document)
@@ -178,21 +214,21 @@ public struct ReviewStore: Sendable {
                     }
                     notes[index].topic = topic
                 }
-                pending.append((store.url, try store.encoded(notes)))
+                pending[store.key] = Record(path: document.path, notes: notes)
             }
-            for (url, data) in pending { try data.write(to: url, options: .atomic) }
+            Session.current.records.withLock { $0.merge(pending) { _, next in next } }
         }
     }
 
-    package enum MoveFailure: Error { case occupied, cleanup }
+    package enum MoveFailure: Error { case occupied }
 
-    /// Keep historical review anchors at the revision path. Only working-copy
-    /// notes follow a local file. Stage their new record before moving any bytes.
+    /// Only working-copy comments follow a successful rename. Historical
+    /// anchors continue to use their original revision path.
     package func moveDocument(to target: URL, move: () throws -> Void) throws {
-        let directory = url.deletingLastPathComponent()
-        let next = ReviewStore(pinnedDocument: target, directory: directory)
-        try withLock {
-            guard try Self.read(next.url) == nil else { throw MoveFailure.occupied }
+        let next = ReviewStore(
+            pinnedDocument: target, directory: url.deletingLastPathComponent(), session: session)
+        try session.writer.withLock {
+            guard try next.load().isEmpty else { throw MoveFailure.occupied }
             var local: [ReviewNote] = []
             var historical: [ReviewNote] = []
             for var note in try load() {
@@ -212,56 +248,12 @@ public struct ReviewStore: Sendable {
                 }
                 local.append(note)
             }
-            guard !local.isEmpty else { return try move() }
-
-            // Readers do not take the writer lock. Publish only after the
-            // document move succeeds and never overwrite another record.
-            let staged = directory.appendingPathComponent(".\(UUID().uuidString).pending", isDirectory: false)
-            try next.encoded(local).write(to: staged, options: .withoutOverwriting)
-            defer { _ = unlink(staged.path) }
             try move()
-            guard renamex_np(staged.path, next.url.path, UInt32(RENAME_EXCL)) == 0 else { throw MoveFailure.cleanup }
-            do {
-                try write(historical)
-            } catch {
-                throw MoveFailure.cleanup
+            guard !local.isEmpty else { return }
+            session.records.withLock { records in
+                records[key] = historical.isEmpty ? nil : Record(path: document.path, notes: historical)
+                records[next.key] = Record(path: target.path, notes: local)
             }
         }
-    }
-
-    private func withLock<T>(_ body: () throws -> T) throws -> T {
-        let folder = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700])
-        // Atomic replacement changes the inode of the record, so coordinate on its parent.
-        let fd = open(folder.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
-        guard fd >= 0 else { throw Self.ioError() }
-        defer { close(fd) }
-        guard fchmod(fd, 0o700) == 0 else { throw Self.ioError() }
-        while flock(fd, LOCK_EX) != 0 {
-            if errno == EINTR { continue }
-            throw Self.ioError()
-        }
-        return try body()
-    }
-
-    private func encoded(_ notes: [ReviewNote]) throws -> Data {
-        guard Set(notes.map(\.id)).count == notes.count else { throw CocoaError(.fileWriteUnknown) }
-        let data = try JSONEncoder().encode(Record(path: document.path, notes: notes))
-        guard data.count <= Self.recordLimit else { throw CocoaError(.fileWriteUnknown) }
-        return data
-    }
-
-    private func write(_ notes: [ReviewNote]) throws {
-        if notes.isEmpty {
-            if unlink(url.path) != 0, errno != ENOENT { throw Self.ioError() }
-        } else {
-            try encoded(notes).write(to: url, options: .atomic)
-        }
-    }
-
-    private static func ioError() -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 }

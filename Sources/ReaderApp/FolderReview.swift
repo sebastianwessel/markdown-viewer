@@ -185,7 +185,6 @@ final class FolderReview: ObservableObject {
     private var monitor: NSObjectProtocol?
     private var visible = false
     private var pending = false
-    private var requestedQuestion: TeamQuestion?
     private var deferred = Set<String>() {
         didSet { cachedResults = nil }
     }
@@ -196,11 +195,10 @@ final class FolderReview: ObservableObject {
     enum Destination {
         case resume, review
         case changes(KnowledgeIntegrity, outgoing: Bool)
-        case questions(TeamQuestion?)
     }
 
     enum Filter: String, CaseIterable {
-        case all, integrity, clarification, decisions, links, task, changedCopy, changes, team
+        case all, integrity, clarification, decisions, links, task, changedCopy, changes
     }
 
     enum Group: String, CaseIterable {
@@ -234,11 +232,9 @@ final class FolderReview: ObservableObject {
     struct Results {
         let sections: [Group: [KnowledgeIndex.Issue]]
         let ordered: [KnowledgeIndex.Issue]
-        let questions: [TeamQuestion]
     }
     private var cachedResults: Results?
     var issues: [KnowledgeIndex.Issue] { results.ordered }
-    var questions: [TeamQuestion] { results.questions }
 
     /// Resolve against the live order. A background refresh can reorder or
     /// remove a result between drawing the controls and activating them.
@@ -290,7 +286,6 @@ final class FolderReview: ObservableObject {
                 if filter != .integrity, deferred.contains(item.fingerprint) { return false }
                 switch filter {
                 case .all, .integrity: break
-                case .team: return false
                 case .clarification: guard item.kind == .clarification else { return false }
                 case .links:
                     guard [.missingLink, .missingHeading, .ambiguous].contains(item.kind) else { return false }
@@ -328,10 +323,7 @@ final class FolderReview: ObservableObject {
                 groups[group] = priority + rest
             }
         }
-        let includeQuestions = filter == .team || (filter == .all && !search.isEmpty)
-        let result = Results(
-            sections: groups, ordered: Group.allCases.flatMap { groups[$0] ?? [] },
-            questions: includeQuestions ? snapshot?.team.matching(search) ?? [] : [])
+        let result = Results(sections: groups, ordered: Group.allCases.flatMap { groups[$0] ?? [] })
         cachedResults = result
         return result
     }
@@ -340,25 +332,14 @@ final class FolderReview: ObservableObject {
         changed.contains(item.source.url.path) || item.related.contains { changed.contains($0.url.path) }
     }
 
-    func showQuestions(_ record: TeamQuestion? = nil, savedID: String? = nil) {
-        selection = nil
-        query = ""
-        filter = .team
-        position = savedID ?? record?.id
-        requestedQuestion = record
-    }
-
     func open(_ destination: Destination) {
         guard visible, authorized else { return }
         switch destination {
         case .resume: break
         case .review:
             if filter == .integrity { filter = .all }
-        case .questions(let record):
-            showQuestions(record)
         case .changes(let report, let outgoing):
             guard root == report.index.root else { return }
-            requestedQuestion = nil
             query = ""
             position = nil
             selection = nil
@@ -465,13 +446,40 @@ final class FolderReview: ObservableObject {
         repairs[key] = .ready(IntegrityRepairPreview(plan: plan, restoring: pendingInputs.removeValue(forKey: key)))
     }
 
-    func savedPrivateQuestion() {
-        feedback = .privateSaved
+    struct QuestionDraft: Identifiable, Sendable {
+        let id = UUID()
+        let issue: KnowledgeIndex.Issue
+        let question: FolderQuestion
+        let grant: ProjectFolderIdentity
+        let checkout: URL?
     }
 
-    func openQuestion(_ record: TeamQuestion) {
-        guard visible, authorized, owner?.window?.attachedSheet == nil else { return }
-        owner?.reviewTeamQuestion(record)
+    @Published var questionDraft: QuestionDraft?
+
+    private func draftQuestion(_ issue: KnowledgeIndex.Issue) {
+        guard let identity, let question = FolderQuestion(issue: issue, root: root) else {
+            feedback = .changed
+            return
+        }
+        questionDraft = QuestionDraft(
+            issue: issue, question: question, grant: identity, checkout: GitInspection.root(containing: root))
+    }
+
+    func saveQuestion(_ draft: QuestionDraft, text: String) async -> Bool {
+        guard authorized, questionDraft?.id == draft.id, isSelected(draft.issue) else { return false }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try draft.question.savePrivate(text, grant: draft.grant, checkout: draft.checkout)
+            }.value
+            if questionDraft?.id == draft.id {
+                questionDraft = nil
+                feedback = .privateSaved
+            }
+            return true
+        } catch {
+            refresh()
+            return false
+        }
     }
 
     func isSelected(_ issue: KnowledgeIndex.Issue) -> Bool {
@@ -481,12 +489,12 @@ final class FolderReview: ObservableObject {
 
     func act(on issue: KnowledgeIndex.Issue, ask: Bool = false) {
         guard visible, authorized, let owner, owner.window?.attachedSheet == nil,
-            isSelected(issue), let snapshot
+            isSelected(issue)
         else { return }
         // Inline previews can only be accepted by their explicit draft action.
         guard ask || (!preparingOptions(issue) && decision(for: issue) == nil) else { return }
-        if ask || isRepairCandidate(issue) || snapshot.team.status(for: issue) != nil {
-            owner.reviewTeamQuestion(issue)
+        if ask || isRepairCandidate(issue) {
+            draftQuestion(issue)
         } else if let fix = correction(for: issue) {
             let input = input(for: issue)
             let mode = input.mode
@@ -499,19 +507,17 @@ final class FolderReview: ObservableObject {
                 return self.authorized && self.isSelected(issue) && self.canOpenDraft
                     && self.inlineInputs[issue.fingerprint] === input && input.mode == mode
                     && (mode != .adjusting || input.wording.utf8.elementsEqual(wording.utf8))
-                    && self.snapshot?.team.status(for: issue) == nil
             }
         } else if issue.kind == .task || issue.kind.isBroken {
             visit(issue, passage: issue.source, explore: false)
         } else {
-            owner.reviewTeamQuestion(issue)
+            draftQuestion(issue)
         }
     }
 
     func amendment(for item: KnowledgeIndex.Issue) -> FolderAmendment? {
         guard canOpenDraft, owner?.reviewDestination == .local, let snapshot,
-            !preparingOptions(item), decision(for: item) == nil,
-            snapshot.team.status(for: item) == nil
+            !preparingOptions(item), decision(for: item) == nil
         else { return nil }
         return FolderAmendment(item, in: snapshot)
     }
@@ -627,8 +633,8 @@ final class FolderReview: ObservableObject {
     }
 
     func pause() {
+        questionDraft = nil
         saveObservation = nil
-        requestedQuestion = nil
         cancelVisit()
         visible = false
         events = nil
@@ -638,7 +644,6 @@ final class FolderReview: ObservableObject {
     }
 
     func stop() {
-        requestedQuestion = nil
         cancelVisit()
         cancelScan()
         feedback = .stopped
@@ -748,7 +753,6 @@ final class FolderReview: ObservableObject {
                 // All actions revalidate their own sources before use.
                 self.feedback = .failed
             }
-            self.requestedQuestion = nil
             if self.pending { self.refresh(delayed: true) }
         }
     }
@@ -778,12 +782,6 @@ final class FolderReview: ObservableObject {
             inlineInputs = inlineInputs.filter { current.contains($0.key) }
         }
         updateChanges(Set(owner.changedFiles.keys))
-        guard let record = requestedQuestion, filter == .team else { return }
-        if let current = next.team.records.first(where: { $0.file == record.file && $0.bytes == record.bytes }) {
-            openQuestion(current)
-        } else {
-            feedback = .rechecked
-        }
     }
 
     func visit(_ item: KnowledgeIndex.Issue, passage: RelatedPassage, explore: Bool) {
@@ -836,10 +834,6 @@ extension ReaderWindow {
     func showIntegrity(_ report: KnowledgeIntegrity, outgoing: Bool = false) {
         guard report.index.root == knowledgeRoot else { return }
         openFolderReview(.changes(report, outgoing: outgoing))
-    }
-
-    func showFolderQuestions(_ record: TeamQuestion? = nil) {
-        openFolderReview(.questions(record))
     }
 
     private func openFolderReview(_ destination: FolderReview.Destination) {

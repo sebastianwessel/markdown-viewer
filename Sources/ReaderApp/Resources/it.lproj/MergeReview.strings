@@ -74,4 +74,4 @@
 "copy" = "Copia messaggio";
 "other" = "Il passaggio è cambiato in più versioni.";
 "checkTogether" = "Pagine combinate da verificare";
-"private" = "Queste scelte restano su questo Mac finché non le condividi.";
+"private" = "Le scelte valgono solo per questa revisione.";

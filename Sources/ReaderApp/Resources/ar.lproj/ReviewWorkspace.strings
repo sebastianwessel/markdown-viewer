@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "أغلق هذه النافذة وأضف سؤالًا أو طلب تغيير أو إبقاء من «مراجعة».";
 "Review preview" = "معاينة المراجعة";
 "Select a request to preview the Markdown." = "اختر طلبًا لمعاينة Markdown.";
-"handoffPrivacy" = "تبقى الملاحظات الخاصة والتمييزات خاصة بك. تُحفظ نسخة محلية عند التسليم.";
+"handoffPrivacy" = "تُستبعد الملاحظات الخاصة. تظل المقارنة متاحة حتى إنهاء التطبيق.";
 "Copied to the clipboard." = "نُسخ إلى الحافظة.";
 "Markdown saved." = "حُفظ Markdown.";
 "Feedback returned." = "أُعيدت الملاحظات.";
 "GitHub review sent." = "أُرسلت المراجعة إلى GitHub. أُلغي تحديد الطلبات المرسلة. ما زالت ملاحظاتك مفتوحة.";
-"Saving local snapshot…" = "جارٍ حفظ لقطة محلية…";
+"Saving local snapshot…" = "جارٍ إعداد المقارنة…";
 "Choose Check Changes to compare with this snapshot." = "اختر «فحص التغييرات» للمقارنة بهذه اللقطة.";
 "Since handoff" = "منذ التسليم";
 "Checking files…" = "جارٍ فحص الملفات…";
@@ -81,7 +81,6 @@
 "Original selection" = "التحديد الأصلي";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "استُبعدت الطلبات المتغيّرة أو غير المتاحة. أعد فتحها في «الملاحظات».";
 "Choose a different file to avoid replacing a reviewed document." = "اختر ملفًا آخر لتجنّب استبدال مستند تمت مراجعته.";
-"Some reviews could not be loaded." = "تعذّر تحميل بعض المراجعات.";
 "Overview" = "نظرة عامة";
 "1 request" = "طلب واحد";
 "%d requests" = "عدد الطلبات %d";

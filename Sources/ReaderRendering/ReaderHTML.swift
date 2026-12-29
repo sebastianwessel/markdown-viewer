@@ -447,7 +447,7 @@ final class ReaderHTML {
     }
 
     private static let entity = #"&(?:amp|lt|gt|quot|apos|nbsp|#[0-9]+|#[xX][0-9a-fA-F]+);"#
-    private static let entities = try! NSRegularExpression(pattern: entity)
+    static let entities = try! NSRegularExpression(pattern: entity)
     private static let flowingText = try! NSRegularExpression(pattern: entity + #"|[\r\n]\s*"#)
     private static let visible = CharacterSet.whitespacesAndNewlines.inverted
 
@@ -464,7 +464,7 @@ final class ReaderHTML {
 
     private static let namedEntities = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{a0}"]
 
-    private static func decodeEntity(_ token: String) -> String? {
+    static func decodeEntity(_ token: String) -> String? {
         let name = String(token.dropFirst().dropLast())
         if let result = namedEntities[name] { return result }
         let hex = name.lowercased().hasPrefix("#x")

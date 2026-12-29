@@ -150,12 +150,16 @@ final class WritingNativeTests: XCTestCase {
         // A persistent scrollbar occupies space in the populated writer but
         // not in the empty reader. Compare equal text viewports on both setups.
         reader.hasVerticalScroller = false
+        // Match the document window, which reserves space for margin comments.
+        reader.selectionActions = { nil }
         for width in [940, 560] {
             window.appearance = NSAppearance(named: width == 940 ? .aqua : .darkAqua)
             window.setContentSize(NSSize(width: width, height: 480))
             window.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(
-                writer.editor.textContainerInset, writer.textSize.columnInsets(for: scroll.contentSize.width))
+                writer.editor.textContainerInset,
+                writer.textSize.columnInsets(
+                    for: scroll.contentSize.width, minimumMargin: ReaderView.commentMarginWidth))
             for size in ReaderTextSize.allCases {
                 writer.textSize = size
                 reader.setFrameSize(scroll.contentSize)

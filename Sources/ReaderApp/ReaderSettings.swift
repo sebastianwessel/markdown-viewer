@@ -11,8 +11,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     var scan: () async -> (AppleAssistant.Availability, [AssistantInstallation]) = {
         await AssistantInstallation.scan()
     }
-    private let prepareLocal = NSButton(
-        checkboxWithTitle: localized("prepareLocal", table: "Settings"), target: nil, action: nil)
     private let localStatus = NSTextField(wrappingLabelWithString: "")
     private let sample = NSTextField(wrappingLabelWithString: localized("sample", table: "Settings"))
     private let rescan = NSButton()
@@ -107,12 +105,9 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         localStatus.font = .preferredFont(forTextStyle: .callout)
         localStatus.textColor = .secondaryLabelColor
         sample.setAccessibilityLabel(localized("sampleTitle", table: "Settings"))
-        prepareLocal.target = self
-        prepareLocal.action = #selector(setPrepareLocal)
-        prepareLocal.setAccessibilityHelp(localized("prepareLocalHelp", table: "Settings"))
         var root = SettingsView(
             navigation: navigation, reading: readingChoices, sample: sample, localStatus: localStatus,
-            prepareLocal: prepareLocal, rescan: rescan, progress: progress)
+            rescan: rescan, progress: progress)
 
         #if !APP_STORE
             defaultAssistant.addItem(withTitle: localized("lastUsed", table: "Settings"))
@@ -187,11 +182,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 self, selector: #selector(stopSetup), name: NSWindow.willCloseNotification, object: panel)
         #endif
         return panel
-    }
-
-    @objc private func setPrepareLocal() {
-        preferences.defaults.set(prepareLocal.state == .on, forKey: LocalDocumentReview.key)
-        NotificationCenter.default.post(name: LocalDocumentReview.changed, object: nil)
     }
 
     // Tools checks installations independently. Wait until Assistant is visible
@@ -286,8 +276,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     @objc private func refresh() {
-        // A reader can turn off preparation before the local model becomes available.
-        prepareLocal.state = LocalDocumentReview.preferred(in: preferences.defaults) ? .on : .off
         sample.font = .systemFont(ofSize: CGFloat(preferences.textSize.rawValue))
         for (menu, picker) in readingChoices {
             if let selected = menu.items.firstIndex(where: { preferences.validateMenuItem($0) && $0.state == .on }) {
@@ -322,7 +310,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             preferences.defaults.set(
                 defaultAssistant.selectedItem?.representedObject as? String, forKey: AssistantModel.defaultKey)
             refreshDestination()
-            NotificationCenter.default.post(name: LocalDocumentReview.changed, object: nil)
         }
 
         private func refreshDestination() {
@@ -461,7 +448,6 @@ private struct SettingsView: View {
     let reading: [(menu: NSMenu, picker: NSSegmentedControl)]
     let sample: NSTextField
     let localStatus: NSTextField
-    let prepareLocal: NSButton
     let rescan: NSButton
     let progress: NSProgressIndicator
     #if !APP_STORE
@@ -665,10 +651,6 @@ private struct SettingsView: View {
                         discoveryControls
                     #endif
                 }
-                SettingControl(prepareLocal).fixedSize(horizontal: false, vertical: true)
-                Text(localized("prepareLocalHelp", table: "Settings"))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         #if !APP_STORE

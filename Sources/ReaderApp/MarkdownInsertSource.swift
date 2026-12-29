@@ -2,14 +2,6 @@ import Foundation
 import ReaderRendering
 
 enum MarkdownInsertDiagram {
-    static func selected(_ text: String) -> String? {
-        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.count >= 2, lines.first == "```mermaid", lines.last == "```" else { return nil }
-        lines.removeLast()
-        lines.removeFirst()
-        return lines.joined(separator: "\n")
-    }
-
     static func markdown(_ source: String) -> String? {
         let body = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty,

@@ -30,3 +30,5 @@
 "localCheck" = "Vérifier sur ce Mac";
 "localProgress" = "Vérification sur ce Mac…";
 "localResults" = "Suggestions sur ce Mac · %ld sur %ld";
+"checkWith" = "Vérifier avec %@";
+"checkLinked" = "Vérifier avec une page liée";

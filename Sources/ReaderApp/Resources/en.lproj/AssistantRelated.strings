@@ -30,3 +30,5 @@
 "localCheck" = "Check on This Mac";
 "localProgress" = "Checking on this Mac…";
 "localResults" = "Suggestions on this Mac · %ld of %ld";
+"checkWith" = "Check with %@";
+"checkLinked" = "Check with linked page";

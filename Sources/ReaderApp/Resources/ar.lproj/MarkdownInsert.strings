@@ -50,3 +50,9 @@
 "Header %ld" = "رأس العمود %ld";
 "Row %ld, column %ld" = "الصف %ld، العمود %ld";
 "Title (optional)" = "العنوان (اختياري)";
+"Code Block" = "كتلة تعليمات برمجية";
+"Language" = "اللغة";
+"Code" = "التعليمات البرمجية";
+"Check the language name." = "تحقق من اسم اللغة.";
+"Edit Code Block…" = "تحرير كتلة التعليمات البرمجية…";
+"Edit Diagram…" = "تحرير المخطط…";

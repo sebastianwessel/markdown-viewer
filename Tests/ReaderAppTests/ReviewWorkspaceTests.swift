@@ -345,7 +345,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let first = try request(in: folder, file: "a.md", comment: "Change this")
         let second = try request(in: folder, file: "b.md", comment: "Explain that")
-        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let store = ReviewCheckpointStore(root: folder)
         let workspace = ReviewWorkspace(root: folder, drafts: [first, second], store: store)
         var returned: String?
         workspace.onReturnFeedback = { _ in throw CocoaError(.fileWriteUnknown) }
@@ -492,7 +492,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         let question = try request(in: folder, file: "procedure.md", comment: "Can the auditor approve?")
         let policy = folder.appendingPathComponent("internal.md")
         try Data("Only the auditor.".utf8).write(to: policy)
-        let store = ReviewCheckpointStore(root: folder, directory: folder, projectGrant: folder)
+        let store = ReviewCheckpointStore(root: folder, projectGrant: folder)
         let checkpoint = try store.capture([question])
         try store.track(.add([policy]), for: question.id, in: checkpoint)
         try Data("Only the manager.".utf8).write(to: policy)
@@ -532,6 +532,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertFalse(prompt.frame.intersects(detail.frame))
         try await captureExploreWindow(panel, named: "review-history-compact")
         try press(control(workspaceString("Follow-up")))
+        try await waitFor { action.isHiddenOrHasHiddenAncestor }
         XCTAssertTrue(action.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(text.string.contains("internal.md"))
         XCTAssertFalse(text.string.contains("Only the manager"))
@@ -551,7 +552,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let first = try request(in: folder, file: "guide.md", comment: "Fix the command")
         let second = try request(in: folder, file: "readme.md", comment: "Clarify the default")
-        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let store = ReviewCheckpointStore(root: folder)
         let workspace = ReviewWorkspace(root: folder, drafts: [first, second], store: store)
         let panel = try XCTUnwrap(workspace.window)
         let view = try XCTUnwrap(panel.contentView)
@@ -631,7 +632,9 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertTrue(preview.string.contains(second.note.comment))
         try press(button("Keep Open"))
         XCTAssertEqual(decisions, [.accepted, .reopen])
-        try press(button("Follow-up"))
+        let follow = try button("Follow-up")
+        try press(follow)
+        try await waitFor { follow.title == workspaceString("Back") }
         XCTAssertFalse(preview.string.contains(first.note.comment))
         XCTAssertTrue(preview.string.contains(second.note.comment))
         try press(button("Back"))
@@ -641,7 +644,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         try press(button("Keep Open"))
         XCTAssertEqual(try store.history().first?.decisions[first.id], .reopen)
         try ReviewStore(document: second.url).update { $0[0].intent = .note }
-        try press(button("Follow-up"))
+        try press(follow)
+        try await waitFor { follow.title == workspaceString("Back") }
         XCTAssertFalse(preview.string.contains(second.note.comment))
         XCTAssertTrue(preview.string.contains(first.note.comment))
         try press(button("Back"))
@@ -658,12 +662,46 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertFalse(preview.string.contains(second.note.comment))
     }
 
+    func testFollowUpRechecksDocumentsAndLinkedSourcesBeforePreviewAndCopy() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draft = try request(in: folder, file: "review.md", comment: "Verify this")
+        let linked = folder.appendingPathComponent("rule.md")
+        try Data("Before noon.".utf8).write(to: linked)
+        let store = ReviewCheckpointStore(root: folder, projectGrant: folder)
+        let saved = try store.capture([draft])
+        try store.track(.add([linked]), for: draft.id, in: saved)
+        let workspace = ReviewWorkspace(root: folder, drafts: [draft], checking: true, store: store)
+        let view = try XCTUnwrap(workspace.window?.contentView)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        try press(XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first))
+        try await waitFor { preview.string.contains("rule.md") }
+        let follow = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("Follow-up") })
+
+        try Data("Updated 🦊\nPrivate context".utf8).write(to: draft.url)
+        try press(follow)
+        try await waitFor { preview.string.contains("Updated 🦊") }
+        XCTAssertEqual(follow.title, workspaceString("Follow-up"))
+
+        try press(follow)
+        try await waitFor { follow.title == workspaceString("Back") }
+        let copy = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("Copy Follow-up") })
+        try Data("After noon.".utf8).write(to: linked)
+        try press(copy)
+        try await waitFor { preview.string.contains("rule.md · " + reviewSourceString("changed")) }
+        XCTAssertEqual(follow.title, workspaceString("Follow-up"))
+        XCTAssertTrue(copy.isHidden)
+    }
+
     func testFollowUpReloadsAfterAnotherWindowDeletesTheReview() async throws {
         _ = NSApplication.shared
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let draft = try request(in: folder, file: "review.md", comment: "Verify this")
-        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let store = ReviewCheckpointStore(root: folder)
         let saved = try store.capture([draft])
         let workspace = ReviewWorkspace(root: folder, drafts: [draft], checking: true, store: store)
         let view = try XCTUnwrap(workspace.window?.contentView)
@@ -737,7 +775,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         _ = NSApplication.shared
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let workspace = ReviewWorkspace(root: folder, drafts: [], store: .init(root: folder, directory: folder))
+        let workspace = ReviewWorkspace(root: folder, drafts: [], store: .init(root: folder))
         let view = try XCTUnwrap(workspace.window?.contentView)
         let mode = try XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first)
         try press(mode)

@@ -201,7 +201,11 @@ final class AssistantBriefTests: XCTestCase {
         let context = AssistantBriefContext(
             scope: briefString("pull") + " · " + String(repeating: "file", count: 40) + ".md",
             showFiles: {}, close: {})
-        let header = AssistantBriefHeader(context: context, model: AssistantOverview(), order: Array(0..<256))
+        let model = AssistantOverview()
+        model.grouped = true
+        let tasks = (1...256).map { "[task] Inspect item \($0)" }.joined(separator: "\n")
+        model.load(source: "Report", turn: turn(tasks, source: "Report"))
+        let header = AssistantBriefHeader(context: context, model: model)
         let narrow = NSHostingView(rootView: header.frame(width: 290)).fittingSize
         let wide = NSHostingView(rootView: header.frame(width: 620)).fittingSize
         XCTAssertGreaterThan(narrow.height, wide.height)
@@ -229,7 +233,7 @@ final class AssistantBriefTests: XCTestCase {
         XCTAssertFalse(panel.reviewDisclosure.isHidden)
         navigation.showAnalysis()
         navigation.render(busy: false, pending: false)
-        let view = try XCTUnwrap(mounted as? InspectorHost<AssistantOverviewPane>)
+        let view = try XCTUnwrap(mounted as? NSHostingView<AssistantOverviewPane>)
         let context = try XCTUnwrap(view.rootView.briefContext)
         XCTAssertEqual(context.scope, briefString("pull") + " · notice.md")
         context.showFiles?()
@@ -266,8 +270,6 @@ final class AssistantBriefTests: XCTestCase {
         try Data(source.utf8).write(to: url)
         let reader = try ReaderWindow(url: url)
         defer { reader.close() }
-        reader.localReview.cancel()
-        reader.localReview.ready = { false }
         let window = try XCTUnwrap(reader.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1150, height: 780))
@@ -285,7 +287,7 @@ final class AssistantBriefTests: XCTestCase {
             chat.services.discover = { [] }
         #endif
         var calls = 0
-        chat.services.localAnalysis = { _ in
+        chat.services.inference.analysis = { _, _ in
             calls += 1
             return """
                 Two routes are listed for the same delivery.

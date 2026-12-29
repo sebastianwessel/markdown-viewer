@@ -44,7 +44,10 @@ final class TranscriptEvidenceTests: XCTestCase {
         view.setEvidence(pages())
         view.show([], provider: "Test", pending: first.question)
         view.preview("Unverified [1]")
-        XCTAssertFalse(text.string.contains("\u{fffc}"))
+        // A pending reply reserves space for progress, never for unverified sources.
+        XCTAssertTrue(view.progress.superview === text)
+        XCTAssertFalse(text.subviews.contains { $0.identifier?.rawValue == "ExploreEvidenceWidget" })
+        XCTAssertFalse(text.string.contains(assistantString("View sources")))
         view.show([first], provider: "Test", pending: next.question)
         XCTAssertFalse(text.string.contains(suggestionString("heading")))
         view.preview("Initial")

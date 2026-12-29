@@ -52,8 +52,6 @@ final class ExploreWorkspaceTests: XCTestCase {
         #else
             try prepareExploreProvider(owner)
         #endif
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
         // AppKit can constrain this frame to the screen on first presentation.
@@ -602,8 +600,6 @@ final class ExploreWorkspaceTests: XCTestCase {
                 }
                 target = sibling
                 try? self?.prepareExploreProvider(sibling)
-                sibling.localReview.cancel()
-                sibling.localReview.ready = { false }
                 tab.setFrameAutosaveName("")
                 host.addTabbedWindow(tab, ordered: .above)
                 sibling.showWindow(nil)
@@ -1060,8 +1056,6 @@ final class ExploreWorkspaceTests: XCTestCase {
                     return nil
                 }
                 siblings.append(sibling)
-                sibling.localReview.cancel()
-                sibling.localReview.ready = { false }
                 tab.setFrameAutosaveName("")
                 host.addTabbedWindow(tab, ordered: .above)
                 sibling.showWindow(nil)
@@ -1257,8 +1251,6 @@ final class ExploreWorkspaceTests: XCTestCase {
 
             let sibling = try ReaderWindow(root: passage.url.deletingLastPathComponent(), document: passage.url)
             defer { sibling.close() }
-            sibling.localReview.cancel()
-            sibling.localReview.ready = { false }
             let other = try XCTUnwrap(sibling.window)
             other.setFrameAutosaveName("")
             window.addTabbedWindow(other, ordered: .above)

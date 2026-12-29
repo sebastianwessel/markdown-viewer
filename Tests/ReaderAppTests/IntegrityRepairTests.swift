@@ -471,8 +471,6 @@ final class IntegrityRepairTests: XCTestCase {
         let sessions = WritingSessions()
         for tab in [origin, reportTab] {
             tab.writingSessions = sessions
-            tab.localReview.cancel()
-            tab.localReview.ready = { false }
             tab.window?.setFrameAutosaveName("")
             tab.showWindow(nil)
         }

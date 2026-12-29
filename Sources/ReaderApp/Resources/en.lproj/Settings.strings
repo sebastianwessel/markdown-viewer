@@ -3,7 +3,6 @@
 "defaultAssistant" = "Default Assistant";
 "lastUsed" = "Last Used";
 "notFound" = "Unavailable";
-"sharingHelp" = "“Allow in all chats” sends your question, recent messages and saved text in scope, including Explore passages, when you ask. Drafts, notes and extra files still need approval. Fees may apply.";
 "reading" = "Reading";
 "updates" = "Updates";
 "sampleTitle" = "Text Preview";
@@ -44,5 +43,4 @@
 "bundled" = "In %@";
 "desktopOnly" = "Desktop app only";
 "cliHelp" = "Codex and Claude Code need a verified command-line tool (CLI). If the desktop app doesn’t include one, install it separately.";
-"prepareLocal" = "Prepare summaries while reading";
-"prepareLocalHelp" = "On This Mac summarizes saved files up to 8 KiB.";
+"sharingHelp" = "“Allow in all chats” shares the selected context when you ask, including drafts, comments, added files and recent messages. Fees may apply.";

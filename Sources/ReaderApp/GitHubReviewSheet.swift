@@ -516,7 +516,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
             ?? drafts.map {
                 CommentItem(url: $0.url, note: $0.note, path: $0.path(in: client.root))
             }
-        GitHubReviewReceipt.record(
+        GitHubReviewReceipt.Session.shared.record(
             items: originals, sent: drafts, root: client.root, repository: session.repository, number: selected.number,
             state: state, review: review)
     }

@@ -21,6 +21,108 @@ final class AppleAssistantTests: XCTestCase {
         XCTAssertFalse(result.contains("14 kg"))
     }
 
+    func testClarificationsNeedRealEvidenceAndCannotAssumeAMissingUnit() {
+        let line = "Durée du cycle : 18."
+        let question = "In welcher Einheit ist die Dauer von 18 angegeben?"
+        let response = AppleAssistant.Overview(
+            questions: [
+                .init(excerpt: line, question: question),
+                .init(excerpt: line, question: "Wann beginnen die 18 Minuten?"),
+                .init(excerpt: "Durée du cycle : 18 minutes.", question: "Wann beginnt der Zyklus?"),
+            ], overview: "Dauer des Zyklus.",
+            findings: [
+                .init(kind: "question", excerpt: line, claim: "Sind 18 Sekunden korrekt?", otherExcerpt: nil)
+            ])
+        XCTAssertEqual(
+            response.rendered(input: line),
+            "Dauer des Zyklus.\n[question] \(question) [[cite:\(line)]]")
+    }
+
+    func testMissingUnitQuestionsCheckOnlyTheTargetNumberAndPreserveOtherQuestions() {
+        let line = "À **7,5 %**, régler la pompe sur 16."
+        let condition = "Wie lange muss der Grenzwert überschritten sein?"
+        let bare = "Welche Einheit gilt für die Pumpeneinstellung?"
+        let response = AppleAssistant.Overview(
+            questions: [
+                .init(
+                    excerpt: line, question: "In welcher Einheit ist der Grenzwert angegeben?", missingUnitFor: "7,5"),
+                .init(excerpt: line, question: condition),
+                .init(excerpt: line, question: bare, missingUnitFor: "16"),
+            ], overview: "Pumpe.", findings: [])
+        XCTAssertEqual(
+            response.rendered(input: line),
+            "Pumpe.\n[question] \(condition) [[cite:\(line)]]\n[question] \(bare) [[cite:\(line)]]")
+    }
+
+    func testUnitEvidenceIsConservativeAcrossScriptsAndCompetingValues() {
+        XCTAssertTrue(PassageFacts.hasExplicitUnit(for: "٣", in: "قيمة الخصم ٣٪"))
+        XCTAssertTrue(PassageFacts.hasExplicitUnit(for: "１２", in: "湿度は１２％です。"))
+        XCTAssertTrue(PassageFacts.hasExplicitUnit(for: "27", in: "Wartezeit: 27 Minuten."))
+        XCTAssertTrue(PassageFacts.hasExplicitUnit(for: "42", in: "Prix : 42 €"))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "8", in: "Peso: 18 kg"))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "8", in: "Scale: 8. Capacity: 8 kg."))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "41", in: "Livello: 41"))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "", in: "Duration: 9 ms."))
+    }
+
+    func testTranslatedIdentifiersFallBackToOriginalCitedWording() {
+        let line = "Send updates to eu-west via CACHE_NODE."
+        let changed = "Envoyer les mises à jour à eu-ouest via CACHE_NODE."
+        let retained = "Envoyer les mises à jour à eu-west via CACHE_NODE."
+        let truncated = "Envoyer à eu-west via CACHE_NODE_ALT."
+        for claim in [changed, truncated, retained] {
+            let item = AppleAssistant.Finding(kind: "risk", excerpt: line, claim: claim, otherExcerpt: nil)
+            let result = AppleAssistant.Overview(questions: [], overview: "Mise à jour.", findings: [item])
+            let expected = claim == retained ? retained : "“" + line + "”"
+            XCTAssertEqual(result.rendered(input: line), "Mise à jour.\n[risk] \(expected) [[cite:\(line)]]")
+        }
+        XCTAssertNil(
+            AppleAssistant.Overview.verifiedClaim(changed, excerpts: [line], input: "Different source", kind: "risk"))
+    }
+
+    func testQuotedChecklistTaskPreservesResponsibilityAndLeavesProseAlone() {
+        let task = "Ask the editor to approve."
+        let reversed = "Approve the editor."
+        for marker in ["- [ ] ", "  + [ ] ", "12. [ ] "] {
+            let item = AppleAssistant.Finding(kind: "task", excerpt: task, claim: reversed, otherExcerpt: nil)
+            let review = AppleAssistant.Overview(questions: [], overview: "Publication.", findings: [item])
+            let result = review.rendered(input: "## Plan\r\n" + marker + task + "\r\n")
+            XCTAssertEqual(result, "Publication.\n[task] “\(task)” [[cite:\(task)]]")
+        }
+        let text = "Get editorial approval."
+        XCTAssertEqual(
+            AppleAssistant.Overview.verifiedClaim(text, excerpts: [task], input: task, kind: "task"), text)
+    }
+
+    func testMissingUnitQuestionsCheckTheSourceBeyondTheQuotedFragment() {
+        let source = "🧪 Masse : **18 kg**.\r\nPrix : €64.\r\nRégler la pression sur 18."
+        let clarification = "Quelle unité faut-il utiliser pour la pression ?"
+        let response = AppleAssistant.Overview(
+            questions: [
+                .init(excerpt: "Masse : **18", question: "Quelle unité de masse ?", missingUnitFor: "18"),
+                .init(excerpt: "64", question: "Quelle devise ?", missingUnitFor: "64"),
+                .init(excerpt: "pression sur 18", question: clarification, missingUnitFor: "18"),
+            ], overview: "Réglages.",
+            findings: [
+                .init(kind: "question", excerpt: "Masse : **18", claim: "Quelle unité ?", otherExcerpt: nil)
+            ])
+        XCTAssertEqual(
+            response.rendered(input: source),
+            "Réglages.\n[question] \(clarification) [[cite:pression sur 18]]")
+    }
+
+    func testRepeatedFragmentsNeedUnitsAtEveryMatchingLocation() {
+        let quote = "Capacity: 32"
+        let first = "Capacity: 32 MB"
+        XCTAssertTrue(PassageFacts.hasExplicitUnit(for: "32", in: quote, source: first + "\nCapacity: 32 GB"))
+        for source in [first + "\nCapacity: 32.", "Capacity: 32.\n" + first, "Capacity: 32. Capacity: 32 MB"] {
+            XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "32", in: quote, source: source))
+        }
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "32", in: quote, source: "Capacity: 320 MB"))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "32", in: quote, source: "Price: 32 €"))
+        XCTAssertFalse(PassageFacts.hasExplicitUnit(for: "2", in: quote, source: "Count: 2 kg. Capacity: 32"))
+    }
+
     func testMultiPartEvidenceKeepsIndependentMeasurementsTogether() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

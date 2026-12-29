@@ -15,6 +15,7 @@ final class AssistantDraftGroup {
     }
 
     private let approved: [URL]
+    private var replacements = [URL: [String]]()
     private let names: [URL: String]
     private var expected: [URL: Data]
     private var members = [URL: Member]()
@@ -32,8 +33,9 @@ final class AssistantDraftGroup {
         expected = evidence
     }
 
-    init(project: AssistantProject, approved: [URL]) {
-        self.approved = approved
+    init(project: AssistantProject, approved: [(url: URL, edits: [String])]) {
+        self.approved = approved.map(\.url)
+        replacements = Dictionary(uniqueKeysWithValues: approved)
         names = Dictionary(
             project.files.map { ($0.url, project.displayName($0)) }, uniquingKeysWith: { first, _ in first })
         expected = Dictionary(project.files.map { ($0.url, $0.bytes) }, uniquingKeysWith: { first, _ in first })
@@ -67,6 +69,18 @@ final class AssistantDraftGroup {
     func matchesSavedProject(_ project: AssistantProject) -> Bool {
         !busy && conflicts.isEmpty && checked == Set(approved) && !project.excerptsOnly
             && expected.count == project.files.count && project.files.allSatisfy { expected[$0.url] == $0.bytes }
+    }
+
+    /// Only repeat approved wording still present in the verified saved files.
+    /// Never send old text, reviewer comments, filenames or proposal rationales.
+    func savedPassages(in project: AssistantProject) -> [String] {
+        guard matchesSavedProject(project) else { return [] }
+        return project.files.flatMap { file -> [String] in
+            guard let edits = replacements[file.url], let range = Range(file.range, in: project.source)
+            else { return [] }
+            let body = project.source[range]
+            return edits.filter { !$0.isEmpty && body.range(of: $0, options: .literal) != nil }
+        }
     }
 
     func saved(_ writer: WritingWindow) {

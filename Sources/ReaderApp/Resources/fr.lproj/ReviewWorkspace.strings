@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Fermez cette fenêtre et utilisez Révision pour poser une question ou demander de modifier ou de conserver un passage.";
 "Review preview" = "Aperçu de la révision";
 "Select a request to preview the Markdown." = "Sélectionnez une demande pour prévisualiser le Markdown.";
-"handoffPrivacy" = "Les notes privées et les surlignages restent privés. Une copie est enregistrée sur ce Mac lors de l’envoi.";
+"handoffPrivacy" = "Les notes privées sont exclues. La comparaison reste disponible jusqu’à la fermeture de l’app.";
 "Copied to the clipboard." = "Copié dans le presse-papiers.";
 "Markdown saved." = "Markdown enregistré.";
 "Feedback returned." = "Commentaires transmis.";
 "GitHub review sent." = "Révision envoyée à GitHub. Les demandes envoyées sont désormais décochées. Vos notes restent ouvertes.";
-"Saving local snapshot…" = "Enregistrement d’un instantané local…";
+"Saving local snapshot…" = "Préparation de la comparaison…";
 "Choose Check Changes to compare with this snapshot." = "Choisissez Vérifier les modifications pour comparer avec cet instantané.";
 "Since handoff" = "Depuis l’envoi";
 "Checking files…" = "Vérification des fichiers…";
@@ -81,7 +81,6 @@
 "Original selection" = "Sélection d’origine";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "Les demandes modifiées ou indisponibles ont été exclues. Rouvrez-les dans Notes.";
 "Choose a different file to avoid replacing a reviewed document." = "Choisissez un autre fichier pour éviter de remplacer un document examiné.";
-"Some reviews could not be loaded." = "Certaines révisions n’ont pas pu être chargées.";
 "Overview" = "Aperçu";
 "1 request" = "1 demande";
 "%d requests" = "%d demandes";

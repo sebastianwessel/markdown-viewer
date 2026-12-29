@@ -89,15 +89,17 @@ extension ReaderWindow {
     /// Check the current sources and destination, including when the proposed
     /// wording was already shown inline before approval.
     func inspectKnowledgeFix(
-        _ fix: KnowledgeFix, passage: RelatedPassage?, previewed: Bool = false, stillActive: @escaping () -> Bool
+        _ fix: KnowledgeFix, passage: RelatedPassage?, previewed: Bool = false,
+        onDraftOpened: (() -> Void)? = nil, stillActive: @escaping () -> Bool
     ) {
-        inspectChange(fix.change, passage: passage, previewed: previewed, stillActive: stillActive)
+        inspectChange(
+            fix.change, passage: passage, previewed: previewed, onDraftOpened: onDraftOpened, stillActive: stillActive)
     }
 
     func inspectChange(
         _ change: PassageChange, passage: RelatedPassage? = nil, previewed: Bool = true,
         topic: String? = nil, wording: String? = nil, saveForLater: ((CommentItem) -> Void)? = nil,
-        stillActive: @escaping () -> Bool
+        onDraftOpened: (() -> Void)? = nil, stillActive: @escaping () -> Bool
     ) {
         guard let host = window, host.attachedSheet == nil, let sessions = writingSessions,
             let root = knowledgeRoot, let identity = ProjectFolderIdentity(root)
@@ -213,6 +215,9 @@ extension ReaderWindow {
             guard let draft, let self, current(),
                 change.openDraft(draft, from: self, root: root, sessions: sessions, topic: topic, wording: wording)
             else { return changed() }
+            // Opening a source, preparing a PR reply or cancelling the review
+            // does not complete a finding. Only report an actual editor change.
+            onDraftOpened?()
         }
     }
 }

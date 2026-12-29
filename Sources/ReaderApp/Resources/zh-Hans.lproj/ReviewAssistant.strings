@@ -136,7 +136,7 @@
 "Compare passages" = "比较段落";
 "Ask author" = "询问作者";
 "Copy Question" = "拷贝问题";
-"Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "读者能否不靠猜测就行动或做决定？检查全部提供范围，包括未更改的章节。标出矛盾、命名不一致、缺失的单位、范围、默认值、时区或阈值、未定义的术语、含糊条件，以及缺失的前提条件、步骤、预期结果、错误处理和回滚触发条件。将正文与表格、架构定义、代码和图表对照。先检查附近的定义与已批准的来源。匹配相同的参数、版本、环境、受众和权威级别。换算等价单位。历史示例和有意修订不构成矛盾。引用冲突双方的原文。区分已证实的问题和未解决的问题，说明检查了什么。切勿猜测缺失的值。合并重复项，优先考虑对读者的影响。若超时单位缺失，在一条简短发现中说明已检查范围内的缺失及实际后果。如果秒和毫秒均有可能，请说明两者相差 1,000 倍，并询问超时单位是秒还是毫秒。没有依据时切勿代为选择。";
+"analysis.quality" = "读者能否不靠猜测就行动或做决定？检查全部提供范围，包括未更改的章节。标出矛盾、命名不一致、缺失的单位、范围、默认值、时区或阈值、未定义的术语、含糊条件，以及缺失的前提条件、步骤、预期结果、错误处理和回滚触发条件。将正文与表格、架构定义、代码和图表对照。先检查附近的定义与已批准的来源。匹配相同的参数、版本、环境、受众和权威级别。换算等价单位。历史示例和有意修订不构成矛盾。引用冲突双方的原文。区分已证实的问题和未解决的问题。切勿猜测缺失的值。合并重复项，优先考虑对读者的影响。只询问缺失的信息。使用原文中的术语并说明影响。不要提出缺乏依据的答案。只报告影响读者的问题。省略检查范围。未提供链接目标并非文档缺漏。不要询问其内容。";
 "analysis.selection" = "请仅依据所选内容，用通俗的语言解释此段落。";
 "analysis.project" = "检查这些文件是否存在不一致。如有分歧，请引用双方来源。";
 "analysis.draft" = "审查草稿的清晰度、准确性和缺失的步骤。在文本有依据时提出精确的编辑建议。";

@@ -295,8 +295,8 @@ final class MarkdownComposerView: NSView, NSTextViewDelegate, NSMenuItemValidati
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard canAct, textView.selectedRanges.count == 1 else { return false }
         if item.action == #selector(toggleTask(_:)) {
-            let task = textView.currentTask
-            item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")
+            let task = textView.selectedTasks
+            item.title = task?.title ?? writingString("completeTask")
             return task != nil
         }
         guard let command = item.representedObject as? MarkdownWritingChooser.Command else { return false }

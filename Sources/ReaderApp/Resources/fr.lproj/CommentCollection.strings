@@ -13,3 +13,4 @@
 "more" = "Actions sur le commentaire";
 "unavailable" = "Impossible de charger les commentaires. Vérifiez les autorisations et actualisez la vue.";
 "updateFailed" = "Impossible de mettre à jour le commentaire. Vérifiez la dernière version et réessayez.";
+"session" = "Cette session";

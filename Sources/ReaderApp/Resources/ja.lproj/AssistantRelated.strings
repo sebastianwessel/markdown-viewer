@@ -30,3 +30,5 @@
 "localCheck" = "このMacで確認";
 "localProgress" = "このMacで確認中…";
 "localResults" = "このMacでの提案・%ld / %ldファイル";
+"checkWith" = "%@ と照合";
+"checkLinked" = "リンク先と照合";

@@ -362,7 +362,7 @@ extension KnowledgeIndex {
         for file in library.documents where readers.contains(file.file.path) {
             try Task.checkCancellation()
             guard let page = library.pages[file.file], let old = prior.library.pages[file.file],
-                !page.partial, !old.partial, !TeamQuestions.isRecord(page, root: root)
+                !page.partial, !old.partial, !LegacyDiscussion.isRecord(page, root: root)
             else { continue }
             for link in page.links where !link.target.isEmpty {
                 try Task.checkCancellation()

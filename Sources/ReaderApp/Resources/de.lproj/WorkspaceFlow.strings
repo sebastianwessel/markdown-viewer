@@ -7,7 +7,6 @@
 "partial" = "Teilsuche · %ld Seiten durchsucht";
 "more" = "Weitere Seiten durchsuchen";
 "noResults" = "Keine Treffer auf den durchsuchten Seiten";
-"unavailable" = "Fragen konnten nicht geladen werden. Prüfe den Ordnerzugriff und aktualisiere die Ansicht.";
 "smaller" = "Diese Dateien lassen sich nicht gemeinsam prüfen. Wähle eine kleinere Gruppe.";
 "stale" = "Einige Textstellen haben sich geändert oder sind nicht lesbar. Prüfe die markierten Kommentare.";
 "remaining" = "Zu den übrigen Kommentaren fragen (%ld)";
@@ -20,4 +19,3 @@
 "partialLinks" = "Einige Links konnten nicht geprüft werden.";
 "stopped" = "Suche angehalten.";
 "ready" = "Änderungen zur Prüfung · %ld von %ld";
-"private" = "Privat auf diesem Mac";

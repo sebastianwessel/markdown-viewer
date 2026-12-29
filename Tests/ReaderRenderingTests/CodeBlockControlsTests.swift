@@ -22,6 +22,29 @@ final class CodeBlockControlsTests: XCTestCase {
     }
 
     @MainActor
+    func testFirstBlockHeaderFitsTheVisiblePageAtEveryTextSize() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 310),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = reader
+        let text = try XCTUnwrap(reader.textView as? MediaTextView)
+        let url = URL(fileURLWithPath: "/Code.md")
+        try reader.showDocument("~~~swift\nlet value = 2\n~~~", at: url)
+        for size in ReaderTextSize.allCases {
+            reader.textSize = size
+            reader.layoutSubtreeIfNeeded()
+            reader.restoreScrollPosition(.zero)
+            let panel = try XCTUnwrap(text.codePanels(in: text.visibleRect).first)
+            XCTAssertTrue(text.visibleRect.contains(try XCTUnwrap(panel.header)))
+        }
+        try reader.showDocument("Ordinary text", at: url)
+        let expected = reader.textSize.columnInsets(for: reader.contentSize.width)
+        XCTAssertEqual(text.textContainerInset.height, expected.height)
+    }
+
+    @MainActor
     func testControlsAlignWithTextAndRemainOutsideTheSelection() throws {
         _ = NSApplication.shared
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")

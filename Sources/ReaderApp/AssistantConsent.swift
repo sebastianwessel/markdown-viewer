@@ -48,24 +48,15 @@ struct AssistantConsent {
         }
 
         static func requiresSingleUse(
-            scope: Scope, mode: AssistantPermission.Mode?, focused: Bool, expanding: Bool, writer: Bool,
-            verifiedExploration: AssistantProject?
+            scope: Scope, mode: AssistantPermission.Mode?, focused: Bool, expanding: Bool, writer: Bool
         ) -> Bool {
-            if scope == .document {
-                // A scoped question never authorizes a later whole-document retry.
-                return focused ? mode != .connected : expanding
-            }
-            if scope == .project, mode == .connected, let verifiedExploration,
-                verifiedExploration.excerptsOnly, !verifiedExploration.files.contains(where: \.snapshot)
-            {
-                // Connected only covers visible, checked, saved Explore excerpts.
-                return false
-            }
-            return expanding || scope.sensitive || (writer && scope == .selection)
+            guard mode != .connected else { return false }
+            return focused || expanding || scope.sensitive || (writer && scope == .selection)
         }
 
         func decision(for request: Request) -> Decision {
             guard request.mode != .never else { return .blocked }
+            if request.mode == .connected { return .allowed }
             if request.singleUse { return .askOnce }
             let granted = request.ordinaryQuestion && contains(request.installation.provider, for: request.scope)
             return granted || request.mode.allowsRoutineRequests ? .allowed : .askChat

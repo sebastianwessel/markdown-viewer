@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "关闭此面板，从“审查”添加问题、更改请求或保留请求。";
 "Review preview" = "审查预览";
 "Select a request to preview the Markdown." = "选择请求以预览 Markdown。";
-"handoffPrivacy" = "私人笔记和高亮会保持私密。交接时会存储本地副本。";
+"handoffPrivacy" = "不包含私人笔记。退出前可进行比较。";
 "Copied to the clipboard." = "已拷贝到剪贴板。";
 "Markdown saved." = "已存储 Markdown。";
 "Feedback returned." = "已返回反馈。";
 "GitHub review sent." = "审查已发送到 GitHub。已取消勾选已发送的请求。笔记仍保持未解决。";
-"Saving local snapshot…" = "正在存储本地快照…";
+"Saving local snapshot…" = "正在准备比较…";
 "Choose Check Changes to compare with this snapshot." = "选择“检查更改”以与此快照比较。";
 "Since handoff" = "交接后";
 "Checking files…" = "正在检查文件…";
@@ -81,7 +81,6 @@
 "Original selection" = "原始所选内容";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "已排除更改过或不可用的请求。请在“笔记”中重新打开。";
 "Choose a different file to avoid replacing a reviewed document." = "请选择其他文件，以免替换已审查的文稿。";
-"Some reviews could not be loaded." = "部分审查无法载入。";
 "Overview" = "概览";
 "1 request" = "1 项请求";
 "%d requests" = "%d 项请求";

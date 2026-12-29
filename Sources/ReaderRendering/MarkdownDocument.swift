@@ -72,7 +72,9 @@ final class MarkdownDocument {
             let resumes = html.hidesContent
             if html.hides(range, code: block.code) { continue }
             let style = ReaderTextStyle.paragraphStyle(for: block, first: text.length == 0)
-            if previousWasList && block.listItem == nil { style.paragraphSpacingBefore = max(10, style.paragraphSpacingBefore) }
+            if previousWasList && block.listItem == nil {
+                style.paragraphSpacingBefore = max(ReaderTextStyle.afterList, style.paragraphSpacingBefore)
+            }
             previousWasList = block.listItem != nil
             let startsBlock = block.table == nil || table?.id != block.table?.id
             if table?.id != block.table?.id {
@@ -104,7 +106,7 @@ final class MarkdownDocument {
                     taskPrefixLength = task.prefixLength
                     skipFollowingTaskSpace = task.separateSpace
                 }
-                let width = max(27, ceil((marker as NSString).size(withAttributes: [.font: bodyFont]).width) + 8)
+                let width = ReaderTextStyle.markerWidth(marker, font: bodyFont)
                 markerWidths[item.identity] = width
                 style.headIndent = style.firstLineHeadIndent + width
                 style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
@@ -147,28 +149,9 @@ final class MarkdownDocument {
                 }
                 let base = ReaderTextStyle.attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
-                let position: AttributedString.MarkdownSourcePosition?
-                if run.markdownSourcePosition?.startLine == 0 {
-                    // Foundation reports an empty position for the text after an email autolink.
-                    // The match is already exact, so table and continuation offsets don't apply.
-                    position = followingText(content, at: sourceCursor, until: source.endIndex).flatMap(
-                        sourceLines.position)
-                } else {
-                    position = run.markdownSourcePosition.map { position in
-                        if table != nil { return sourceLines.tablePosition(position) }
-                        if followsBreak {
-                            continuation = sourceLines.continuationOffset(
-                                for: content, at: position, after: sourceCursor)
-                        }
-                        guard let continuation, position.startLine == continuation.line,
-                            position.endLine == continuation.line
-                        else { return position }
-                        return .init(
-                            startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
-                            endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
-                    }
-                }
-                followsBreak = !inline.intersection([.softBreak, .lineBreak]).isEmpty
+                let position = sourceLines.inlinePosition(
+                    for: run, content: content, in: source, after: sourceCursor, table: table != nil,
+                    followsBreak: &followsBreak, continuation: &continuation)
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
                     var sourceRange = position.flatMap { self.sourceRange(of: $0) }
                     let ends = tags.ends(at: run.range.lowerBound)
@@ -274,7 +257,9 @@ final class MarkdownDocument {
                 } else {
                     append(content, attributes: attributes)
                     let rendered = NSRange(location: offset, length: text.length - offset)
-                    if let recovered = autolinkRange(for: run, text: content, cursor: sourceCursor, excluding: footnotes.removed) {
+                    if let recovered = MarkdownSourceLines.autolinkRange(
+                        in: source, for: run, text: content, cursor: sourceCursor, excluding: footnotes.removed)
+                    {
                         positions.append((rendered, .literal(NSRange(recovered, in: source))))
                         sourceCursor = recovered.upperBound
                     } else if let position, rendered.length > 0 {
@@ -602,7 +587,9 @@ final class MarkdownDocument {
     private func completeHTML(_ content: String, at range: Range<String.Index>?) -> Range<String.Index>? {
         guard let range else { return nil }
         let block = content.hasSuffix("\n") ? String(content.dropLast()) : content
-        if let whole = followingText(block, at: range.lowerBound, until: source.endIndex) {
+        if let whole = MarkdownSourceLines.followingText(
+            in: source, block, at: range.lowerBound, until: source.endIndex)
+        {
             return whole
         }
         // Without a matching range, prefer all of the content to a partial mapping.
@@ -639,32 +626,6 @@ final class MarkdownDocument {
                 raw += length
             }
         }
-    }
-
-    private func autolinkRange(for run: AttributedString.Runs.Run, text: String, cursor: String.Index,
-        excluding removed: [Range<String.Index>] = [], until end: String.Index? = nil
-    ) -> Range<String.Index>? {
-        // Foundation supplies the extended autolink URL, but www and email runs can
-        // lack source positions entirely. Only infer offsets for an actual autolink.
-        guard let link = run.link, !text.isEmpty,
-              [text, "http://" + text, "mailto:" + text].contains(link.absoluteString),
-              run.markdownSourcePosition == nil else { return nil }
-        var next = cursor
-        let limit = end ?? source.endIndex
-        while next < limit, let match = source[next..<limit].range(of: text, options: .literal) {
-            guard let skipped = removed.first(where: { $0.contains(match.lowerBound) }) else { return match }
-            next = skipped.upperBound
-        }
-        return nil
-    }
-
-    private func followingText(_ text: String, at cursor: String.Index, until end: String.Index) -> Range<String.Index>?
-    {
-        let rest = source.utf8[cursor...]
-        guard !text.isEmpty, cursor <= end, rest.starts(with: text.utf8),
-            let last = rest.index(cursor, offsetBy: text.utf8.count, limitedBy: end)
-        else { return nil }
-        return cursor..<last
     }
 
     private func appendAlertTitle(_ alert: GitHubAlert, style: NSParagraphStyle) {
@@ -770,8 +731,10 @@ final class MarkdownDocument {
                     let origin = run.markdownSourcePosition.flatMap { MarkdownSourceLines.range($0, in: note.lines) }
                     if let literal = origin.flatMap({ source[$0].range(of: content, options: .literal) })
                         ?? (run.markdownSourcePosition?.startLine == 0
-                            ? followingText(content, at: cursor, until: lastLine.endIndex) : nil)
-                        ?? autolinkRange(for: run, text: content, cursor: cursor, until: lastLine.endIndex)
+                            ? MarkdownSourceLines.followingText(
+                                in: source, content, at: cursor, until: lastLine.endIndex) : nil)
+                        ?? MarkdownSourceLines.autolinkRange(
+                            in: source, for: run, text: content, cursor: cursor, until: lastLine.endIndex)
                     {
                         positions.append((NSRange(location: offset, length: text.length - offset), .literal(NSRange(literal, in: source))))
                         cursor = literal.upperBound
@@ -984,6 +947,20 @@ final class MarkdownDocument {
             let diagram = try DiagramArtwork(source: source, appearance: appearance)
             let image = try diagram.requiredImage(for: appearance)
             let offset = text.length
+            var attributes = attributes
+            if diagram.warnings.isEmpty,
+                let paragraph = attributes[.paragraphStyle] as? NSParagraphStyle,
+                let style = paragraph.mutableCopy() as? NSMutableParagraphStyle
+            {
+                // A rendered illustration occupies the column. Code padding
+                // belongs to the source fallback, not the attachment.
+                style.headIndent = 0
+                style.firstLineHeadIndent = 0
+                style.lineSpacing = 0
+                let font = attributes[.font] as? NSFont ?? bodyFont
+                style.paragraphSpacing = ReaderTextStyle.afterParagraph + font.descender.rounded()
+                attributes[.paragraphStyle] = style
+            }
             let attachment = addMedia(image, title: diagram.accessibilityDescription, attributes: attributes)
             attachment.diagram = diagram
             themedMedia.append((attachment, NSRange(location: offset, length: 1)))
@@ -1031,9 +1008,7 @@ final class MarkdownDocument {
             let offset = text.length
             let attachment = addMedia(nil, title: title, link: link, attributes: attributes)
             downloads.append((url, attachment, NSRange(location: offset, length: 1)))
-        } else if url.scheme == nil, url.host == nil, !url.path.hasPrefix("/"),
-            let image = ReaderImage.local(url.path, below: directory)
-        {
+        } else if let image = ReaderImage.resolve(url, below: directory) {
             addMedia(image, title: title, link: link, attributes: attributes)
         } else {
             append(title, attributes: attributes)
@@ -1077,6 +1052,13 @@ extension ReaderTextStyle {
         return attrs
     }
 
+    static func markerWidth(_ marker: String, font: NSFont) -> CGFloat {
+        max(27, ceil((marker as NSString).size(withAttributes: [.font: font]).width) + 8)
+    }
+
+    static let afterList: CGFloat = 10
+    static let afterParagraph: CGFloat = 14
+
     static func styleHeading(_ paragraph: NSMutableParagraphStyle, level: Int, first: Bool) {
         paragraph.headerLevel = level
         paragraph.minimumLineHeight = ceil(headingSize(level) * 1.25)
@@ -1087,7 +1069,7 @@ extension ReaderTextStyle {
     static func paragraphStyle(for block: MarkdownBlock, first: Bool) -> NSMutableParagraphStyle {
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = 24
-        p.paragraphSpacing = block.listItem == nil ? 14 : 3
+        p.paragraphSpacing = block.listItem == nil ? afterParagraph : 3
         if let level = block.heading { styleHeading(p, level: level, first: first) }
         if block.rule { p.minimumLineHeight = 14; p.paragraphSpacing = 12 }
         if block.code { p.minimumLineHeight = 0; p.lineSpacing = 3; p.headIndent = 12; p.firstLineHeadIndent = 12; p.paragraphSpacing = 2 }

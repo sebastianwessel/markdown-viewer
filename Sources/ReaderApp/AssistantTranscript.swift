@@ -39,11 +39,25 @@ private final class SourceDisclosure: NSObject, NSCopying {
     }
 }
 
+// TextKit 2 otherwise reserves a 1 pt placeholder for an attachment
+// without an image, clipping the native activity indicator.
+private final class WaitingAttachment: NSTextAttachment {
+    override func attachmentBounds(
+        for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
+        textContainer: NSTextContainer?, proposedLineFragment: CGRect, position: CGPoint
+    ) -> CGRect {
+        bounds
+    }
+}
+
 @MainActor
 private final class TranscriptTextView: NSTextView {
     private(set) var controller: NSHostingController<TranscriptEvidenceView>?
     var widget: NSView? { controller?.view }
     var attachmentOffset: Int? { didSet { needsLayout = true } }
+    let progress = NSProgressIndicator.spinner(size: .regular)
+    // Source disclosures can change the length of any earlier message.
+    var replyTailLength = 0 { didSet { needsLayout = true } }
 
     func display(_ pages: EvidencePages?, prepare: EvidenceAction? = nil) {
         guard let pages else {
@@ -69,12 +83,12 @@ private final class TranscriptTextView: NSTextView {
 
     override func layout() {
         super.layout()
-        positionWidget()
+        positionAttachments()
     }
 
     override func viewWillDraw() {
         super.viewWillDraw()
-        positionWidget()
+        positionAttachments()
     }
 
     override func scrollToEndOfDocument(_ sender: Any?) {
@@ -99,7 +113,7 @@ private final class TranscriptTextView: NSTextView {
         // TextKit's scroll-to-end can use an estimated height. Let the text
         // view finish laying out its attachment before measuring the overlap.
         layoutSubtreeIfNeeded()
-        positionWidget()
+        positionAttachments()
         let clip = scroll.contentView
         let bottom = clip.bounds.maxY - scroll.contentInsets.bottom
         guard !widget.isHidden, widget.frame.minY >= clip.bounds.minY,
@@ -110,21 +124,27 @@ private final class TranscriptTextView: NSTextView {
         scroll.reflectScrolledClipView(clip)
     }
 
-    private func positionWidget() {
-        guard let widget else { return }
-        guard let offset = attachmentOffset, let layout = textLayoutManager, let content = layout.textContentManager,
+    private func positionAttachments() {
+        if let widget {
+            let frame = attachmentFrame(at: attachmentOffset)
+            if widget.frame != frame { widget.frame = frame }
+            widget.isHidden = frame.isEmpty
+        }
+        if progress.superview === self, let storage = textStorage, storage.length > replyTailLength {
+            let frame = attachmentFrame(at: storage.length - replyTailLength - 1)
+            if progress.frame != frame { progress.frame = frame }
+        }
+    }
+
+    private func attachmentFrame(at offset: Int?) -> NSRect {
+        guard let offset, let layout = textLayoutManager, let content = layout.textContentManager,
             let location = content.location(content.documentRange.location, offsetBy: offset),
             let fragment = layout.textLayoutFragment(for: location)
-        else {
-            widget.isHidden = true
-            return
-        }
+        else { return .zero }
         let origin = textContainerOrigin
         let box = fragment.layoutFragmentFrame
-        let frame = fragment.frameForTextAttachment(at: location)
+        return fragment.frameForTextAttachment(at: location)
             .offsetBy(dx: origin.x + box.minX, dy: origin.y + box.minY)
-        if widget.frame != frame { widget.frame = frame }
-        widget.isHidden = frame.isEmpty
     }
 
     override func drawBackground(in rect: NSRect) {
@@ -177,6 +197,7 @@ private final class TranscriptTextView: NSTextView {
 final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemValidation {
     private let transcript = TranscriptTextView(usingTextLayoutManager: true)
     var textView: NSTextView { transcript }
+    var progress: NSProgressIndicator { transcript.progress }
     var onCitation: ((Int, Int) -> Void)?
     var previewsCitations = false
     private(set) var citationPreview: NSPopover?
@@ -184,18 +205,25 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     // NSTextView exposes its attributed string as one accessibility element.
     // Keep the embedded controls reachable alongside it, like reader media.
     override func accessibilityChildren() -> [Any]? {
-        let native = super.accessibilityChildren() ?? []
-        guard let widget = transcript.widget, !widget.isHidden, !native.contains(where: { $0 as AnyObject === widget })
-        else { return native }
-        return native + [widget]
+        var children = super.accessibilityChildren() ?? []
+        for accessory in [transcript.widget, progress] {
+            if let accessory, accessory.superview === transcript, !accessory.isHidden,
+                !children.contains(where: { $0 as AnyObject === accessory })
+            {
+                children.append(accessory)
+            }
+        }
+        return children
     }
 
     private struct Thread: Equatable {
+        let previous: [AssistantConversation.Turn]
         let turns: [AssistantConversation.Turn]
         let provider: String
         let pending: String?
         let revision: Data?
         let stale: Bool
+        var hasCurrent: Bool { pending != nil || !turns.isEmpty }
     }
 
     private var thread: Thread?
@@ -437,6 +465,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         citationPreview?.close()
         citationPreview = nil
         thread = nil
+        endWaiting()
         transcript.display(nil)
         evidenceRange = nil
         citedEnd = nil
@@ -449,12 +478,12 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
 
     func show(
         _ turns: [AssistantConversation.Turn], provider: String, pending: String?, project: AssistantProject? = nil,
-        stale: Bool = false
+        stale: Bool = false, previous: [AssistantConversation.Turn] = []
     ) {
         textView.setAccessibilityLabel(assistantString("Conversation"))
         let next = Thread(
-            turns: turns, provider: provider, pending: pending, revision: project.map { Data($0.revision) },
-            stale: stale)
+            previous: previous, turns: turns, provider: provider, pending: pending,
+            revision: project.map { Data($0.revision) }, stale: stale)
         guard next != thread, let storage = textView.textStorage else { return }
         citationPreview?.close()
         citationPreview = nil
@@ -462,14 +491,16 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         // changes only the pending message. Keep the reader's history intact.
         let preceding = thread?.turns.count ?? 0
         let append =
-            thread?.provider == provider && thread?.revision == next.revision && turns.starts(with: thread?.turns ?? [])
+            thread?.provider == provider && thread?.revision == next.revision && thread?.previous == previous
+            && (previous.isEmpty || thread?.hasCurrent == next.hasCurrent) && turns.starts(with: thread?.turns ?? [])
         let answering =
             append && pendingMessage.questionLength > 0
             && turns.dropFirst(preceding).first?.question == thread?.pending
         let readingHistory = append && thread?.pending != nil && browsingEarlierMessages
-        let unchangedHistory = append && turns.count == preceding && pending?.isEmpty != false
+        let unchangedHistory = append && turns.count == preceding && pending == nil
         let prior = documentVisibleRect.origin
         thread = next
+        endWaiting()
         storage.beginEditing()
         let discard = pendingMessage.previewLength + (answering ? 0 : pendingMessage.questionLength)
         if append, discard > 0 {
@@ -480,6 +511,10 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         if !append {
             citedEnd = nil
             storage.setAttributedString(NSAttributedString())
+            lastQuestion = 0
+            if !previous.isEmpty {
+                addHistory(next, to: storage)
+            }
         }
         var reply = 0
         for index in (append ? preceding : 0)..<turns.count {
@@ -491,17 +526,8 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             }
             reply = addSpeaker(provider, user: false, to: storage)
             var cited = false
-            if turn.analysis || !turn.proposals.isEmpty {
-                // Findings and verified actions live in the foldable review. A
-                // conversation needs only the outcome, never the wire format.
-                let first = String(turn.answer.prefix { !$0.isNewline })
-                let lead = AssistantPreview.prose(first, analysis: true)
-                if lead.hasPrefix("• ") || lead.isEmpty {
-                    storage.append(NSAttributedString(string: assistantString("Findings"), attributes: Self.body))
-                } else {
-                    let summary = AssistantConversation.Turn(question: "", answer: first, evidence: turn.evidence)
-                    storage.append(Self.answer(summary, index: index))
-                }
+            if let summary = Self.summary(of: turn) {
+                storage.append(Self.answer(summary, index: index))
             } else {
                 let answer = Self.answer(turn, index: index, includeSources: !previewsCitations, project: project)
                 answer.enumerateAttribute(.link, in: NSRange(location: 0, length: answer.length)) { link, _, stop in
@@ -541,7 +567,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                 addQuestion(pending, to: storage)
             }
             pendingMessage.questionLength = storage.length - start
-            reply = lastQuestion
+            reply = beginWaiting() ?? lastQuestion
         }
         storage.endEditing()
         transcript.needsDisplay = true
@@ -555,6 +581,44 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         }
     }
 
+    // Historical replies stay selectable in the same transcript. They have no
+    // conversation indices and cannot open a passage in the newer revision.
+    private func addHistory(_ thread: Thread, to storage: NSTextStorage) {
+        func marker(_ title: String) {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            style.paragraphSpacingBefore = storage.length == 0 ? 0 : 24
+            if storage.length > 0 { storage.append(NSAttributedString(string: "\n", attributes: Self.body)) }
+            storage.append(
+                NSAttributedString(
+                    string: title,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                        .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+                    ]))
+        }
+        marker(timelineString("earlier"))
+        for turn in thread.previous {
+            if !turn.analysis { addQuestion(turn.question, to: storage) }
+            _ = addSpeaker(thread.provider, user: false, to: storage)
+            storage.append(Self.answer(Self.summary(of: turn) ?? turn, index: nil))
+        }
+        storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: NSRange(0..<storage.length))
+        if thread.hasCurrent { marker(summaryString("after")) }
+    }
+
+    // Findings and actions live in the review. Show the same short outcome
+    // in the current conversation and its read-only history.
+    private static func summary(of turn: AssistantConversation.Turn) -> AssistantConversation.Turn? {
+        guard turn.analysis || !turn.proposals.isEmpty else { return nil }
+        let first = String(turn.answer.prefix { !$0.isNewline })
+        let lead = AssistantPreview.prose(first, analysis: true)
+        if lead.hasPrefix("• ") || lead.isEmpty {
+            return .init(question: "", answer: assistantString("Findings"))
+        }
+        return .init(question: "", answer: first, evidence: turn.evidence)
+    }
+
     func preview(_ text: String) {
         guard let thread, thread.pending != nil, let storage = textView.textStorage,
             !pendingMessage.preview.utf8.elementsEqual(text.utf8)
@@ -562,7 +626,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         let prior = documentVisibleRect.origin
         let follow =
             !browsingEarlierMessages && textView.selectedRange().length == 0
-            && (pendingMessage.previewLength == 0 || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
+            && (pendingMessage.preview.isEmpty || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
         let start = storage.length - pendingMessage.previewLength
         let selected = textView.selectedRange()
         var unchanged = start
@@ -570,9 +634,11 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         if text.isEmpty {
             storage.deleteCharacters(in: NSRange(start..<storage.length))
             pendingMessage.rendered = NSAttributedString()
+            _ = beginWaiting()
         } else {
-            if pendingMessage.previewLength == 0 {
-                _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
+            if pendingMessage.preview.isEmpty {
+                storage.deleteCharacters(in: NSRange(start..<storage.length))
+                _ = beginWaiting(streaming: true)
             }
             let next = AssistantMarkdown.render(
                 NSAttributedString(string: text, attributes: Self.body), size: Self.textSize)
@@ -582,6 +648,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                 in: NSRange(unchanged..<storage.length),
                 with: next.attributedSubstring(from: NSRange(shared..<next.length)))
             pendingMessage.rendered = next
+            transcript.replyTailLength = next.length + 1  // Newline between the speaker and the streamed text.
         }
         pendingMessage.previewLength = storage.length - start
         pendingMessage.preview = text
@@ -626,7 +693,41 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         text.append(NSAttributedString(string: question, attributes: style))
     }
 
-    private func addSpeaker(_ name: String, user: Bool, to text: NSTextStorage) -> Int {
+    // The spacer only reserves room. Every transcript owns its own native
+    // indicator, independent of the provider, operation and streaming format.
+    private static let replySpacer: NSAttributedString = {
+        let spacer = WaitingAttachment()
+        let size = NSProgressIndicator.spinner(size: .regular).intrinsicContentSize
+        let center = NSFont.systemFont(ofSize: 14, weight: .semibold).capHeight / 2
+        spacer.bounds = NSRect(origin: NSPoint(x: 0, y: (center - size.height / 2).rounded()), size: size)
+        return NSAttributedString(attachment: spacer)
+    }()
+
+    private func beginWaiting(streaming: Bool = false) -> Int? {
+        guard let thread, !thread.stale, thread.pending != nil, let storage = transcript.textStorage else { return nil }
+        let start = storage.length
+        let label = streaming ? thread.provider + " · " + overviewString("streaming") : thread.provider
+        let row = addSpeaker(label, user: false, to: storage, waiting: true)
+        storage.append(Self.replySpacer)
+        if streaming { storage.append(NSAttributedString(string: "\n", attributes: Self.body)) }
+        pendingMessage.previewLength = storage.length - start
+        transcript.replyTailLength = 0
+        if progress.superview !== transcript {
+            transcript.addSubview(progress)
+            progress.setAccessibilityParent(self)
+            progress.indicate(assistantString("Waiting for a reply…"))
+        }
+        return row
+    }
+
+    private func endWaiting() {
+        guard progress.superview === transcript else { return }
+        progress.indicate(nil)
+        progress.removeFromSuperview()
+        progress.setAccessibilityParent(nil)
+    }
+
+    private func addSpeaker(_ name: String, user: Bool, to text: NSTextStorage, waiting: Bool = false) -> Int {
         if text.length > 0 { text.append(NSAttributedString(string: "\n", attributes: Self.body)) }
         let start = text.length
         let style = NSMutableParagraphStyle()
@@ -636,7 +737,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         style.paragraphSpacing = 4
         text.append(
             NSAttributedString(
-                string: name + "\n",
+                string: name + (waiting ? "\u{a0}" : "\n"),
                 attributes: [
                     .paragraphStyle: style, .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
                     .foregroundColor: user ? NSColor.labelColor : NSColor.secondaryLabelColor,
@@ -695,19 +796,24 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         return style
     }()
     private static func answer(
-        _ turn: AssistantConversation.Turn, index: Int, includeSources: Bool = false, project: AssistantProject? = nil
+        _ turn: AssistantConversation.Turn, index: Int?, includeSources: Bool = false, project: AssistantProject? = nil
     ) -> NSAttributedString {
         // Mark only verified UTF-16 ranges, before removing any Markdown delimiters.
         // An identical number elsewhere in the answer is always ordinary text.
         let source = turn.answer
         let original = NSMutableAttributedString(string: source, attributes: body)
         let details = NSMutableAttributedString()
+        var oldMarkers = IndexSet()
         for evidence in turn.evidence {
             let range = evidence.markerRange
             guard evidence.number > 0, range.location >= 0, range.length > 0,
                 range.location <= original.length - range.length,
                 (source as NSString).substring(with: range) == "[\(evidence.number)]"
             else { continue }
+            guard let index else {
+                oldMarkers.insert(integersIn: range.location..<NSMaxRange(range))
+                continue
+            }
             let file = project?.sourceFile(for: evidence)
             if project != nil && file == nil { continue }
             let tooltip = assistantString("Show source") + " · " + evidence.quote
@@ -736,6 +842,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                         .paragraphStyle: Self.quoteStyle,
                     ]))
         }
+        for range in oldMarkers.rangeView.reversed() { original.deleteCharacters(in: NSRange(range)) }
         let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original, size: textSize))
         if details.length > 0 {
             answer.append(NSAttributedString(string: "\n", attributes: body))

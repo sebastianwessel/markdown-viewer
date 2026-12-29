@@ -44,6 +44,7 @@ final class SuggestionDecision {
     // Both SwiftUI surfaces observe the same decision. Only the TextKit
     // transcript needs an explicit callback to reflow its embedded card.
     @ObservationIgnored var onDispositionChange: (() -> Void)?
+    @ObservationIgnored var onDraftOpened: (() -> Void)?
     var topic: String { savedTopic ?? fix.change.suggestedTopic }
 
     init(_ fix: KnowledgeFix, destination: ReviewDestination, owner: ReaderWindow, current: @escaping () -> Bool) {
@@ -72,7 +73,7 @@ final class SuggestionDecision {
 
     private func accept() {
         guard !declined, current(), let owner else { return }
-        owner.inspectChange(fix.change, topic: topic, stillActive: canApply)
+        owner.inspectChange(fix.change, topic: topic, onDraftOpened: onDraftOpened, stillActive: canApply)
     }
 
     private func canApply() -> Bool { !declined && current() }
@@ -107,7 +108,8 @@ final class SuggestionDecision {
                         stillActive: self.canApply)
                 } else {
                     owner.inspectChange(
-                        self.fix.change, topic: choice.topic, wording: choice.wording, stillActive: self.canApply)
+                        self.fix.change, topic: choice.topic, wording: choice.wording,
+                        onDraftOpened: self.onDraftOpened, stillActive: self.canApply)
                 }
             }
         }

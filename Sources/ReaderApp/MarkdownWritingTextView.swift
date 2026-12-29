@@ -12,6 +12,28 @@ final class MarkdownWritingTextView: NSTextView {
         case alertQuote, alertPlain
     }
 
+    let blockPreviews = WritingBlockPreviews()
+    let inlineControls = WritingInlineControls()
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        inlineControls.position(in: self)
+    }
+    var propertiesButton: DocumentHeaderButton?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        blockPreviews.update(in: self, recolor: true)
+        style.refreshIllustrations(in: self)
+    }
+
+    override func layout() {
+        super.layout()
+        blockPreviews.position(in: self)
+        inlineControls.position(in: self)
+        positionProperties()
+    }
+
     var preferredLive = true
     var live: Bool { preferredLive && !largeDocument }
     var largeDocument = false
@@ -45,66 +67,126 @@ final class MarkdownWritingTextView: NSTextView {
         if validatedStorage?.editedMask.contains(.editedCharacters) == true { menuInput = nil }
     }
 
-    private(set) var exploreAction: NSView?
+    private(set) var selectionBar: NSView?
     private var exploreCommand: (() -> Void)?
-    private var exploreInteraction: PointerInteraction?
+    private var selectionInteraction: PointerInteraction?
 
     override func mouseDown(with event: NSEvent) {
-        dismissExplore()
+        dismissSelectionBar()
         super.mouseDown(with: event)
-        showExploreAction()
+        showSelectionBar()
     }
 
     /// Like the reader's selection bar, appear only after a pointer selection.
     /// Keep the same action available in the keyboard and context menus.
-    func showExploreAction() {
-        dismissExplore()
+    func showSelectionBar() {
+        dismissSelectionBar()
         guard let window, window.firstResponder === self, window.attachedSheet == nil, trigger == nil,
-            let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
-            selectedRange().length > 0, let command = owner.relatedPassages.selectionAction()
+            isEditable, !hasMarkedText(), selectedRanges.count == 1, selectedRange().length > 0
         else { return }
-        let button = ReaderActionButton(title: command.title, target: self, action: #selector(exploreSelection(_:)))
-        ReaderChrome.configureAction(button, title: command.title, symbol: "safari")
-        if let help = owner.relatedPassages.selectionHelp {
-            button.toolTip = help
-            button.setAccessibilityHelp(help)
-        }
-        button.imagePosition = .imageLeading
-        button.contentTintColor = .controlAccentColor
-        let height = ReaderChrome.actionSize + 6
-        let width = button.fittingSize.width + 16
         let visible = SelectionPlacement.visibleArea(in: self).insetBy(dx: 6, dy: 6)
-        let first = convert(
-            window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
-        guard width <= visible.width, visible.intersects(first) else { return }
-        let end = (string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(selectedRange()) - 1)
-        let last = convert(window.convertFromScreen(firstRect(forCharacterRange: end, actualRange: nil)), from: nil)
-        let band = NSRect(x: visible.minX, y: first.minY, width: visible.width, height: last.maxY - first.minY)
-        let placement = SelectionPlacement(text: self, area: visible, anchor: first, selection: [band])
+        var buttons = [NSButton]()
+        func append(_ title: String, _ symbol: String, _ action: Selector) -> NSButton {
+            let button = ReaderActionButton(title: title, target: self, action: action)
+            ReaderChrome.configureAction(button, title: title, symbol: symbol)
+            buttons.append(button)
+            return button
+        }
+        let owner = window.windowController as? ReaderWindow
+        let passages = owner?.writer?.editor === self ? owner?.relatedPassages : nil
+        let command = passages?.selectionAction()
+        if NSIntersectionRange(selectedRange(), style.header).length == 0, !validationInput.touchesFence {
+            for (index, choice) in MarkdownWritingChooser.selectionFormats.enumerated() {
+                append(choice.title, choice.symbol, #selector(formatSelection(_:))).tag = index
+            }
+            if let tasks = selectedTasks {
+                _ = append(tasks.title, tasks.checked ? "square" : "checkmark.square", #selector(toggleSelection(_:)))
+            }
+        }
+        if let command {
+            let button = append(command.title, "safari", #selector(exploreSelection(_:)))
+            if let help = passages?.selectionHelp {
+                button.toolTip = help
+                button.setAccessibilityHelp(help)
+            }
+            button.imagePosition = .imageLeading
+            button.contentTintColor = .controlAccentColor
+        }
+        guard !buttons.isEmpty else { return }
+        let side = ReaderChrome.actionSize
+        let height = side + 8
+        let content = NSView()
+        var x: CGFloat = 4
+        for button in buttons {
+            var width = side
+            if button.imagePosition == .imageLeading {
+                let titled = ceil(button.fittingSize.width) + 10
+                if x + titled + 4 <= visible.width { width = titled } else { button.imagePosition = .imageOnly }
+            }
+            button.frame = NSRect(x: x, y: 4, width: width, height: side)
+            content.addSubview(button)
+            x += width + 2
+        }
+        let width = x + 2
+        guard width <= visible.width, let layout = layoutManager, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        let viewport = visible.offsetBy(dx: -origin.x, dy: -origin.y)
+        let glyphs = layout.glyphRange(forBoundingRect: viewport, in: container)
+        let characters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let selected = NSIntersectionRange(selectedRange(), characters)
+        guard selected.length > 0 else { return }
+        let range = layout.glyphRange(forCharacterRange: selected, actualCharacterRange: nil)
+        // Keep room beside short checklist labels. A full-width band forces
+        // the bar on top of a heading even when the rest of the line is free.
+        var rows = [NSRect]()
+        layout.enumerateLineFragments(forGlyphRange: range) { _, used, _, line, _ in
+            let part = NSIntersectionRange(line, range)
+            let ink = layout.boundingRect(forGlyphRange: part, in: container).intersection(used)
+            let rect = ink.offsetBy(dx: origin.x, dy: origin.y).intersection(visible)
+            if !rect.isEmpty { rows.append(rect) }
+        }
+        guard let first = rows.first else { return }
+        let placement = SelectionPlacement(text: self, area: visible, anchor: first, selection: rows)
         guard let frame = placement.frame(for: NSSize(width: width, height: height))?.frame else { return }
-        let action = ReaderChrome.glass(around: button, radius: height / 2)
+        content.frame.size = frame.size
+        let action = ReaderChrome.glass(around: content, radius: height / 2)
         action.frame = frame
         addSubview(action)
-        exploreAction = action
-        exploreCommand = command.perform
+        selectionBar = action
+        exploreCommand = command?.perform
         // Scroller drags and divider changes can move the selection without
         // sending the editor a wheel event or changing the selected range.
-        exploreInteraction = PointerInteraction(in: window, viewport: enclosingScrollView?.contentView) {
-            [weak self] in self?.dismissExplore()
+        selectionInteraction = PointerInteraction(in: window, viewport: enclosingScrollView?.contentView) {
+            [weak self] in self?.dismissSelectionBar()
         }
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
+    @objc private func formatSelection(_ sender: NSButton) {
+        guard let selectionBar, sender.isDescendant(of: selectionBar),
+            case .format(let style) = MarkdownWritingChooser.selectionFormats[sender.tag].command
+        else { return }
+        dismissSelectionBar()
+        format(style)
+        showSelectionBar()
+    }
+
+    @objc private func toggleSelection(_ sender: NSButton) {
+        guard let selectionBar, sender.isDescendant(of: selectionBar) else { return }
+        dismissSelectionBar()
+        toggleTask()
+    }
+
     @objc private func exploreSelection(_ sender: NSButton) {
-        guard let exploreAction, sender.isDescendant(of: exploreAction), let exploreCommand else { return }
-        dismissExplore()
+        guard let selectionBar, sender.isDescendant(of: selectionBar), let exploreCommand else { return }
+        dismissSelectionBar()
         exploreCommand()
     }
 
-    private func dismissExplore() {
-        exploreInteraction = nil
-        exploreAction?.removeFromSuperview()
-        exploreAction = nil
+    private func dismissSelectionBar() {
+        selectionInteraction = nil
+        selectionBar?.removeFromSuperview()
+        selectionBar = nil
         exploreCommand = nil
     }
 
@@ -114,8 +196,13 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        dismissExplore()
-        let standard = super.menu(for: event)
+        dismissSelectionBar()
+        var standard = super.menu(for: event)
+        if let item = blockPreviews.menuItem(at: convert(event.locationInWindow, from: nil), in: self) {
+            standard = standard?.copy() as? NSMenu ?? NSMenu()
+            if standard?.numberOfItems != 0 { standard?.insertItem(.separator(), at: 0) }
+            standard?.insertItem(item, at: 0)
+        }
         guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
             owner.writer?.mode == .edit, owner.writer?.canPerformCommands == true
         else { return standard }
@@ -141,7 +228,15 @@ final class MarkdownWritingTextView: NSTextView {
         return result
     }
 
-    var documentURL: URL?
+    var documentURL: URL? {
+        didSet {
+            guard documentURL != oldValue else { return }
+            let expanded = style.expandHeader
+            style = MarkdownWritingStyle()
+            style.expandHeader = expanded
+        }
+    }
+    weak var mediaReader: ReaderView?
     private var chooser: MarkdownWritingChooser?
     private var trigger: NSRange?
     // Typing a command name cannot change what is allowed at its slash.
@@ -195,6 +290,8 @@ final class MarkdownWritingTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        // Folded glyphs must stay legible above TextKit's selection fill.
+        MarkdownWritingBlocks.draw(in: self, dirty: dirtyRect)
         guard string.isEmpty, !emptyHint.isEmpty, !hasMarkedText(),
             let font = typingAttributes[.font] as? NSFont
         else { return }
@@ -208,8 +305,8 @@ final class MarkdownWritingTextView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        drawProperties(in: rect)
         MarkdownWritingTable.draw(in: self, dirty: rect)
-        MarkdownWritingBlocks.draw(in: self, dirty: rect)
     }
 
     override func insertTab(_ sender: Any?) {
@@ -257,29 +354,80 @@ final class MarkdownWritingTextView: NSTextView {
         apply(format, to: selectedRange())
     }
 
-    var currentTask: (range: NSRange, checked: Bool)? {
-        guard let storage = textStorage, selectedRanges.count == 1 else { return nil }
-        let selection = selectedRange()
-        let line = storage.mutableString.lineRange(for: NSRange(location: selection.location, length: 0))
-        guard selection.upperBound <= line.upperBound else { return nil }
-        var task: (NSRange, Bool)?
-        storage.enumerateAttribute(MarkdownWritingStyle.taskState, in: line) { value, range, stop in
-            guard let checked = value as? Bool, range.length == 1 else { return }
-            task = (range, checked)
-            stop.pointee = true
+    struct SelectedTasks {
+        let markers: [NSRange]
+        let checked: Bool
+
+        var title: String {
+            if markers.count == 1 { return writingString(checked ? "reopenTask" : "completeTask") }
+            return writingString(checked ? "reopenTasks" : "completeTasks")
         }
-        return task
+    }
+
+    var selectedTasks: SelectedTasks? {
+        guard !largeDocument, !hasMarkedText(), let storage = textStorage, selectedRanges.count == 1 else { return nil }
+        let selection = selectedRange()
+        let lines = storage.mutableString.lineRange(for: selection)
+        var markers = [NSRange]()
+        var allChecked = true
+        storage.enumerateAttribute(MarkdownWritingStyle.taskState, in: lines) { value, range, _ in
+            guard let checked = value as? Bool, range.length == 1 else { return }
+            markers.append(range)
+            allChecked = allChecked && checked
+        }
+        guard let last = markers.last else { return nil }
+        // Only offer a batch change for consecutive task rows. Dragging into
+        // the next row's indentation does not select that task.
+        if lines != storage.mutableString.lineRange(for: NSRange(location: selection.location, length: 0)) {
+            guard selection.upperBound > last.location else { return nil }
+            var expectedStart = lines.location
+            for marker in markers {
+                let row = storage.mutableString.lineRange(for: marker)
+                guard row.location == expectedStart else { return nil }
+                expectedStart = row.upperBound
+            }
+            guard expectedStart == lines.upperBound else { return nil }
+        }
+        return SelectedTasks(markers: markers, checked: allChecked)
     }
 
     func toggleTask() {
-        guard isEditable, !hasMarkedText(), let task = currentTask else { return }
+        guard isEditable, !hasMarkedText(), let tasks = selectedTasks, let text = textStorage,
+            let first = tasks.markers.first, let last = tasks.markers.last
+        else { return }
+        let span = NSUnionRange(first, last)
+        let updated = NSMutableString(string: text.mutableString.substring(with: span))
+        for marker in tasks.markers {
+            let index = marker.location - span.location
+            switch updated.character(at: index) {
+            case 32: updated.replaceCharacters(in: NSRange(location: index, length: 1), with: "x")
+            case 88, 120:
+                if tasks.checked { updated.replaceCharacters(in: NSRange(location: index, length: 1), with: " ") }
+            default: return
+            }
+        }
         dismissChooser()
-        replace(.init(range: task.range, text: task.checked ? " " : "x", selection: selectedRange()))
+        replace(.init(range: span, text: updated as String, selection: selectedRange()))
+    }
+
+    func toggleTask(at range: NSRange, checked: Bool, scroll: Bool = false) {
+        guard isEditable, !hasMarkedText(), selectedRanges.count == 1, let text = textStorage,
+            range.length == 1, range.upperBound <= text.length,
+            text.attribute(MarkdownWritingStyle.taskState, at: range.location, effectiveRange: nil) as? Bool == checked,
+            (checked ? ["X", "x"] : [" "]).contains(text.mutableString.substring(with: range))
+        else { return }
+        dismissChooser()
+        replace(.init(range: range, text: checked ? " " : "x", selection: selectedRange()), scroll: scroll)
     }
 
     private func apply(_ format: Format, to range: NSRange, replacingCommand: Bool = false) {
         guard isEditable, !hasMarkedText(), selectedRanges.count == 1 else { return }
         dismissChooser()
+        if format == .codeBlock, live, window != nil, let onInsert {
+            if !replacingCommand, blockPreviews.editBlock(at: range, in: self) { return }
+            onInsert(.codeBlock, range)
+            return
+        }
         let edit = MarkdownWritingInput(source: string, selection: range)
         let change = edit.format(format, replacingCommand: replacingCommand)
         guard change.range.length > 0 || !change.text.isEmpty else { return }
@@ -288,7 +436,7 @@ final class MarkdownWritingTextView: NSTextView {
 
     // Use the ordinary text system for delegate validation, undo and change notifications.
     @discardableResult
-    private func replace(_ edit: MarkdownWritingInput.Edit) -> Bool {
+    private func replace(_ edit: MarkdownWritingInput.Edit, scroll: Bool = true) -> Bool {
         breakUndoCoalescing()
         guard let storage = textStorage, shouldChangeText(in: edit.range, replacementString: edit.text) else {
             return false
@@ -302,7 +450,7 @@ final class MarkdownWritingTextView: NSTextView {
         setSelectedRange(edit.selection)
         didChangeText()
         breakUndoCoalescing()
-        scrollRangeToVisible(edit.selection)
+        if scroll { scrollRangeToVisible(edit.selection) }
         return true
     }
 
@@ -337,8 +485,9 @@ final class MarkdownWritingTextView: NSTextView {
 
     override func insertNewline(_ sender: Any?) {
         dismissChooser()
-        if isEditable, !hasMarkedText(), selectedRanges.count == 1,
-            let edit = MarkdownWritingInput(source: string, selection: selectedRange()).continuation()
+        if !style.header.contains(selectedRange().location), isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            let edit = MarkdownWritingInput(source: string, selection: selectedRange()).continuation(
+                afterFoldedEnding: style.hasFoldedEnding(at: selectedRange()))
         {
             replace(edit)
         } else {
@@ -358,7 +507,8 @@ final class MarkdownWritingTextView: NSTextView {
 
     override func insertText(_ value: Any, replacementRange range: NSRange) {
         let text = (value as? String) ?? (value as? NSAttributedString)?.string
-        if let key = text, key.utf16.count == 1,
+        let inHeader = style.header.contains(selectedRange().location)
+        if !inHeader, let key = text, key.utf16.count == 1,
             MarkdownWritingInput.pairs[key] != nil || MarkdownWritingInput.pairs.values.contains(key),
             isEditable, !hasMarkedText(), selectedRanges.count == 1,
             range.location == NSNotFound || range == selectedRange()
@@ -381,7 +531,7 @@ final class MarkdownWritingTextView: NSTextView {
                 return
             }
         }
-        let query = !hasMarkedText() && (text == "/" || (trigger != nil && text?.count == 1))
+        let query = !inHeader && !hasMarkedText() && (text == "/" || (trigger != nil && text?.count == 1))
         updatingQuery = query
         super.insertText(text.map(MarkdownDraft.normalized) ?? value, replacementRange: range)
         updatingQuery = false
@@ -393,6 +543,12 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
+        if live, style.header.length > 0, !style.headerVisible, selectedRanges.count == 1,
+            selectedRange() == NSRange(location: style.bodyStart, length: 0)
+        {
+            toggleProperties(nil)
+            return
+        }
         if let range = emptyPair {
             replace(.init(range: range, text: "", selection: NSRange(location: range.location, length: 0)))
             return
@@ -404,8 +560,8 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if exploreAction != nil {
-            dismissExplore()
+        if selectionBar != nil {
+            dismissSelectionBar()
             if event.keyCode == 53 { return }
         }
         if let chooser, chooser.isPresented, trigger != nil, !hasMarkedText(),
@@ -433,13 +589,13 @@ final class MarkdownWritingTextView: NSTextView {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool
     ) {
-        dismissExplore()
+        dismissSelectionBar()
         if trigger != nil, !updatingQuery { dismissChooser() }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
     }
 
     override func scrollWheel(with event: NSEvent) {
-        dismissExplore()
+        dismissSelectionBar()
         dismissChooser()
         super.scrollWheel(with: event)
     }
@@ -451,7 +607,7 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func resignFirstResponder() -> Bool {
-        dismissExplore()
+        dismissSelectionBar()
         dismissChooser()
         guard super.resignFirstResponder() else { return false }
         onFocusChange?(false)
@@ -459,7 +615,7 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        dismissExplore()
+        dismissSelectionBar()
         dismissChooser()
         super.viewWillMove(toWindow: newWindow)
     }

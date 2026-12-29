@@ -2,7 +2,7 @@
 "before" = "Original";
 "after" = "Suggested wording";
 "draft" = "Accepting opens an unsaved draft and records your choice privately in Comments.";
-"private" = "Keep the suggestion in Comments on this Mac. The document stays unchanged.";
+"private" = "Keep in Comments until you quit. The document stays unchanged.";
 "topic" = "Topic";
 "accept" = "Accept as draft";
 "adjust" = "Adjust…";

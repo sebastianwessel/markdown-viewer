@@ -1,6 +1,23 @@
 import Darwin
 import Foundation
 
+/// A replacement at the same path needs a new user grant.
+package struct ReaderDirectoryIdentity: Codable, Hashable, Sendable {
+    private let device: dev_t
+    private let inode: ino_t
+
+    package init?(_ url: URL) {
+        guard let path = try? ReaderFileData.physicalPath(url) else { return nil }
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+    }
+}
+
 /// Read the same regular file we inspected. Callers resolve user-selected
 /// aliases first, then apply their own containment and symlink policies.
 package enum ReaderFileData {

@@ -19,7 +19,7 @@
 "Change" = "Cambio";
 "Preserve" = "Conservar";
 "Comment type" = "Tipo de comentario";
-"For your eyes only. Excluded from reviews." = "Solo tú puedes verla. Se excluye de las revisiones.";
+"For your eyes only. Excluded from reviews." = "Solo tú ves la nota. Se elimina al salir.";
 "Ask for clarification in your review." = "Pide una aclaración en la revisión.";
 "Describe the change you want to see." = "Describe el cambio que quieres ver.";
 "Explain what should stay as it is." = "Explica qué debe quedar como está.";
@@ -40,4 +40,5 @@
 "Finding open requests…" = "Buscando solicitudes abiertas…";
 "No other open requests in this folder." = "No hay otras solicitudes abiertas en esta carpeta.";
 "prepareHelp" = "Selecciona los comentarios abiertos que quieras compartir.";
-"historyHelp" = "Compara los archivos con una revisión enviada para ver qué solicitudes se han atendido.";
+"historyHelp" = "Comparar con una entrega de esta sesión.";
+"Import Earlier Private Notes" = "Importar notas privadas anteriores";

@@ -25,6 +25,20 @@ final class MarkdownComposerTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
     }
 
+    func testCommentKeepsLeadingYAMLVisibleOutsideTheDocumentEditor() throws {
+        _ = NSApplication.shared
+        let composer = MarkdownComposerView(label: writingString("document"))
+        let window = mount(composer)
+        defer { window.close() }
+        composer.string = "---\nproject: Café\n---\n\nRead the plan."
+        let editor = composer.textView
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        XCTAssertTrue(editor.style.headerVisible)
+        XCTAssertNil(editor.propertiesButton)
+        XCTAssertNotEqual(
+            editor.textStorage?.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor, .clear)
+    }
+
     func testLiveSourceUsesOneMarkdownBufferWithSelectionAndLocalHistory() async throws {
         _ = NSApplication.shared
         let composer = MarkdownComposerView(label: writingString("document"))

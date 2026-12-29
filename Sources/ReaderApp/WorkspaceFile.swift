@@ -5,7 +5,7 @@ import ReaderRendering
 /// Pin the file the user saw, including across a confirmation sheet or a coordinated write.
 struct WorkspaceFile: Sendable {
     enum Failure: String, LocalizedError {
-        case invalidName, unavailable, busy, duplicate, retainedNotes, cleanup
+        case invalidName, unavailable, busy, duplicate, retainedNotes
         var errorDescription: String? { localized(rawValue, table: "FileActions") }
     }
 
@@ -97,12 +97,7 @@ struct WorkspaceFile: Sendable {
                     guard from.path == url.path, to.path == target.path else { return }
                     result = Result {
                         coordinator.item(at: from, willMoveTo: to)
-                        do {
-                            try commit()
-                        } catch ReviewStore.MoveFailure.cleanup {
-                            coordinator.item(at: from, didMoveTo: to)
-                            throw ReviewStore.MoveFailure.cleanup
-                        }
+                        try commit()
                         coordinator.item(at: from, didMoveTo: to)
                     }
                 }

@@ -9,5 +9,5 @@
 "recheck" = "Gesichert. Prüfe die verlinkte Definition erneut.";
 "saved" = "Gesichert. Prüfe die Änderungen vor dem Aktualisieren des Pull Requests.";
 "dismiss" = "Hinweis schließen";
-"preparing" = "Zusammenfassung auf diesem Mac wird erstellt …";
 "checking" = "Textstellen werden geprüft …";
+"summarizeComments" = "Mit offenen privaten Kommentaren prüfen";

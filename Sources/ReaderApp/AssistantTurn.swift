@@ -33,13 +33,16 @@ struct AssistantTurn {
         case edits(AssistantConversation.Turn, partial: Bool)
 
         @MainActor
-        func present(on model: AssistantOverview, source: String, project: AssistantProject?) -> Bool {
+        func present(
+            on model: AssistantOverview, source: String, project: AssistantProject?,
+            origin: (revision: UUID, index: Int)? = nil
+        ) -> Bool {
             switch self {
             case .chat, .clarification: return false
             case .analysis(let turn, let partial):
                 model.load(source: source, turn: turn, partial: partial, project: project, background: true)
             case .edits(let turn, let partial):
-                model.reviewProposals(turn, source: source, project: project, partial: partial)
+                model.reviewProposals(turn, source: source, project: project, partial: partial, origin: origin)
             }
             return true
         }

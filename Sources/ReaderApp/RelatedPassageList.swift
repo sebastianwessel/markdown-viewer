@@ -273,7 +273,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         disclosure.isHidden = !hasChat || both || needsRecheck
         titleField.isHidden = !disclosure.isHidden
         refresh.isHidden = body.isHidden && !needsRecheck
-        folderButton.isHidden = checkFolder == nil || body.isHidden
+        folderButton.isHidden = checkFolder == nil || (pinned ? preparingChat || needsRecheck : body.isHidden)
         switchView.isHidden = body.isHidden || !mapAvailable
         updateActions()
     }
@@ -324,8 +324,20 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private let scroll = NSScrollView()
     private let excerpt = NSTextView.scrollableTextView()
     private let refresh = NSButton()
-    private let folderButton = NSButton()
+    private let folderButton = ReaderActionButton()
     var checkFolder: (() -> Void)? { didSet { folderButton.isHidden = checkFolder == nil } }
+    func offerFolder(_ action: @escaping () -> Void) {
+        guard pinned, folder == nil else { return }
+        checkFolder = action
+        let title = passageString("includeFolder")
+        ReaderChrome.configureAction(folderButton, title: title, symbol: "folder.badge.plus")
+        folderButton.identifier = .init("ExploreIncludeFolder")
+        folderButton.title = title
+        folderButton.imagePosition = .imageLeading
+        folderButton.lineBreakMode = .byTruncatingTail
+        folderButton.contentTintColor = .controlAccentColor
+        folderButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    }
     @objc private func inspectFolder() { checkFolder?() }
     private let switchView = NSButton()
     private let origin = NSView()
@@ -1092,7 +1104,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                 } else {
                     scope = String.localizedStringWithFormat(passageString("includedPassages"), selected.count + 1)
                 }
-                title = passageString("sources") + " · " + scope
+                title = folder == nil && checkFolder != nil ? scope : passageString("sources") + " · " + scope
                 if historical { hint = passageString("historical") }
             }
         } else {

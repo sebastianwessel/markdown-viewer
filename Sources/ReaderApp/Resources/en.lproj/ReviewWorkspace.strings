@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Close this sheet and add a question, change or preserve request from Review.";
 "Review preview" = "Review preview";
 "Select a request to preview the Markdown." = "Select a request to preview the Markdown.";
-"handoffPrivacy" = "Private notes and highlights stay private. A local copy is saved at handoff.";
+"handoffPrivacy" = "Private notes are excluded. The comparison is available until you quit.";
 "Copied to the clipboard." = "Copied to the clipboard.";
 "Markdown saved." = "Markdown saved.";
 "Feedback returned." = "Feedback returned.";
 "GitHub review sent." = "Review sent to GitHub. Sent requests are now unchecked. Your notes remain open.";
-"Saving local snapshot…" = "Saving local snapshot…";
+"Saving local snapshot…" = "Preparing comparison…";
 "Choose Check Changes to compare with this snapshot." = "Choose Check Changes to compare with this snapshot.";
 "Since handoff" = "Since handoff";
 "Checking files…" = "Checking files…";
@@ -81,7 +81,6 @@
 "Original selection" = "Original selection";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "Changed or unavailable requests were excluded. Reopen them in Notes.";
 "Choose a different file to avoid replacing a reviewed document." = "Choose a different file to avoid replacing a reviewed document.";
-"Some reviews could not be loaded." = "Some reviews could not be loaded.";
 "Overview" = "Overview";
 "1 request" = "1 request";
 "%d requests" = "%d requests";

@@ -2,7 +2,7 @@
 "What would you like clarified?" = "何を明確にしたいですか？";
 "What needs to change?" = "何を変更しますか？";
 "What should stay the same?" = "何をそのまま残しますか？";
-"Included in your review. Nothing is sent on save." = "レビューに含まれます。保存時には送信しません。";
+"Included in your review. Nothing is sent on save." = "終了までレビューに保持します。送信はされません。";
 "Save your edits first." = "先に編集内容を保存してください。";
 "Delete this highlight?" = "このハイライトを削除しますか？";
 "Delete this comment?" = "このコメントを削除しますか？";

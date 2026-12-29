@@ -36,6 +36,7 @@ package final class MarkdownWritingTable: NSObject {
     private let cells: [[NSRange]]
     // Only a style pass changes the text or fonts of a cell, and it measures
     // the table again. A new view width can reuse the previous sizes.
+    var hasImage = false
     private var sizes: [[CGFloat]]?
 
     // Foundation emits no runs for a completely blank table. Replace the
@@ -106,7 +107,7 @@ package final class MarkdownWritingTable: NSObject {
     ) {
         text.enumerateAttribute(key, in: changed) { value, range, _ in
             guard value != nil, let (table, span) = at(range.location, in: text) else { return }
-            if !resizing { table.sizes = nil }
+            if !resizing || table.hasImage { table.sizes = nil }
             table.align(in: text, span: span, width: width, scale: scale)
         }
     }

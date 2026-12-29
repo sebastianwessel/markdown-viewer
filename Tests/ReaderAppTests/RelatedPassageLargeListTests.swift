@@ -26,7 +26,6 @@ final class RelatedPassageLargeListTests: XCTestCase {
         }
         let owner = try ReaderWindow(root: root, document: document)
         defer { owner.close() }
-        owner.localReview.cancel()
         owner.showWindow(nil)
         let text = owner.reader.textView
         text.setSelectedRange((text.string as NSString).range(of: phrase))

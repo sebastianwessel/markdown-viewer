@@ -9,5 +9,5 @@
 "recheck" = "Saved. Check the linked definition again.";
 "saved" = "Saved. Review the changes before updating your pull request.";
 "dismiss" = "Dismiss guidance";
-"preparing" = "Preparing a summary on this Mac…";
 "checking" = "Checking the source passages…";
+"summarizeComments" = "Review with open private comments";

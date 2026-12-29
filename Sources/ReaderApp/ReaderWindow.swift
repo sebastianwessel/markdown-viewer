@@ -14,7 +14,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     let reader: ReaderView
     let comparison: DocumentReviewSession
     var reviewSurface: ReviewContentSurface? {
-        didSet { writer?.guidance?.updateVisibility() }
+        didSet {
+            writer?.guidance?.updateVisibility()
+            if workspaceDestination == .work { toolbarController.refreshModes() }
+        }
     }
     var workspaceDestination: ReaderWorkspaceDestination = .work
     var suspendedBrief: ReviewContentSurface?
@@ -50,7 +53,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     var writingChanged: (() -> Void)?
     let repositoryStatus = ReaderRepositoryStatus()
     var changedFiles: [String: GitChange] { repositoryStatus.files }
-    let localReview = LocalDocumentReview()
+    var assistantServices = ReviewAssistant.Services()
     let activity = ReaderActivity()
     private(set) var readingSource: String?
     lazy var relatedPassages = RelatedPassageController(owner: self)
@@ -122,6 +125,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let title =
             evidenceContent?.rootView.backTitle
             ?? (activeFolderFinding == nil ? nil : workspaceString("Overview"))
+            ?? (workspaceDestination == .work ? nil : ReaderWorkspaceDestination.work.title)
             ?? passageReturn?.title ?? sourceReturn?.title
             ?? (discovery ? localized("Back") + " · " + passageString("related") : nil)
         toolbarController.setPassageReturn(title, canGoBack: hasEarlierDestination)
@@ -143,6 +147,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     var onEditMarkdown: ((URL, NSRange?, String?) -> Void)?
     private var pendingSaveRefresh: URL?
     private var pendingBranchRefresh: URL?
+    var onKeepSourceTab: ((URL) -> ReaderWindow?)?
+    weak var findingsTab: ReaderWindow?
+    weak var findingsSource: ReaderWindow?
     var onOpenSourceTab: ((URL) -> ReaderWindow?)?
     var onOpenEmptyTab: (() -> ReaderWindow?)?
     var onOpenReviewTab: ((URL) -> ReaderWindow?)?
@@ -266,7 +273,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         contents.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         contents.canCollapseFromWindowResize = true
         contents.holdingPriority = .init(260)
-        reader.showsInlineDocumentProperties = false
+        reader.enablePropertiesHeader(title: localized("Document properties"))
         split.addSplitViewItem(contents)
         let documentPane = NSSplitViewItem(viewController: comparison)
         comparison.installAccessories(on: documentPane, fileBar: fileBar)
@@ -458,8 +465,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         NotificationCenter.default.addObserver(
             self, selector: #selector(panesDidResize),
             name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(localReviewChanged), name: LocalDocumentReview.changed, object: nil)
         comparison.installExploreActions(owner: self)
         reader.selectionRelated = { [weak self] in self?.relatedPassages.selectionAction() }
         sidebar.relatedForHeading = { [weak self] id in self?.relatedPassages.headingAction(id: id) }
@@ -686,7 +691,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         refreshWritingNotes()
         if editor.writingNotes != nil, readingInspector?.tab == .notes { sidebar.showNotes() }
         editor.draftOutline.connect(to: editor.editor, in: sidebar)
-        if let window, window.contentLayoutRect.width >= 780 {
+        if documentURL == nil, let window, window.contentLayoutRect.width >= 780 {
             outline.isCollapsed = false
         }
         if let assistant = activeAssistant, !assistant.isDocked {
@@ -808,6 +813,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         window?.makeFirstResponder(reader.textView)
         pendingSaveRefresh = nil
         refreshAfterReview()
+        if writer.draft.fileURL == documentURL, reader.documentProperties != nil {
+            reader.propertiesExpanded = writer.propertiesExpanded
+        }
         if let position, let source = readingSource, MarkdownDraft.matches(writer.draft.savedBytes, source: source) {
             position.map { writer.draft.sourceSelection($0, in: source) }.restore(in: reader)
         }
@@ -1364,43 +1372,37 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             baseline: comparison.isActive ? comparison.baseline : .workingTree, pullNumber: activePull?.number)
     }
 
-    @objc private func localReviewChanged() {
-        localReview.reset()
-        prepareReadingReview()
+    func refreshSummaryButton() {
+        let eligible =
+            mode == .read && writer == nil && activePull == nil && !exploreActive
+            && !comparison.isPreviewingHistory && canAskAboutSnapshot
+            && documentURL.map { ProjectDocumentIndex.isDocument($0) && !ReaderMedia.isMermaidFile($0) } == true
+        fileBar.showsSummary = eligible && (activeAssistant?.offersDocumentReview ?? true)
+        if fileBar.showsSummary {
+            fileBar.updateSummary(
+                ready: activeAssistant?.hasSummary == true || findingsDestination != nil,
+                files: activeAssistant?.summarizesFiles == true)
+        }
     }
 
-    private func prepareReadingReview() {
-        guard writer == nil, mode == .read, activePull == nil, !comparison.isPreviewingHistory else {
-            localReview.cancel()
+    @objc func showDocumentSummary() {
+        refreshSummaryButton()
+        guard fileBar.showsSummary, canAsk else { return }
+        if findingsDestination != nil {
+            _ = revealPairedFindings()
             return
         }
-        guard localReview.enabled, window?.isKeyWindow == true, activeAssistant == nil,
-            let url = documentURL, ProjectDocumentIndex.isDocument(url), !ReaderMedia.isMermaidFile(url),
-            let source = assistantSource(.document)
-        else { return }
-        localReview.onPreparing = { [weak self] in
-            guard let self, !activity.running else { return nil }
-            let id = activity.begin(knowledgeFixString("preparing"), on: comparison.view) { [weak self] in
-                self?.localReview.cancel()
-            }
-            return { [weak self] in self?.activity.finish(id) }
+        if let activeAssistant {
+            activeAssistant.onRevealChat?()
+        } else {
+            openAssistant(automatic: true)
         }
-        localReview.schedule(
-            url: url, source: source,
-            current: { [weak self] in
-                guard let self, workspaceDestination == .work, reviewContent == nil,
-                    window?.isKeyWindow == true, window?.attachedSheet == nil,
-                    writer == nil, mode == .read, documentURL == url, activePull == nil,
-                    activeAssistant?.acceptsPreparation != false,
-                    assistantSource(.document)?.utf8.elementsEqual(source.utf8) == true
-                else { return false }
-                return true
-            }, completed: { [weak self] in self?.activeAssistant?.acceptPreparedReview() })
+        activeAssistant?.summarizeDocument()
     }
 
     private func updateDocumentPresentation() {
         if passageReturn?.valid() == false { passageReturn = nil }
-        prepareReadingReview()
+        refreshSummaryButton()
         updateReadHistory()
         if let citations = assistantSession.citations,
             citations.revision != comparison.summaryInput?.id || !canAskAboutSnapshot
@@ -1438,6 +1440,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func refreshModePicker() {
+        refreshSummaryButton()
         fileBar.update(for: self, canEdit: canEditMarkdown)
         toolbarController.refreshModes()
     }
@@ -1812,7 +1815,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let sameFile = reloading && documentURL == entry.url && original != nil
         relatedPassages.documentWillChange(reloading: sameFile ? entry.url : nil)
         readingVersion = version
-        localReview.reset()
         readingSource = original
         welcome?.removeFromSuperview()
         window?.title = FileManager.default.displayName(atPath: entry.url.path)
@@ -2173,10 +2175,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case .selection:
             return assistantSession.citations?.selection?.current(in: writer?.visibleText ?? findTarget)
         case .notes:
-            guard let review, writer == nil else { return nil }
-            let notes = review.notes.filter { !$0.resolved && !$0.comment.isEmpty }
-            guard !notes.isEmpty else { return nil }
-            return notes.map { $0.anchor.quote + "\n" + $0.comment }.joined(separator: "\n\n")
+            guard writer == nil, let documentURL else { return nil }
+            return review?.openComments(for: documentURL)
         case .feedback:
             guard let cache = pullCommentsCache, let pull = activePull, cache.pull.matches(pull),
                 feedbackSession.matches(repositoryRoot, pull), !cache.items.isEmpty
@@ -2184,6 +2184,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             return AssistantFeedback(cache)?.source
         default: return nil
         }
+    }
+
+    // At request, result and review boundaries compare the displayed bytes.
+    // An in-place checkout or editor can preserve both size and modification date.
+    func matchesSavedReadingSource() -> Bool {
+        guard isReadingPassage, let url = documentURL, let source = readingSource,
+            let bytes = try? ReaderFileData.read(url, maximumBytes: source.utf8.count)
+        else { return false }
+        return bytes.elementsEqual(source.utf8)
     }
 
     /// Visiting a reference while reviewing must not silently offer to edit the
@@ -2223,11 +2232,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     @discardableResult
     func draftProjectQuestion(
-        _ item: AssistantEvidence, body: String, project: AssistantProject, from origin: ReviewAssistant?
+        _ item: AssistantEvidence, body: String, project: AssistantProject, from origin: ReviewAssistant?,
+        onStored: ReviewController.StoredComment? = nil
     ) -> Bool {
         guard project.current, let (url, range) = project.resolve(item),
             let file = project.files.first(where: { $0.url == url }), !file.snapshot,
-            ReaderView.isMarkdownFile(url), let target = onOpenSourceTab?(url),
+            ReaderView.isMarkdownFile(url),
+            let target = openReadingTab(
+                for: url,
+                matching: {
+                    $0.readingSource?.utf8.elementsEqual(file.bytes) == true
+                }),
             target.documentURL == url, target.writer == nil, target.isReadingPassage,
             let surface = target.review, surface.canEditNotes,
             let text = target.readingSource, text.utf8.elementsEqual(file.bytes),
@@ -2244,7 +2259,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             target.rememberPassageReturn(to: self) {}
         }
         target.window?.makeFirstResponder(target.reader.textView)
-        surface.draftComment(in: target.reader, body: body)
+        surface.draftComment(in: target.reader, body: body, onStored: onStored)
         return surface.isComposing
     }
 
@@ -2267,18 +2282,68 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 )
             else { return }
             _ = presentEvidence(pages, returningTo: assistantString("Findings"))
+        case .editComment(let index):
+            let model = assistant.analysis
+            guard let link = model.comments[index] else { return }
+            let target: ReaderWindow
+            if scope == .project {
+                guard let project = assistant.project, project.current, let (url, _) = project.resolve(link.passage),
+                    let file = project.files.first(where: { $0.url == url }), !file.snapshot,
+                    ReviewStore(pinnedDocument: url).url == link.store.url,
+                    let tab = openReadingTab(
+                        for: url, matching: { $0.readingSource?.utf8.elementsEqual(file.bytes) == true }),
+                    tab.documentURL == url, tab.writer == nil, tab.readingSource?.utf8.elementsEqual(file.bytes) == true
+                else { return }
+                tab.rememberPassageReturn(to: self, assistant: assistant) {}
+                target = tab
+            } else {
+                target = self
+            }
+            target.review?.editFindingComment(link) { [weak model] in model?.refreshComments() }
         case .comment(let item, let body):
+            let model = assistant.analysis
+            let revision = model.revision
+            let index = model.selection
+            let stored: ReviewController.StoredComment = { [weak self, weak model, weak assistant] store, note in
+                guard let model, assistant?.analysis === model else { return }
+                if let url = self?.documentURL, ReviewStore(pinnedDocument: url).url == store.url,
+                    self?.review?.notes.contains(note) == false
+                {
+                    self?.review?.reload()
+                }
+                let link = FindingComment(store: store, note: note, passage: item)
+                model.recordComment(link, at: index, revision: revision)
+            }
             if scope == .project {
                 guard let project = assistant.project, project.current,
                     project.source.utf8.elementsEqual(source.utf8),
                     let (url, _) = project.resolve(item)
                 else { return }
-                if draftProjectQuestion(item, body: body, project: project, from: assistant) { return }
+                if draftProjectQuestion(item, body: body, project: project, from: assistant, onStored: stored) {
+                    return
+                }
                 return ReaderPassageSheet.copyQuestion(
                     body, about: item, name: project.displayName(for: url), in: window)
             }
+            if scope == .document, reviewContent != nil, onOpenSourceTab != nil {
+                guard let span = Range(item.sourceRange, in: source), source[span].utf8.elementsEqual(item.quote.utf8),
+                    let target = openReadingTab(
+                        for: assistant.sourceURL,
+                        matching: {
+                            $0.readingSource?.utf8.elementsEqual(source.utf8) == true
+                        }), target.documentURL == assistant.sourceURL,
+                    target.assistantSource(.document)?.utf8.elementsEqual(source.utf8) == true,
+                    let review = target.review, review.canEditNotes,
+                    let display = target.reader.assistantDisplayRange(forSourceRange: item.sourceRange)
+                else { return }
+                target.reader.textView.setSelectedRange(display)
+                target.reader.revealRange(display)
+                assistantSession.citations?.rememberReturn(from: target, surface: reader, position: nil)
+                review.draftComment(in: target.reader, body: body, onStored: stored)
+                return
+            }
             guard let surface = assistantSession.citations?.selectComment(item, scope: scope) else { return }
-            review?.draftComment(in: surface, body: body)
+            review?.draftComment(in: surface, body: body, onStored: stored)
         case .replace(let passage, let value):
             ReaderAssistantEdit.propose(
                 passage, replacement: value, scope: scope, source: source, assistant: assistant, in: self)
@@ -2385,10 +2450,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         ) { [weak self] in
             if self?.passageReturn?.valid() == false { self?.passageReturn = nil }
             self?.comparison.resumeDeferredRefresh()
+            self?.refreshSummaryButton()
         }
+        refreshSummaryButton()
     }
 
     private func configureAssistant(_ assistant: ReviewAssistant) {
+        assistant.services = assistantServices
         // A delayed menu or refresh callback belongs to the originating tab
         // and session, even when the new document contains identical text.
         let current: () -> ReaderWindow? = { [weak self, weak assistant] in
@@ -2405,7 +2473,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         assistant.onRefreshDocument = {
             guard let owner = current(), owner.writer == nil, owner.refreshReadingCopy() else { return }
-            owner.askAssistant()
+            if owner.activeAssistant?.hasMountedSummary != true { owner.askAssistant() }
         }
         assistant.currentSource = { current()?.assistantSource($0) }
         if isInRepository && !comparison.isHistorical {
@@ -2463,6 +2531,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     func rememberPassageReturn(
         to origin: ReaderWindow, assistant: ReviewAssistant? = nil, restore: @escaping () -> Void
     ) {
+        if let assistant, assistant.hasMountedSummary, origin.onKeepSourceTab != nil,
+            origin.findingsSource == nil, self !== origin,
+            origin.documentURL == documentURL, origin.siblingTab(self) != nil, sharesProject(with: origin)
+        {
+            origin.findingsSource = self
+            findingsTab = origin
+            refreshSummaryButton()
+        }
         let destination = documentURL
         let destinationMode = mode
         let from = origin.documentURL
@@ -2479,7 +2555,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let reviewRevision = origin.pullReport?.input.id ?? origin.activeAssistant?.analysis.revision
         let visit = reviewVisit || (!chat && self !== origin && (origin.exploreActive || resumable))
         let context = origin.visibleReviewTitle ?? (resumable ? knowledgeString("check") : passageString("related"))
-        let title = chat ? assistantString("Back to Assistant") : localized("Back") + " · " + context
+        let title = chat && !reviewVisit ? assistantString("Back to Assistant") : localized("Back") + " · " + context
         let investigation = visit ? origin.relatedPassages.investigationIdentity : nil
         let pinned = investigation != nil
         let point = PassageReturn(
@@ -2493,6 +2569,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                         host.tabGroup != nil
                     else { return false }
                     if reviewVisit {
+                        if chat, let assistant, let content, origin.activeAssistant === assistant,
+                            assistant.hasMountedSummary
+                        {
+                            return (origin.reviewSurface === content || origin.suspendedBrief === content)
+                                && origin.canVisitWorkspaceSource
+                        }
                         return content != nil && origin.reviewContent?.superview === content
                             && (origin.pullReport?.input.id ?? origin.activeAssistant?.analysis.revision)
                                 == reviewRevision
@@ -2510,6 +2592,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             restore: { [weak self, weak origin] in
                 guard let origin, let host = origin.window else { return }
                 if self !== origin {
+                    if reviewVisit && chat && origin.workspaceDestination != .work { origin.showWorkspace(.work) }
                     self?.reader.clearAssistantHighlights()
                     host.tabGroup?.selectedWindow = host
                     host.makeKeyAndOrderFront(nil)
@@ -3014,7 +3097,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     @objc func findInDocument(_ sender: NSMenuItem) {
-        guard workspaceDestination == .work, writer?.canPerformCommands != false else { return }
+        guard reviewContent == nil, workspaceDestination == .work, writer?.canPerformCommands != false else { return }
         if let writer, writer.mode == .edit { return writer.findInDocument(sender) }
         guard let action = NSTextFinder.Action(rawValue: sender.tag), action != .showReplaceInterface else { return }
         find.perform(action)
@@ -3073,7 +3156,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true
         case #selector(findInFolder(_:)): return knowledgeRoot != nil
         case #selector(findInDocument(_:)):
-            return writer?.canPerformCommands != false && findTarget?.allowsFindAction(item) == true
+            return reviewContent == nil && writer?.canPerformCommands != false
+                && findTarget?.allowsFindAction(item) == true
         case #selector(renameDocument(_:)), #selector(trashDocument(_:)): return movableDocument != nil
         case #selector(proposeDocument(_:)): return proposalDocument != nil
         case #selector(goBack(_:)):
@@ -3113,12 +3197,32 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             item.title = localized(outline.isCollapsed ? "Show Inspector" : "Hide Inspector")
             item.state = outline.isCollapsed ? .off : .on
             return documentURL != nil || writer != nil
-        case #selector(showDocumentProperties(_:)): return writer == nil && properties.hasProperties
+        case #selector(showDocumentProperties(_:)):
+            if let writer {
+                guard writer.canPerformCommands else { return false }
+                switch writer.mode {
+                case .read: return writer.draftSurface?.propertiesButton?.isHidden == false
+                case .edit: return writer.editor.style.header.length > 0
+                case .compare: return false
+                }
+            }
+            return properties.hasProperties
         default: return true
         }
     }
 
-    @objc func showDocumentProperties(_ sender: Any?) { properties.toggle() }
+    @objc func showDocumentProperties(_ sender: Any?) {
+        if let writer {
+            guard writer.canPerformCommands else { return }
+            switch writer.mode {
+            case .read: writer.draftSurface?.propertiesButton?.performClick(sender)
+            case .edit: writer.editor.toggleProperties(sender)
+            case .compare: break
+            }
+        } else {
+            properties.toggle()
+        }
+    }
 
     override func newWindowForTab(_ sender: Any?) {
         guard root != nil, window?.attachedSheet == nil else { return }
@@ -3227,7 +3331,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         closeReviewBrief()
         sourceVisit = nil
         passageReturn = nil
-        localReview.reset()
         relatedPassages.discardWorkspace()
         comparison.stop()
         writer?.detach()
@@ -3243,6 +3346,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         reviewFlow.close()
         repositoryStatus.cancel()
         diagramPreview?.cancel()
+        // Release the document while TextKit can still reach its layout delegates.
+        reader.unloadDocument()
         for controller in Array(mediaWindows.values) { controller.close() }
         didClose?()
     }
@@ -3281,7 +3386,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         activeAssistant?.cancelDeferredCommand()
         activity.cancel()
         relatedPassages.cancelSelectionExplanation()
-        localReview.cancel()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -3290,13 +3394,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         showDocumentTabs()
         refreshTabHistory()
         relatedPassages.resumeSourcePopover()
+        if review?.refreshSessionComments() == true { refreshWritingNotes() }
         writer?.guidance?.revalidateSavedFiles()
         relatedPassages.folder?.refresh(delayed: true)
-        if reviewContent != nil { activeAssistant?.revalidateSources() }
+        if reviewContent != nil || activeAssistant?.analysis.isAnalysis == true {
+            activeAssistant?.revalidateSources()
+        }
         reviewSidebar.relistFiles()
         if passageReturn?.valid() == false { passageReturn = nil }
         if sourceVisit != nil { updateReturnTitle() }
-        defer { prepareReadingReview() }
+        defer { refreshSummaryButton() }
         comparison.timeline.recordVisit()
         gitHub.refresh(root: repositoryRoot, force: true)
         refreshSavedDocument()

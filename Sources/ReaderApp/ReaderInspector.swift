@@ -33,6 +33,10 @@ final class ReaderInspector {
         self.document = document
         self.files = files
         item = NSSplitViewItem(inspectorWithViewController: sidebar)
+        // The workspace switcher belongs to the window. A full-height
+        // inspector makes AppKit recenter it whenever Assistant changes
+        // width or a discussion temporarily covers the document.
+        item.allowsFullHeightLayout = false
         item.minimumThickness = 180
         item.maximumThickness = 600
         item.automaticMaximumThickness = 340

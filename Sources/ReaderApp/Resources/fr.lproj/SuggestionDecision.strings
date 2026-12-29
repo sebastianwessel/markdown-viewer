@@ -2,7 +2,7 @@
 "before" = "Original";
 "after" = "Texte proposé";
 "draft" = "Accepter ouvre un brouillon non enregistré et consigne votre choix en privé dans Commentaires.";
-"private" = "Conservez cette proposition dans Commentaires sur ce Mac. Le document reste inchangé.";
+"private" = "Conserver dans Commentaires jusqu’à la fermeture de l’app. Le document reste inchangé.";
 "topic" = "Sujet";
 "accept" = "Accepter en brouillon";
 "adjust" = "Modifier…";

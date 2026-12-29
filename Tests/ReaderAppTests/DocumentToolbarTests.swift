@@ -35,6 +35,15 @@ final class DocumentToolbarTests: XCTestCase {
         prior.stringValue = "Hier"
         header.updateRevisionSizes()
         XCTAssertEqual(arrange(width: 600), wide)
+        for showNavigation in [true, false] {
+            header.showControls(showNavigation, split: false)
+            XCTAssertFalse(first.isDescendant(of: header))
+            XCTAssertFalse(second.isDescendant(of: header))
+            header.showControls(true, split: true)
+            XCTAssertTrue(first.isDescendant(of: header))
+            XCTAssertTrue(second.isDescendant(of: header))
+            XCTAssertEqual(arrange(width: 600), wide)
+        }
     }
 
     func testMainMenuFollowsTheWriterAndUpdatesLiveSourceControls() throws {

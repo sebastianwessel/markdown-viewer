@@ -17,6 +17,13 @@ struct DocumentFrontMatter {
     let headerRange: NSRange
     let rawYAML: String
 
+    /// Fold the blank lines separating the properties and first paragraph together.
+    func bodyStart(in source: NSString) -> Int {
+        var offset = headerRange.upperBound
+        while offset < source.length, [10, 13].contains(source.character(at: offset)) { offset += 1 }
+        return offset
+    }
+
     /// Keep Markdown source positions intact without retaining a second copy
     /// of the document in the detached properties used for printing.
     func maskingHeader(in source: String) -> String {

@@ -76,6 +76,24 @@ struct ExploreAnchor: Sendable {
     var isDraft: Bool { draft != nil }
     var comparisonID: UUID? { revision?.id }
     var isComparison: Bool { revision != nil }
+    var canIncludeFolder: Bool {
+        root == nil && !isDraft && !isComparison
+            && AssistantProjectSearch.canSuggest(in: document.deletingLastPathComponent())
+    }
+
+    /// Only the saved, unchanged document can carry a standalone selection
+    /// into a new tab. Keep the original Markdown preview requirement.
+    @MainActor func restoringSelection(in target: ReaderWindow) -> ExploreAnchor? {
+        guard canIncludeFolder, let root = target.exploreRoot, target.documentURL == document,
+            target.readingSource?.utf8.elementsEqual(source.utf8) == true
+        else { return nil }
+        let pin = ExploreAnchor(
+            document: document, root: root, source: source, range: range,
+            contextRange: Self.context(for: range, in: source), requiresSourcePreview: requiresSourcePreview,
+            position: position, draft: nil, revision: nil)
+        return target.restoreExploreAnchor(pin) ? pin : nil
+    }
+
     var previous: Bool { revision?.previous == true }
     var historical: Bool { previous || revision?.head != nil }
     var label: String {

@@ -7,7 +7,7 @@ func relatedString(_ key: String, _ arguments: CVarArg...) -> String {
 
 /// An ephemeral index for one explicit search. Paths and file identities never come from the model.
 struct AssistantProjectSearch: Sendable {
-    struct Match: Identifiable, Sendable {
+    struct Match: Identifiable, Equatable, Sendable {
         let id: URL
         let bytes: Data
         let excerpt: String

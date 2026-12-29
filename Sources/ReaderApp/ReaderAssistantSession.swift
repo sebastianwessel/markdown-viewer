@@ -66,7 +66,6 @@ final class ReaderAssistantSession {
         let input = comparison.summaryInput
         let snapshot = input?.snapshot
         let selection = ReaderAssistantCitations.Selection(target)
-        if selection != nil || writer != nil || input != nil { owner.localReview.cancel() }
         if let citations, citations.revision == input?.id {
             citations.updateSelection(selection)
             citations.reveal()
@@ -87,8 +86,13 @@ final class ReaderAssistantSession {
         self.citations = citations
         assistant.knowledgeOwner = owner
         assistant.onRevealChat = { [weak citations] in citations?.reveal() }
-        assistant.panel.onPresentBrief = { [weak owner] view, onClose in
-            owner?.presentReviewBrief(view, onClose: onClose)
+        var keptSource = false
+        assistant.panel.onPresentBrief = { [weak owner, weak assistant] view, onClose in
+            guard let owner, let assistant, owner.activeAssistant === assistant else { return }
+            let pairSource = assistant.hasSummary && !keptSource
+            if pairSource { keptSource = true }
+            owner.presentAnalysis(view, pairSource: pairSource, onClose: onClose)
+            owner.findingsSource?.refreshSummaryButton()
         }
         assistant.panel.onDismissBrief = { [weak owner] view in
             owner?.dismissReviewBrief(view)
@@ -111,7 +115,6 @@ final class ReaderAssistantSession {
             comparison.timeline.available && !comparison.isActive && writer == nil ? comparison.timeline : nil
         configure(assistant)
         let revision = [snapshot?.baseCommit, snapshot?.currentCommit].compactMap { $0 }.joined(separator: "/")
-        if selection == nil, writer == nil, input == nil { assistant.preparedReview = owner.localReview }
         assistant.configure(
             summary: input == nil ? nil : inspector.sidebar.summary, revision: revision, pull: pull,
             writer: writer != nil)

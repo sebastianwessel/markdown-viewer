@@ -2,11 +2,11 @@ import AppKit
 
 /// Colors lexical tokens in the existing TextKit string without changing the source or its ranges.
 @MainActor
-enum CodeHighlighter {
+package enum CodeHighlighter {
     /// Accept CommonMark info strings and the language class/line options
     /// used by Pandoc and documentation generators. Keep unknown names for
     /// the header, without guessing a grammar from the source.
-    nonisolated static func normalizedHint(_ hint: String) -> String? {
+    nonisolated package static func normalizedHint(_ hint: String) -> String? {
         var token = hint.drop(while: \.isWhitespace)
         if token.first == "{" { token = token.dropFirst().drop(while: \.isWhitespace) }
         var name = token.prefix { !$0.isWhitespace && !"{}[:,".contains($0) }.lowercased()
@@ -35,11 +35,12 @@ enum CodeHighlighter {
 
     private enum Language: Hashable {
         case swift, javascript, typescript, python, shell, json, yaml, sql, c, cpp, java, rust, go, markup
-        case diff, css, toml, ini, dockerfile, jsonc
+        case mermaid, diff, css, toml, ini, dockerfile, jsonc
         case csharp, objectiveC, kotlin, scala, dart, php, ruby, lua, r, powershell, graphql, hcl, scss
 
         init?(_ hint: String) {
             switch hint {
+            case "mermaid": self = .mermaid
             case "swift": self = .swift
             case "js", "javascript", "jsx", "mjs", "cjs", "javascriptreact", "javascript-react", "js-react",
                 "react", "node", "nodejs":
@@ -148,7 +149,7 @@ enum CodeHighlighter {
             case .go:
                 return
                     "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var"
-            case .json, .jsonc, .yaml, .markup, .diff, .css, .scss, .toml, .ini, .dockerfile:
+            case .mermaid, .json, .jsonc, .yaml, .markup, .diff, .css, .scss, .toml, .ini, .dockerfile:
                 return ""
             }
         }
@@ -160,6 +161,19 @@ enum CodeHighlighter {
             let quoted = #""(?:\\[^\r\n]|[^"\\\r\n])*+"?"#
             let singleQuoted = #"'(?:\\[^\r\n]|[^'\\\r\n])*+'?"#
             switch self {
+            case .mermaid:
+                let commands =
+                    #"\b(?:flowchart|graph|subgraph|end|direction|classDef|class|style|linkStyle|click|"#
+                    + #"sequenceDiagram|participant|actor|as|activate|deactivate|loop|alt|else|opt|par|and|"#
+                    + #"note|Note|over|stateDiagram(?:-v2)?|state|classDiagram|erDiagram|journey|gantt|"#
+                    + #"pie|mindmap|timeline|gitGraph|title|section)\b"#
+                return [
+                    (.comment, #"%%[^\r\n]*"#), (.string, quoted),
+                    (.keyword, commands),
+                    (.type, #"\b(?:TB|TD|BT|LR|RL)\b"#),
+                    (.field, #"(?:<<?)?(?:--+|==+|-\.+-)(?:>>?|[ox])?"#),
+                    (.string, #"\|[^|\r\n]*\|"#),
+                ]
             case .diff:
                 return [
                     (
@@ -404,7 +418,7 @@ enum CodeHighlighter {
 
     private static var lexers: [Language: Lexer] = [:]
 
-    static func highlight(_ text: NSMutableAttributedString, range: NSRange, language hint: String) {
+    package static func highlight(_ text: NSMutableAttributedString, range: NSRange, language hint: String) {
         guard range.length > 0, let hint = normalizedHint(hint) else { return }
         if ["env", ".env", "dotenv", "shellenv"].contains(hint) || hint.hasPrefix(".env.") {
             DotEnvHighlighter.highlight(text, range: range)

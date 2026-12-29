@@ -75,7 +75,7 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         appearance.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: nil)
         appearance.submenu = choices
 
-        guard reader.writer == nil else { return }
+        guard reader.writer == nil || reader.writer?.editor.style.header.length != 0 else { return }
         let info = menu.addItem(
             withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
             keyEquivalent: "")

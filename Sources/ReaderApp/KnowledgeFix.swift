@@ -61,7 +61,7 @@ struct KnowledgeFix: Sendable {
             }
         for page in pages {
             try Task.checkCancellation()
-            guard !page.isRetired, !TeamQuestions.isRecord(page.url, bytes: page.bytes),
+            guard !page.isRetired, !LegacyDiscussion.isRecord(page.url, bytes: page.bytes),
                 !page.links.isEmpty || missingUnit != nil,
                 !page.partial, !ReaderMedia.isMermaidFile(page.url)
             else { continue }
@@ -87,7 +87,7 @@ struct KnowledgeFix: Sendable {
                     unchecked = true
                     break
                 }
-                if reference.isRetired || TeamQuestions.isRecord(target, bytes: reference.bytes) { continue }
+                if reference.isRetired || LegacyDiscussion.isRecord(target, bytes: reference.bytes) { continue }
                 // A known different scope is irrelevant. An unreadable one
                 // might contain a competing definition for the same audience.
                 guard let scope = page.ruleScope, let other = reference.ruleScope else {

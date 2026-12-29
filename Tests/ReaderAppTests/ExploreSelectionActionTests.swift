@@ -10,7 +10,9 @@
         private let pin = "Set the request timeout to 30."
         private let definition = "The request timeout is measured in seconds."
 
-        private func reader(_ mode: AssistantPermission.Mode, standalone: Bool = false) throws -> ReaderWindow {
+        private func reader(
+            _ mode: AssistantPermission.Mode, standalone: Bool = false, selection: String = "timeout to 30"
+        ) throws -> ReaderWindow {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a macOS desktop")
             _ = NSApplication.shared
             let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -18,8 +20,6 @@
             let owner = try ReaderWindow(
                 root: standalone ? nil : root, document: root.appendingPathComponent("product/clarity.md"))
             addTeardownBlock { @MainActor in owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.ready = { false }
             try prepareExploreProvider(owner)
             AssistantPermission(provider: .codex, defaults: owner.relatedPassages.chatServices.defaults).mode = mode
             let window = try XCTUnwrap(owner.window)
@@ -28,7 +28,7 @@
             owner.showWindow(nil)
             window.contentView?.layoutSubtreeIfNeeded()
             let text = owner.reader.textView
-            let range = NSRange(try XCTUnwrap(text.string.range(of: "timeout to 30")), in: text.string)
+            let range = NSRange(try XCTUnwrap(text.string.range(of: selection)), in: text.string)
             text.setSelectedRange(range)
             owner.reader.revealRange(range)
             XCTAssertTrue(window.makeFirstResponder(text))
@@ -157,6 +157,98 @@
             XCTAssertFalse(owner.exploreAnchorIsCurrent(anchor))
         }
 
+        func testIncludingFolderExplainsOriginalPinWithDefinitionInSeparateChat() async throws {
+            try await includeFolder(changingProvider: false)
+        }
+
+        func testIncludingFolderNeverSendsToADifferentDefaultProvider() async throws {
+            try await includeFolder(changingProvider: true)
+        }
+
+        private func includeFolder(changingProvider: Bool) async throws {
+            let owner = try reader(.connected, standalone: true)
+            let anchor = try XCTUnwrap(owner.captureExploreAnchor())
+            let folder = anchor.document.deletingLastPathComponent()
+            let controller = owner.relatedPassages
+            let target = try ReaderWindow(root: folder, document: anchor.document)
+            defer { target.close() }
+            try prepareExploreProvider(target)
+            let expanded = target.relatedPassages
+            let provider: AssistantProvider = changingProvider ? .claude : .codex
+            let defaults = expanded.chatServices.defaults
+            defaults.set(AssistantModel.external(provider).preference, forKey: AssistantModel.defaultKey)
+            expanded.chatServices.discover = {
+                [.init(provider: provider, executable: URL(fileURLWithPath: "/stub/" + provider.rawValue))]
+            }
+            AssistantPermission(provider: provider, defaults: defaults).mode = changingProvider ? .connected : .ask
+            var approvals = 0
+            expanded.chatServices.confirm = { _, _ in
+                approvals += 1
+                return .alertFirstButtonReturn
+            }
+            expanded.chatServices.answer = { [pin, definition] prompt, _ in
+                XCTAssertFalse(changingProvider)
+                XCTAssertEqual(approvals, 1)
+                XCTAssertTrue(prompt.contains(pin))
+                XCTAssertTrue(prompt.contains(definition))
+                return "Use seconds. [[cite:\(definition)]]"
+            }
+            controller.chatServices.answer = { [pin, definition] prompt, _ in
+                XCTAssertFalse(prompt.contains(pin))
+                XCTAssertFalse(prompt.contains(definition))
+                return "The unit is unclear. [[cite:timeout to 30]]"
+            }
+            controller.openInSelectedFolder = { document, chosen in
+                XCTAssertEqual(document, anchor.document)
+                XCTAssertEqual(chosen, folder)
+                target.showWindow(nil)
+                target.window?.contentView?.layoutSubtreeIfNeeded()
+                return target
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor { controller.chat?.assistant.lastExplorationTurn != nil }
+            let original = try XCTUnwrap(controller.chat)
+            let view = try XCTUnwrap(controller.list?.view)
+            view.layoutSubtreeIfNeeded()
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            for id in ["ExploreSources", "ExploreIncludeFolder"] {
+                let button = try XCTUnwrap(descendants(view).first { $0.identifier?.rawValue == id } as? NSButton)
+                XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+                XCTAssertGreaterThanOrEqual(button.bounds.width, button.intrinsicContentSize.width, id)
+            }
+            let unrelated = folder.deletingLastPathComponent().appendingPathComponent("operations")
+            controller.includeFolder(unrelated)
+            XCTAssertFalse(expanded.hasWorkspace)
+            controller.includeFolder(folder)
+            if changingProvider {
+                try await waitFor { expanded.chat?.assistant.panel.ready == true }
+                XCTAssertEqual(expanded.chat?.assistant.explorationProvider, .external(.claude))
+                XCTAssertNil(expanded.chat?.assistant.lastExplorationTurn)
+                XCTAssertEqual(approvals, 0)
+            } else {
+                try await waitFor { expanded.chat?.assistant.lastExplorationTurn != nil }
+                XCTAssertEqual(expanded.chat?.assistant.lastExplorationTurn?.evidence.first?.quote, definition)
+                XCTAssertEqual(approvals, 1)
+            }
+            XCTAssertEqual(expanded.chat?.assistant.project?.highlight, "timeout to 30")
+            XCTAssertNil(owner.openedProjectRoot)
+            XCTAssertTrue(controller.chat === original)
+            XCTAssertEqual(original.assistant.project?.firstPassage, "timeout to 30")
+        }
+
+        func testSingleNumberInGrantedFolderUsesItsSentenceForRetrieval() async throws {
+            let owner = try reader(.connected, selection: "30")
+            let controller = owner.relatedPassages
+            controller.chatServices.answer = { [pin, definition] prompt, _ in
+                XCTAssertTrue(prompt.contains(pin))
+                XCTAssertTrue(prompt.contains(definition))
+                return "Use seconds. [[cite:\(definition)]]"
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor { controller.chat?.assistant.lastExplorationTurn != nil }
+            XCTAssertEqual(controller.chat?.assistant.project?.highlight, "30")
+        }
+
         func testRenderedSelectionSpanningALinkRequiresPreviewEvenWhenConnected() async throws {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a macOS desktop")
             _ = NSApplication.shared
@@ -167,8 +259,6 @@
             defer { try? FileManager.default.removeItem(at: file) }
             let owner = try ReaderWindow(url: file)
             defer { owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.ready = { false }
             try prepareExploreProvider(owner)
             let controller = owner.relatedPassages
             AssistantPermission(provider: .codex, defaults: controller.chatServices.defaults).mode = .connected
@@ -179,6 +269,12 @@
                 approvals += 1
                 return .cancel
             }
+            var requests = 0
+            controller.chatServices.answer = { prompt, _ in
+                XCTAssertTrue(prompt.contains(source))
+                requests += 1
+                return "Follow the procedure. [[cite:Read [the procedure](private-target.md) first.]]"
+            }
             owner.showWindow(nil)
             owner.window?.contentView?.layoutSubtreeIfNeeded()
             let text = owner.reader.textView
@@ -187,8 +283,21 @@
             XCTAssertTrue(owner.window?.makeFirstResponder(text) == true)
             XCTAssertTrue(try XCTUnwrap(owner.captureExploreAnchor()).requiresSourcePreview)
             try XCTUnwrap(controller.selectionAction()).perform()
-            try await waitFor { approvals == 1 && controller.chat?.assistant.panel.ready == true }
+            try await waitFor { controller.list?.explainTitle != nil && controller.chat?.assistant.panel.ready == true }
+            XCTAssertEqual(approvals, 0)
+            XCTAssertEqual(controller.chat?.assistant.project?.firstPassage, source)
             XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
+            XCTAssertEqual(requests, 0)
+            func showsSource(_ view: NSView) -> Bool {
+                if let text = view as? NSTextView, !text.isHiddenOrHasHiddenAncestor, text.string == source {
+                    return true
+                }
+                return view.subviews.contains(where: showsSource)
+            }
+            XCTAssertTrue(showsSource(try XCTUnwrap(controller.list).view))
+            try XCTUnwrap(controller.list?.onExplain)()
+            try await waitFor { requests == 1 && controller.chat?.assistant.panel.ready == true }
+            XCTAssertEqual(approvals, 0)
         }
 
         func testExplicitSelectionExplainsAnEmptyCompassPinAndDoesNotRepeatAnAnswer() async throws {

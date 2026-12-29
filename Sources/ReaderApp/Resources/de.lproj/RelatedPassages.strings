@@ -2,6 +2,10 @@
 "exploreSelection" = "Auswahl erkunden";
 "selectionHelp" = "Der Assistent erklärt die Auswahl anhand weiterer passender Textstellen. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "selectionOnlyHelp" = "Lass dir nur den markierten Text erklären. Andere Dateien werden nicht durchsucht.";
+"includeFolder" = "Ordner einbeziehen …";
+"explainWithFolder" = "Auswahl erklären";
+"folderHelp" = "Wähle den Ordner mit %@ aus. Der Assistent erklärt die markierte Stelle in einem neuen Tab. Dabei berücksichtigt er den ganzen Satz und passende Textstellen aus dem Ordner.";
+"folderRequired" = "Wähle einen Projektordner aus, der %@ enthält.";
 "choosePassage" = "Markiere Text und wähle daneben „Erkunden“, um eine Erklärung anzufordern. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "impact" = "Auswirkungen prüfen";
 "linked" = "In dieser Datei verlinkt";
@@ -53,3 +57,4 @@
 "includedPassages" = "%ld Textstellen";
 "selectionOnly" = "Nur diese Textstelle";
 "restoreSources" = "Quellen wiederherstellen";
+"reviewSource" = "Der Markdown-Quelltext enthält mehr als die sichtbare Auswahl. Prüfe ihn vor dem Erklären.";

@@ -7,7 +7,6 @@
 "partial" = "Búsqueda parcial · %ld páginas revisadas";
 "more" = "Buscar en las páginas siguientes";
 "noResults" = "Sin resultados en las páginas revisadas";
-"unavailable" = "No se pudieron cargar las preguntas. Comprueba el acceso y actualiza.";
 "smaller" = "No se pueden revisar juntos. Selecciona menos archivos.";
 "stale" = "Algunos pasajes han cambiado o no se pueden leer. Revisa los comentarios marcados.";
 "remaining" = "Preguntar por los demás comentarios (%ld)";
@@ -20,4 +19,3 @@
 "partialLinks" = "Algunos enlaces no se pudieron comprobar.";
 "stopped" = "Búsqueda detenida.";
 "ready" = "Cambios listos para revisar · %ld de %ld";
-"private" = "Privado en este Mac";

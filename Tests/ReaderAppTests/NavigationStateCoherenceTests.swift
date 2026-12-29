@@ -70,8 +70,6 @@ final class NavigationStateCoherenceTests: XCTestCase {
             origin.close()
         }
         for reader in [origin, source] {
-            reader.localReview.cancel()
-            reader.localReview.ready = { false }
             reader.window?.setFrameAutosaveName("")
         }
         let host = try XCTUnwrap(origin.window)
@@ -146,7 +144,6 @@ final class NavigationStateCoherenceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: files.root) }
         let controller = try ReaderWindow(root: files.root, document: files.edited)
         defer { controller.close() }
-        controller.localReview.ready = { false }
         let window = try XCTUnwrap(controller.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1490, height: 820))
@@ -223,7 +220,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
     }
 
     #if !APP_STORE
-        func testSelectionExplainAsksOnceForEachHistoricalOrDraftPassageEvenWhenConnected() async throws {
+        func testFileOnlyPermissionAsksForHistoricalAndDraftPassages() async throws {
             try await checkSensitiveSelection(standalone: false)
         }
 
@@ -239,10 +236,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
             let saved = try Data(contentsOf: files.edited)
             let owner = try ReaderWindow(root: standalone ? nil : files.root, document: files.edited)
             defer { owner.close() }
-            owner.localReview.ready = { false }
             try prepareExploreProvider(owner)
             let controller = owner.relatedPassages
-            AssistantPermission(provider: .codex, defaults: controller.chatServices.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: controller.chatServices.defaults).mode = .always
             var previews = [String]()
             controller.chatServices.confirm = { [weak controller] alert, _ in
                 XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
@@ -280,12 +276,14 @@ final class NavigationStateCoherenceTests: XCTestCase {
             let selection = (editor.string as NSString).range(of: "Draft")
             editor.setSelectedRange(selection)
             editor.scrollRangeToVisible(selection)
-            editor.showExploreAction()
+            editor.showSelectionBar()
             func button(_ view: NSView) -> NSButton? {
-                if let action = view as? NSButton { return action }
+                if let action = view as? NSButton, action.toolTip == owner.relatedPassages.selectionHelp {
+                    return action
+                }
                 return view.subviews.compactMap(button).first
             }
-            let control = try XCTUnwrap(button(try XCTUnwrap(editor.exploreAction)))
+            let control = try XCTUnwrap(button(try XCTUnwrap(editor.selectionBar)))
             XCTAssertEqual(control.toolTip, passageString(standalone ? "selectionOnlyHelp" : "selectionHelp"))
             control.performClick(nil)
             try await waitUntil { previews.count == 2 && controller.chat?.assistant.panel.ready == true }
@@ -486,6 +484,63 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertEqual(controller.window?.toolbar?.items.map(\.itemIdentifier), identifiers)
     }
 
+    func testWorkspaceToolbarStaysAnchoredAcrossDocumentsAndDiscussions() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        try files.git("remote", "add", "origin", "git@github.com:reader/docs.git")
+        let owner = try ReaderWindow(root: files.root, document: files.clean)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1490, height: 720))
+        owner.showWindow(nil)
+        owner.showDocumentTabs()
+        try await waitUntil { owner.canReviewGitHub }
+        let toolbar = try XCTUnwrap(window.toolbar)
+        let history = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier.rawValue == "history" } as? NSToolbarItemGroup)
+        let path = try XCTUnwrap(toolbar.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
+        let titlebar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+
+        func mountedPicker(in view: NSView) -> NSSegmentedControl? {
+            if let picker = view as? NSSegmentedControl, picker.segmentCount == 3 { return picker }
+            return view.subviews.lazy.compactMap(mountedPicker).first
+        }
+
+        func frame() throws -> NSRect {
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            let picker = try XCTUnwrap(mountedPicker(in: titlebar))
+            return picker.convert(picker.bounds, to: titlebar)
+        }
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let inspector = try XCTUnwrap(split.splitViewItems.last)
+        inspector.isCollapsed = false
+        let initial = try frame()
+        for destination in [ReaderWorkspaceDestination.comments, .reviews, .work] {
+            owner.showWorkspace(destination)
+            try await captureExploreWindow(window, named: "workspace-\(destination.rawValue)")
+            XCTAssertEqual(owner.workspaceDestination, destination)
+            XCTAssertTrue(window.toolbar === toolbar)
+            let current = try frame()
+            XCTAssertEqual(current, initial)
+            XCTAssertFalse(path.visibleRect.isEmpty)
+            XCTAssertFalse(history.isHidden)
+            XCTAssertEqual(history.subitems[0].isEnabled, destination != .work)
+            XCTAssertFalse(history.subitems[1].isEnabled)
+        }
+        inspector.isCollapsed = true
+        XCTAssertEqual(try frame(), initial)
+        inspector.isCollapsed = false
+        XCTAssertEqual(try frame(), initial)
+        owner.showWorkspace(.comments)
+        history.selectedIndex = 0
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(history.action), to: history.target, from: history))
+        XCTAssertEqual(owner.workspaceDestination, .work)
+        XCTAssertFalse(inspector.isCollapsed)
+        XCTAssertEqual(owner.documentURL, files.clean)
+    }
+
     func testReadingChoiceKeepsChangedFilesReadableAndPRIsDirectFromFolder() async throws {
         _ = NSApplication.shared
         let files = try Fixture()
@@ -581,8 +636,6 @@ final class NavigationStateCoherenceTests: XCTestCase {
                     owner.close()
                 }
                 owner.writingSessions = writing
-                owner.localReview.cancel()
-                owner.localReview.ready = { false }
                 owner.showWindow(nil)
                 owner.beginPullReview(in: files.root, target: branch, pull: pull)
                 try await waitUntil { owner.reviewContent != nil && owner.comparison.isReady }
@@ -663,8 +716,6 @@ final class NavigationStateCoherenceTests: XCTestCase {
                 base: .init(ref: "main", sha: base, repo: .init(name: "reader/docs")))
             let controller = try ReaderWindow(root: project.root, document: files[1])
             defer { controller.close() }
-            controller.localReview.cancel()
-            controller.localReview.ready = { false }
             let window = try XCTUnwrap(controller.window)
             window.setFrameAutosaveName("")
             window.setContentSize(NSSize(width: 1320, height: 800))

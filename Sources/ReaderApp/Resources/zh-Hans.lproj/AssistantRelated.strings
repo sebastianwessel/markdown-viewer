@@ -30,3 +30,5 @@
 "localCheck" = "在这台 Mac 上检查";
 "localProgress" = "正在这台 Mac 上检查…";
 "localResults" = "本机建议 · %ld / %ld 个文件";
+"checkWith" = "结合 %@ 检查";
+"checkLinked" = "结合链接页面检查";

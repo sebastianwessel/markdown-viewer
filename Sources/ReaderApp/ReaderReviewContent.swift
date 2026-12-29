@@ -50,6 +50,20 @@ extension ReaderWindow {
         }
     }
 
+    /// A response arriving during a workspace visit belongs to Work. It must
+    /// never replace an open discussion or steal focus from a reply.
+    func presentAnalysis(_ view: NSView, pairSource: Bool, onClose: @escaping () -> Void) {
+        if workspaceDestination == .work {
+            if pairSource { keepDocumentBesideFindings() }
+            presentReviewBrief(view, onClose: onClose)
+        } else {
+            discardSuspendedBrief()
+            let report = ReviewContentSurface(content: view, title: assistantString("Findings"), onClose: onClose)
+            report.needsSourceTab = pairSource
+            suspendedBrief = report
+        }
+    }
+
     func presentReviewBrief(
         _ view: NSView, title: String = assistantString("Findings"),
         destination: ReaderWorkspaceDestination = .work, onClose: @escaping () -> Void
@@ -77,6 +91,7 @@ extension ReaderWindow {
             refreshWorkspaceToolbar()
         }
         reviewSurface = surface
+        if destination == .work { activeAssistant?.analysis.refreshComments() }
         updateTabTitle()
         updateReturnTitle()
         if destination == .work { showDocumentTabs() }
@@ -124,7 +139,15 @@ extension ReaderWindow {
         let saved = suspendedBrief
         suspendedBrief = nil
         dismissCurrentContent()
-        if let saved { mount(saved, destination: .work) }
+        if let saved {
+            if saved.needsSourceTab {
+                saved.needsSourceTab = false
+                keepDocumentBesideFindings()
+            }
+            mount(saved, destination: .work)
+            activeAssistant?.revalidateSources()
+            findingsSource?.refreshSummaryButton()
+        }
     }
 
     private func discardSuspendedBrief() {
@@ -153,6 +176,7 @@ final class ReviewContentSurface: NSView {
     let content: NSView
     let title: String
     let onClose: () -> Void
+    var needsSourceTab = false
     weak var priorFocus: NSView?
     private weak var reportFocus: NSView?
     private var nestedPapers: NSHostingView<EvidencePages>?

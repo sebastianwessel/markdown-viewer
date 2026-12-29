@@ -49,13 +49,32 @@
             let preview: String
             let prompt: String
 
-            init(_ conversation: AssistantConversation, scope: AssistantConversation.Scope, question: String? = nil) {
+            init(
+                _ conversation: AssistantConversation, scope: AssistantConversation.Scope, question: String? = nil,
+                savedEdits: [String] = []
+            ) {
                 let model = AssistantModel.external(.codex)
                 func request(_ contentOnly: Bool) -> String {
                     conversation.prompt(
                         question ?? scope.summaryQuestion, scope: scope, provider: model,
                         instructions: question == nil ? AssistantConversation.analysisInstructions(for: model) : nil,
-                        contentOnly: contentOnly)
+                        contentOnly: contentOnly, savedEdits: savedEdits)
+                }
+                preview = request(true)
+                prompt = request(false)
+            }
+
+            init(review source: String, document: String, comments: String) {
+                let model = AssistantModel.external(.codex)
+                var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+                conversation.setContext(source, for: .project)
+                let state = knowledgeFixString("summarizeComments") + " · " + document + "\n" + comments
+                func request(_ contentOnly: Bool) -> String {
+                    conversation.prompt(
+                        AssistantConversation.Scope.project.summaryQuestion, scope: .project, provider: model,
+                        instructions: AssistantConversation.analysisInstructions(
+                            for: model, project: true, includesComments: true),
+                        state: state, contentOnly: contentOnly)
                 }
                 preview = request(true)
                 prompt = request(false)
@@ -78,24 +97,66 @@
             try XCTSkipUnless(
                 ProcessInfo.processInfo.environment["MD_ATLAS_CODEX"] == "1"
                     && CGSessionCopyCurrentDictionary() != nil)
-            try await exercisePilot(fromComments: false)
+            try await exercisePilot(.document)
         }
 
         func testSelectedCommentsThroughSavedRecheck() async throws {
             try XCTSkipUnless(
                 ProcessInfo.processInfo.environment["MD_ATLAS_COMMENTS_CODEX"] == "1"
                     && CGSessionCopyCurrentDictionary() != nil)
-            try await exercisePilot(fromComments: true)
+            try await exercisePilot(.comments)
         }
 
         func testNewBilingualNoticesThroughGroupedSave() async throws {
             try XCTSkipUnless(
                 ProcessInfo.processInfo.environment["MD_NOTICES_CODEX"] == "1"
                     && CGSessionCopyCurrentDictionary() != nil)
-            try await exercisePilot(fromComments: true, notices: true)
+            try await exercisePilot(.notices)
         }
 
-        private func exercisePilot(fromComments: Bool, notices: Bool = false) async throws {
+        func testDocumentReviewWithOpenCommentsThroughSavedRecheck() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_ATLAS_REVIEW_CODEX"] == "1"
+                    && CGSessionCopyCurrentDictionary() != nil)
+            try await exercisePilot(.reviewWithComments)
+        }
+
+        private enum Journey { case document, comments, reviewWithComments, notices }
+
+        private func reviewWithOpenComments(_ owner: ReaderWindow, files: [URL], comments: String) async throws {
+            let chat = try XCTUnwrap(owner.activeAssistant)
+            let panel = chat.panel
+            try await wait { panel.related.options.contains(files[1]) }
+            let include = try XCTUnwrap(panel.related.arrangedSubviews.first as? NSButton)
+            XCTAssertTrue(include.title.contains(files[1].lastPathComponent))
+            try press(include)
+            try await wait { chat.project?.files.map(\.url) == files }
+            XCTAssertNil(chat.project?.documentComments)
+            guard chat.currentSource?(.notes) == comments else { throw CocoaError(.fileReadNoPermission) }
+            let menu = try XCTUnwrap(panel.scopeMenu.menu)
+            chat.menuNeedsUpdate(menu)
+            let command = try XCTUnwrap(menu.item(withTitle: knowledgeFixString("summarizeComments")))
+            guard !command.isHidden, command.isEnabled,
+                NSApp.sendAction(try XCTUnwrap(command.action), to: command.target, from: command)
+            else { throw CocoaError(.userCancelled) }
+            try await wait { panel.ready && !chat.analysis.loading }
+            let project = try XCTUnwrap(chat.project)
+            XCTAssertEqual(project.documentComments, comments)
+            XCTAssertFalse(project.source.contains(comments))
+            XCTAssertTrue(chat.analysis.isAnalysis)
+            let findings = chat.analysis.findings.items
+            let sources = Set(findings.flatMap(\.evidence).compactMap { project.sourceFile(for: $0)?.url })
+            XCTAssertEqual(sources, Set(files), "The review should cite both approved files")
+            let window = try XCTUnwrap(owner.window)
+            try await captureExploreWindow(window, named: "atlas-comment-review")
+            // Return from the review before choosing the relevant discussion across both files.
+            if owner.reviewContent != nil { try press(panel.reviewDisclosure) }
+            XCTAssertNil(owner.reviewContent)
+        }
+
+        private func exercisePilot(_ journey: Journey) async throws {
+            let notices = journey == .notices
+            let fromComments = journey != .document
             _ = NSApplication.shared
             let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent(UUID().uuidString)
@@ -126,20 +187,46 @@
                 after = ["Set the request timeout to 30 seconds.", "The request timeout is 30 seconds."]
             }
             let revised = originals.indices.map { originals[$0].replacingOccurrences(of: before[$0], with: after[$0]) }
+            let selected: [CommentItem]
+            if fromComments {
+                let messages =
+                    notices
+                    ? [
+                        "Transport confirmed the weekday evening shuttle now leaves at 18:45. Update only its time. Keep Sunday as it is.",
+                        "Le départ du soir en semaine passe à 18 h 45. Modifier uniquement cette heure. Le dimanche reste inchangé.",
+                    ]
+                    : [
+                        "The gateway instruction needs the approved unit after 30. Can we spell it out?",
+                        "The approved request timeout is 30 seconds. Can we state that value in the gateway definition?",
+                    ]
+                selected = try files.enumerated().map { index, file in
+                    let source = ReviewSource(digest: PassageAnchor.fingerprint(originals[index]), range: nil)
+                    var note = ReviewNote(anchor: .document, comment: messages[index], source: source, isDocument: true)
+                    note.author = .local
+                    note.topic = topic
+                    let store = ReviewStore(document: file)
+                    let other = ReviewNote(
+                        anchor: .document, comment: "Unselected",
+                        resolved: journey == .reviewWithComments && index == 0,
+                        source: source, isDocument: true)
+                    try store.update { $0 = [note, other] }
+                    addTeardownBlock { _ = try? store.update { $0.removeAll() } }
+                    return CommentItem(url: file, note: note, path: file.lastPathComponent)
+                }
+            } else {
+                selected = []
+            }
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             guard LiveCodex.options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
             defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
-            defaults.set(false, forKey: LocalDocumentReview.key)
             let sessions = WritingSessions()
             func mount(_ url: URL) throws -> ReaderWindow {
                 guard files.contains(url) else { throw CocoaError(.fileReadNoPermission) }
                 // Exercise explicit sharing from a loose file. The separate Explore
                 // journey uses a folder grant and automatic local resolution.
                 let reader = try ReaderWindow(url: url)
-                reader.localReview.cancel()
-                reader.localReview.ready = { false }
                 reader.writingSessions = sessions
                 reader.onEditMarkdown = { _, _, _ in }
                 let window = try XCTUnwrap(reader.window)
@@ -172,7 +259,7 @@
                 AssistantConversation(markdown: originals[0], diff: nil, selection: nil), scope: .document)
             var approvals = 0
             var calls = 0
-            var requestCount = fromComments ? 2 : 3
+            var requestCount = journey == .reviewWithComments || !fromComments ? 3 : 2
             let run = chat.services.answer
             chat.services.confirm = { [weak chat] alert, _ in
                 guard let chat, approvals == calls, calls < requestCount, alert.messageText.contains("OpenAI"),
@@ -195,7 +282,11 @@
                 let start = ContinuousClock.now
                 defer { print(topic, LiveCodex.model, calls, start.duration(to: .now)) }
                 let answer = try await run(prompt, installation)
-                if fromComments && calls < requestCount { print("Proposed changes for", topic, answer) }
+                if journey == .reviewWithComments && calls == 1 {
+                    print("Atlas consistency review with open comments", answer)
+                } else if fromComments && calls < requestCount {
+                    print("Proposed changes for", topic, answer)
+                }
                 return answer
             }
             chat.rescan()
@@ -211,26 +302,13 @@
             }
             if fromComments {
                 owner.openedProjectRoot = folder
-                let messages =
-                    notices
-                    ? [
-                        "Transport confirmed the weekday evening shuttle now leaves at 18:45. Update only its time. Keep Sunday as it is.",
-                        "Le départ du soir en semaine passe à 18 h 45. Modifier uniquement cette heure. Le dimanche reste inchangé.",
-                    ]
-                    : [
-                        "The gateway instruction needs the approved unit after 30. Can we spell it out?",
-                        "The approved request timeout is 30 seconds. Can we state that value in the gateway definition?",
-                    ]
-                let selected = try files.enumerated().map { index, file in
-                    let source = ReviewSource(digest: PassageAnchor.fingerprint(originals[index]), range: nil)
-                    var note = ReviewNote(anchor: .document, comment: messages[index], source: source, isDocument: true)
-                    note.author = .local
-                    note.topic = topic
-                    let store = ReviewStore(document: file)
-                    let other = ReviewNote(anchor: .document, comment: "Unselected", source: source, isDocument: true)
-                    try store.update { $0 = [note, other] }
-                    addTeardownBlock { _ = try? store.update { $0.removeAll() } }
-                    return CommentItem(url: file, note: note, path: file.lastPathComponent)
+                if journey == .reviewWithComments {
+                    let source = try approvedProject(files, contents: originals)
+                    let note = selected[0].note
+                    let comments = note.anchor.quote + "\n" + note.comment
+                    expected = ApprovedRequest(review: source, document: files[0].lastPathComponent, comments: comments)
+                    try await reviewWithOpenComments(owner, files: files, comments: comments)
+                    XCTAssertEqual(calls, 1)
                 }
                 let batch = try XCTUnwrap(CommentReviewBatch(items: selected))
                 expected = ApprovedRequest(
@@ -319,6 +397,7 @@
                 try XCTUnwrap(owner.window?.attachedSheet), named: notices ? "new-notices" : "atlas-proposals")
             sheet.close(.OK)
             try await wait { siblings.filter { $0.writer?.hasChanges == true }.count == 2 }
+            let groupedSave = notices || journey == .reviewWithComments
             for reader in siblings {
                 let writer = try XCTUnwrap(reader.writer)
                 let i = try XCTUnwrap(files.firstIndex(of: try XCTUnwrap(writer.draft.fileURL)))
@@ -330,13 +409,13 @@
                 XCTAssertEqual(writer.editor.string, originals[i])
                 undo.redo()
                 guard writer.editor.string == revised[i] else { return XCTFail("Redo lost the approved edit") }
-                if notices { continue }
+                if groupedSave { continue }
                 var saved: Bool?
                 writer.save(asCopy: false) { saved = $0 }
                 try await wait { saved != nil }
                 XCTAssertEqual(saved, true)
             }
-            if notices {
+            if groupedSave {
                 let first = try XCTUnwrap(siblings.first?.writer)
                 let group = try XCTUnwrap(first.guidance?.group)
                 XCTAssertEqual(group.pending.count, 2)
@@ -361,15 +440,23 @@
             let updated = try XCTUnwrap(chat.project)
             let source = try approvedProject(files, contents: revised)
             XCTAssertEqual(updated.source, source)
-            let question =
-                notices
-                ? "When does the weekday evening shuttle leave now? Cite each complete weekday sentence in its original language."
-                : "Did I fix the request timeout in both files? Cite each complete gateway sentence."
             var recheck = AssistantConversation(markdown: nil, diff: nil, selection: nil)
             recheck.setContext(source, for: .project)
-            expected = ApprovedRequest(recheck, scope: .project, question: question)
-            XCTAssertTrue(chat.prepareDraft(question))
-            try press(panel.submit)
+            if journey == .reviewWithComments {
+                let action = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
+                XCTAssertEqual(action.title, assistantDecisionString("recheck"))
+                expected = ApprovedRequest(
+                    recheck, scope: .project, question: assistantDecisionString("recheckQuestion"), savedEdits: after)
+                try press(action)
+            } else {
+                let question =
+                    notices
+                    ? "When does the weekday evening shuttle leave now? Cite each complete weekday sentence in its original language."
+                    : "Did I fix the request timeout in both files? Cite each complete gateway sentence."
+                expected = ApprovedRequest(recheck, scope: .project, question: question)
+                XCTAssertTrue(chat.prepareDraft(question))
+                try press(panel.submit)
+            }
             try await wait { panel.ready }
             XCTAssertEqual(calls, requestCount)
             let transcript = panel.transcript.textView.attributedString()
@@ -379,7 +466,10 @@
                 if let text = value as? String { sources.formUnion(after.filter { text.contains($0) }) }
             }
             XCTAssertEqual(sources, Set(after))
-            print(topic, "recheck", sources.count, "verified sentences", transcript.string.suffix(450))
+            if journey == .reviewWithComments {
+                try await captureExploreWindow(try XCTUnwrap(owner.window), named: "atlas-comment-recheck")
+            }
+            print(topic, "recheck", sources.count, "verified sentences", transcript.string)
         }
     }
 #endif

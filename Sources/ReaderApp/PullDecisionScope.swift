@@ -38,7 +38,7 @@ struct PullDecisionScope: Sendable {
 
         func eligible(_ url: URL) -> Bool {
             var admission = boundary
-            return admission.accept(url) && !TeamQuestions.hasRecordName(url)
+            return admission.accept(url) && !LegacyDiscussion.hasRecordName(url)
                 && !url.path.contains("\\")
                 && !url.pathComponents.dropFirst(root.pathComponents.count).dropLast().contains {
                     ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased())

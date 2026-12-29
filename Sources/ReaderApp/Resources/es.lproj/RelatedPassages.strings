@@ -2,6 +2,10 @@
 "exploreSelection" = "Explorar selección";
 "selectionHelp" = "Pregunta al asistente por la selección y los pasajes relacionados. Para revisar primero las fuentes, elige «Más (…) → Explorar».";
 "selectionOnlyHelp" = "Pide al asistente que explique solo el texto seleccionado. No se buscará en otros archivos.";
+"includeFolder" = "Incluir carpeta…";
+"explainWithFolder" = "Explicar con la carpeta";
+"folderHelp" = "Elige una carpeta que contenga %@. El asistente explicará la selección en una pestaña nueva teniendo en cuenta la frase completa y los pasajes pertinentes de esa carpeta.";
+"folderRequired" = "Elige una carpeta de proyecto que contenga %@.";
 "choosePassage" = "Selecciona texto y elige «Explorar» junto a la selección para pedir una explicación. Para revisar primero las fuentes, elige «Más (…) → Explorar».";
 "impact" = "Revisar el impacto";
 "linked" = "Enlace en este archivo";
@@ -53,3 +57,4 @@
 "includedPassages" = "%ld pasajes";
 "selectionOnly" = "Solo este pasaje";
 "restoreSources" = "Restaurar fuentes";
+"reviewSource" = "El Markdown contiene más que la selección visible. Revisa la fuente antes de pedir la explicación.";
