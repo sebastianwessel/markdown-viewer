@@ -57,6 +57,13 @@ struct PassagePosition: Equatable {
         // Preserve the selected line's actual height in the viewport when it
         // is on screen. Otherwise sample visible text below the safe top edge.
         var candidates = [range.location]
+        // At the end of a short viewport the upper edge can fall inside an
+        // illustration or its hidden Markdown. Anchor the last visible text
+        // before sampling that edge, while still preferring a visible caret.
+        if top > 0.5, bottom >= text.bounds.maxY - 0.5 {
+            let last = string.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards)
+            if last.location != NSNotFound { candidates.append(last.location) }
+        }
         for offset in [12, 32, 60, 110, 180] where top + CGFloat(offset) < bottom {
             candidates.append(
                 text.characterIndexForInsertion(

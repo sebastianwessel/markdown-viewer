@@ -12,6 +12,8 @@
 
 - On both revisions, the initial whole-folder recheck incorrectly paired an introduction to a list with its numbered instructions as two opposing permission rules. A new English and German regression test failed before the change. After excluding list introductions from permission detection, 45 focused tests passed, including genuine conflicting permissions. A fresh live read confirmed the resolution and repeat scans found zero such conflicts in the two edited files. The three existing checklist tasks remained.
 - Local verification of `dcc6bfb` completed with 1,912 cases listed by SwiftPM, including opt-in entries. The coverage check measured 97,088 of 106,564 first-party Swift lines (91.11%). The packaged direct app launched with Field Notes. The local signature, ZIP, workflow, localization and changed-line formatting checks passed.
+- Reproduced the draft branch's inventory failure with 17 Atlas sources. Counted the fixture files before generating the larger libraries. The 15- and 17-source runs both passed, including the 500- and 5,000-file checks. Reopened the synced draft at `8e939f0` and verified both documents, the resolved conversation and an empty private session. The full local run at `44554b6` passed 1,882 tests with 30 skipped, including successful live reads of GitHub.
+- Reproduced an eight-point shift when switching from Edit to Read at the end of Atlas in a 680-point-high window. The caret was above the visible diagram. Anchoring to the last visible text kept all five measured lines within one display pixel. The test measures actual layout coordinates even for lines above the viewport. All 19 focused presentation, position and Find tests passed.
 
 ## Private sessions and GitHub conversations
 

@@ -17,6 +17,28 @@ final class LiveParityTests: XCTestCase {
         return rect
     }
 
+    // firstRect is an input-method API and can return an empty rectangle for
+    // offscreen text. Measure both TextKit layouts in the same window instead.
+    private func lineTop(_ phrase: String, in view: NSTextView) throws -> CGFloat {
+        let span = (view.string as NSString).range(of: phrase, options: .backwards)
+        guard span.location != NSNotFound else {
+            XCTFail("Missing phrase: " + phrase)
+            return .nan
+        }
+        let y: CGFloat
+        if let reader = view.enclosingScrollView as? ReaderView {
+            y = try XCTUnwrap(reader.verticalPosition(for: span))
+        } else {
+            let layout = try XCTUnwrap(view.layoutManager)
+            let glyph = layout.glyphIndexForCharacter(at: span.location)
+            let line = layout.boundingRect(
+                forGlyphRange: NSRange(location: glyph, length: 1), in: try XCTUnwrap(view.textContainer))
+            XCTAssertFalse(line.isEmpty, phrase)
+            y = view.textContainerOrigin.y + line.minY
+        }
+        return view.convert(NSPoint(x: 0, y: y), to: nil).y
+    }
+
     private func openAtlas() throws -> (ReaderWindow, NSWindow, NSSplitViewItem, MarkdownDraft) {
         _ = NSApplication.shared
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -80,6 +102,8 @@ final class LiveParityTests: XCTestCase {
         let button = try XCTUnwrap(editor.subviews.compactMap { $0 as? NSButton }.first { $0.title == "mermaid" })
         editor.setSelectedRange(
             NSRange(location: (draft.text as NSString).range(of: "Allowed range:").upperBound, length: 0))
+        window.setContentSize(NSSize(width: 1120, height: 680))
+        window.contentView?.layoutSubtreeIfNeeded()
         editor.scrollToEndOfDocument(nil)
         window.contentView?.layoutSubtreeIfNeeded()
         try await captureExploreWindow(window, named: "atlas-diagram")
@@ -88,15 +112,14 @@ final class LiveParityTests: XCTestCase {
         XCTAssertEqual(editor.string, draft.text)
         XCTAssertFalse(writer.hasChanges)
         let bottom = ["Before leaving", "Ask the duty", "Configure retries", "Choose a retry", "Roll back"]
-        let lastLines = try bottom.map { try rect($0, in: editor) }
+        let lastLines = try bottom.map { try lineTop($0, in: editor) }
         owner.editMarkdown(nil)
         window.contentView?.layoutSubtreeIfNeeded()
         try await captureExploreWindow(window, named: "atlas-read-diagram")
         XCTAssertNil(owner.writer)
         XCTAssertTrue(inspector.isCollapsed)
         for (phrase, expected) in zip(bottom, lastLines) {
-            let frame = try rect(phrase, in: reader)
-            XCTAssertEqual(frame.maxY, expected.maxY, accuracy: 1 / window.backingScaleFactor, phrase)
+            XCTAssertEqual(try lineTop(phrase, in: reader), expected, accuracy: 1 / window.backingScaleFactor, phrase)
         }
     }
 
