@@ -25,6 +25,8 @@
 
 - On the hosted Mac, all five landmarks moved together by two points. A separate local regression test reproduced the full 12-point shift from changing the top inset by 12 points. Direct returns from the editor now use window coordinates. Compare retains its distance from the toolbar. All 33 focused passage, layout and comparison tests passed locally with the original pixel tolerances.
 
+- The hosted Atlas test still showed a two-point shift after the inset fix. End scrolled 16 points beyond the editor page on macOS 26 and six on macOS 27.3.1. The new page-edge assertion failed locally before limiting End to the document frame. All 14 presentation and passage tests then passed, including the original one-pixel comparison of five lines.
+
 ## Private sessions and GitHub conversations
 
 29 December 2026 · Direct edition on macOS 27.3.1, Apple M1 Max. Checked **MD-REVIEW-PRIVATE**, **MD-REVIEW-HANDOFF**, **MD-REVIEW-VERIFY**, **MD-REVIEW-LOCAL-CHAT**, **MD-KNOWLEDGE** and **MD-REVIEW-PR** against [what lasts between sessions](workspace-journeys.md#what-lasts-between-sessions).

@@ -34,6 +34,19 @@ final class MarkdownWritingTextView: NSTextView {
         positionProperties()
     }
 
+    override func scrollToEndOfDocument(_ sender: Any?) {
+        super.scrollToEndOfDocument(sender)
+        // TextKit's End command can include space beyond the last line even
+        // after the clip view constrains its bounds. Read ends at the paper
+        // edge. Use that same limit here, leaving trackpad elasticity alone.
+        guard let scroll = enclosingScrollView, scroll.documentView === self else { return }
+        let clip = scroll.contentView
+        let lastOrigin = max(-scroll.contentInsets.top, frame.maxY + scroll.contentInsets.bottom - clip.bounds.height)
+        guard clip.bounds.minY > lastOrigin else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: lastOrigin))
+        scroll.reflectScrolledClipView(clip)
+    }
+
     var preferredLive = true
     var live: Bool { preferredLive && !largeDocument }
     var largeDocument = false

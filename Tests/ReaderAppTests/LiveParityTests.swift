@@ -113,6 +113,9 @@ final class LiveParityTests: XCTestCase {
         XCTAssertFalse(writer.hasChanges)
         let bottom = ["Before leaving", "Ask the duty", "Configure retries", "Choose a retry", "Roll back"]
         let viewport = "Edit \(editor.visibleRect), page height \(editor.bounds.height), \(writer.scroll.contentInsets)"
+        XCTAssertEqual(
+            writer.scroll.contentView.bounds.maxY - writer.scroll.contentInsets.bottom, editor.frame.maxY,
+            accuracy: 1 / window.backingScaleFactor, viewport)
         let lastLines = try bottom.map { try lineTop($0, in: editor) }
         owner.editMarkdown(nil)
         window.contentView?.layoutSubtreeIfNeeded()
