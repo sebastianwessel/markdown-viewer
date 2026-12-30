@@ -22,7 +22,7 @@ document.addEventListener('keydown', event => {
 });
 
 const views = {
-  source: ['Markdown source for the checklist, rollback table and TypeScript example', 'write', 'Explore the editor',
+  source: ['Source shows the same 30-second timeout, the page properties and the link to settings.md', 'write', 'Explore the editor',
     'Press ⇧⌘R to switch between Source and Live without losing your edits.'],
   review: ['The seventh Atlas revision adds an instruction to keep the previous index until the next handover.', 'timeline', 'Explore the timeline',
     'Follow a file or select a passage to trace just those lines.'],
@@ -304,7 +304,29 @@ function setupCopy(block) {
   };
 }
 
+// Keep readable timestamps when JavaScript or native MP4 playback is unavailable.
+function setupChapters() {
+  const movie = select('#atlas video');
+  if (!movie?.canPlayType('video/mp4')) return;
+  for (const time of document.querySelectorAll('#tour-transcript time')) {
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'chapter-time';
+    play.textContent = time.textContent;
+    play.setAttribute('aria-label', 'Play from ' + time.textContent);
+    play.onclick = () => {
+      movie.currentTime = Number(time.dateTime.slice(2, -1));
+      movie.focus({preventScroll: true});
+      movie.scrollIntoView({block: 'center', behavior: 'instant'});
+      // The player controls and direct download stay available if playback is blocked.
+      movie.play().catch(() => {});
+    };
+    time.replaceWith(play);
+  }
+}
+
 function setupGuide() {
+  setupChapters();
   function showLinkedDetails() {
     const target = document.getElementById(location.hash.slice(1));
     if (target instanceof HTMLDetailsElement) target.open = true;
@@ -313,6 +335,8 @@ function setupGuide() {
   showLinkedDetails();
   const input = select('.guide-nav input');
   const label = select('.guide-nav p');
+  const toggle = select('.sections-toggle');
+  const setExpanded = value => toggle.setAttribute('aria-expanded', String(value));
   const normalize = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
   const contains = (text, query) => query === 'ai' ? /\bai\b/.test(text) : text.includes(query);
   const items = [...document.querySelectorAll('.guide-nav nav a')].map(link => {
@@ -321,6 +345,9 @@ function setupGuide() {
     return {link, section, title, text: title + ' ' + normalize(section.textContent)};
   });
   if (input) {
+    toggle.hidden = false;
+    toggle.onclick = () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
+    input.addEventListener('focus', () => { if (input.value) setExpanded(true); });
     input.hidden = false;
     label.setAttribute('aria-live', 'polite');
     input.addEventListener('input', filter);
@@ -334,8 +361,10 @@ function setupGuide() {
     });
     for (const {link, section, title} of items) {
       link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        setExpanded(false);
         const query = normalize(input.value);
-        if (!query || contains(title, query) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (!query || contains(title, query)) return;
         const target = [...section.querySelectorAll('h2, h3, summary, p, li, pre, dt, dd, figcaption')]
           .find(node => contains(normalize(node.textContent), query));
         if (!target) return;
@@ -346,6 +375,7 @@ function setupGuide() {
     }
   }
   function filter() {
+    setExpanded(true);
     const words = normalize(input.value).split(' ');
     let count = 0;
     for (const {link, text} of items) {
@@ -354,13 +384,14 @@ function setupGuide() {
     }
     label.textContent = !words[0] ? 'On this page' : count ? 'Matching sections' : 'No sections found';
   }
+  let active;
   function markSection() {
     const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
     const current = end ? items.at(-1) : items.filter(item => item.section.getBoundingClientRect().top < 155).pop();
-    items.forEach(item => {
-      if (item === current) item.link.setAttribute('aria-current','location');
-      else item.link.removeAttribute('aria-current');
-    });
+    if (active === current) return;
+    active?.link.removeAttribute('aria-current');
+    active = current;
+    active?.link.setAttribute('aria-current', 'location');
   }
   window.addEventListener('scroll', markSection, {passive: true});
   markSection();

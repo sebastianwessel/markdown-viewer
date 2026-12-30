@@ -109,8 +109,8 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
               url(./assets/alpine.webp) center bottom / cover no-repeat;
 }
 .hero h1 { font-size: clamp(46px,7vw,116px); line-height: 1.04; letter-spacing: -.072em }
-.hero h1 span { color: #174eae }
-.hero .lead { color: #202b42; font-weight: 500; padding-inline: 5%; max-width: none }
+.hero h1 span { color: #05606b }
+.hero .lead { color: #202b42; font-weight: 500; padding-inline: 5%; max-width: 39em; text-wrap: balance }
 .availability { margin: 16px auto 0; font-size: 14px; color: #28334a; letter-spacing: -.015em; text-wrap: balance; padding-inline: 5% }
 .availability a { margin-inline-start: .7em; color: #123472; text-decoration: underline; text-underline-offset: .15em }
 .availability a:hover { text-decoration-thickness: 2px }
@@ -351,6 +351,7 @@ video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; backgro
 .guide-nav [aria-current] { color: #084cb8; font-weight: 600; background: #e4efff }
 .guide-nav input { font-size: 16px; border: 1px solid #c8d0dd; width: 100%; padding: 10px 12px; background: white; border-radius: 12px }
 .guide-nav input:focus { outline-offset: -2px }
+.sections-toggle { display: none }
 .guide-content { font-size: 17px; color: #354055; line-height: 1.7; letter-spacing: -.012em; overflow-wrap: anywhere }
 .guide-content h1 { font-size: clamp(45px,5vw,68px) }
 .guide-content :is(h1,h2,h3,strong,summary) { color: var(--ink) }
@@ -364,6 +365,18 @@ video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; backgro
 .guide-content a { color: var(--blue); text-decoration: underline; text-underline-offset: .15em }
 .guide-content figure { margin: 32px 0 }
 .guide-content video { margin-block: 24px 12px; border-radius: 10px }
+#tour-transcript { scroll-margin-top: calc(var(--bar) + 24px) }
+.chapter-time, .sections-toggle {
+  color: #084cb8;
+  background: #e4efff;
+  border-radius: 12px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.chapter-time { margin-bottom: 5px; font-variant-numeric: tabular-nums }
+.chapter-time::before { content: "▶"; font-size: .75em; margin-right: 7px }
+.chapter-time:hover, .sections-toggle:hover { background: #d3e6ff }
 .guide-content figure > [data-zoom] { display: block; width: 100%; box-shadow: 0 10px 26px #152b511c; border-radius: 10px }
 .guide-content figure > [data-zoom] img { border-radius: inherit }
 /* Keep the zoom affordance off the controls shown in a screenshot. */
@@ -440,10 +453,15 @@ summary:hover { color: var(--blue) }
   .bottom .brand { margin: auto }
   .bottom nav { gap: 20px; flex-wrap: wrap; justify-content: center }
   .guide-layout { display: flex; flex-direction: column; margin-top: 30px; gap: 24px }
-  .guide-nav { width: 100%; position: static; max-height: none; order: 0; overflow: visible }
+  .guide-nav { width: 100%; position: static; max-height: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; overflow: visible }
+  .sections-toggle { display: block }
+  .sections-toggle::after { content: "⌄"; margin-left: 6px }
+  .sections-toggle[aria-expanded=true]::after { content: "⌃" }
+  .sections-toggle:not([hidden])[aria-expanded=false] ~ :is(p, nav) { display: none }
+  .guide-nav :is(p, nav) { grid-column: 1 / -1 }
   .guide-nav p { margin: 12px 0 6px }
-  .guide-nav nav { display: grid; grid-template-columns: repeat(2,1fr) }
-  .guide-nav a { padding: 6px 0; font-size: 14px }
+  .guide-nav nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 6px }
+  .guide-nav a { padding: 10px 4px; font-size: 14px }
   .guide-content { font-size: 16px; display: contents }
   .guide-content > :is(.eyebrow,h1,.lead) { order: -1; margin: 0 }
   .guide-content > .eyebrow { margin-bottom: -12px }
@@ -466,6 +484,9 @@ summary:hover { color: var(--blue) }
   .top { gap: 7px }
   .brand { font-size: 15px }
   .actions .pill { padding-inline: 15px; font-size: 14px }
+  .hero .actions { flex-direction: column }
+  .hero .pill { width: min(94%, 230px) }
+  #watch span { display: inline }
   #compare .controls button[data-view] { padding-inline: clamp(5px, calc(10vw - 27px), 10px) }
   .controls button { padding-inline: clamp(5px, 2vw, 9px); font-size: 13px }
   .controls .appearance { width: 44px; height: 44px }

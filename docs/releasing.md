@@ -93,4 +93,6 @@ Check the [install](reader-guide.md#install-with-homebrew) and [upgrade](reader-
 
 ## Publish documentation
 
+When the tour changes, update the MP4, poster and English captions in `site/assets/` together. Keep the existing download URL. Match the running time in `site/index.html` to the [guide transcript](../site/guide.html#tour-transcript). Start each chapter just before its first caption. Run `node scripts/check-site.mjs`, then test a late chapter before playing the film from the start. Use a server that supports HTTP range requests so the browser can seek before the whole file downloads.
+
 In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. The documentation workflow runs when the site, validator or Pages workflow changes on `main`. It also supports manual dispatch. Check all three canonical pages, [sitemap](https://sebastianwessel.github.io/markdown-viewer/sitemap.xml), social cards, video playback and download links after deployment. Use the canonical homepage URL when sharing a link. Search engines and social platforms refresh cached pages on their own schedules.
