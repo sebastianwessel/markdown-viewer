@@ -22,7 +22,7 @@ final class AssistantDocumentContextTests: XCTestCase {
         XCTAssertTrue(context.text.contains("| Minute (UTC) |"))
         XCTAssertTrue(context.text.contains("09:07 UTC"))
         XCTAssertFalse(context.text.contains("### Read the stream contract"))
-        XCTAssertLessThan(context.text.utf8.count, source.utf8.count / 4)
+        XCTAssertLessThan(context.text.utf8.count, source.utf8.count)
         print("Atlas alarm evidence \(source.utf8.count) → \(context.text.utf8.count) bytes")
     }
 
@@ -111,6 +111,39 @@ final class AssistantDocumentContextTests: XCTestCase {
         let broad = String(repeating: "# Another version\nThe session timeout is unspecified.\n", count: 8)
         XCTAssertNil(
             try AssistantDocumentContext.select(source: broad, question: "Compare session timeout", maximumBytes: 220))
+    }
+
+    func testFocusedQuestionKeepsEveryRelevantSectionWhenTheProjectionStillSavesSpace() throws {
+        let explanation = String(repeating: "この条件は担当者にも適用されます。", count: 25)
+        let policies = (1...6).map { "## Edition \($0)\nBATCH_DELAY = \($0) minutes. \(explanation)\n" }
+        let source = policies.joined() + "## Filing\nStore in the south wing."
+        let context = try XCTUnwrap(AssistantDocumentContext.select(source: source, question: "Compare BATCH_DELAY"))
+        XCTAssertEqual(context.excerpts, policies)
+        XCTAssertEqual(context.text, policies.joined())
+        XCTAssertFalse(context.text.contains("south wing"))
+        XCTAssertTrue(context.matches(source))
+        XCTAssertNil(try AssistantDocumentContext.select(source: policies.joined(), question: "Compare BATCH_DELAY"))
+    }
+
+    func testLocalPreflightCanTightenToCompleteBlocksButNeverDropAnotherMatchedSection() async throws {
+        let first = "## Réception\n\nDESK_FEE is waived.\n\nKeep the jacket in the glove box."
+        let second = "## Counter\n\nDESK_FEE is mandatory.\n\nReturn the ticket to the guide."
+        let source = first + "\n\n" + second + "\n\n## Team\nContact the clerk."
+        let query = "Compare DESK_FEE"
+        let context = try await AssistantDocumentContext.localSelection(source: source, question: query) { input in
+            if input.passages.contains(where: { $0.contains("glove box") }) {
+                throw LocalEvidenceReasoner.Failure.context
+            }
+        }
+        let match = try XCTUnwrap(context)
+        XCTAssertTrue(match.text.contains("is waived."))
+        XCTAssertTrue(match.text.contains("is mandatory."))
+        XCTAssertFalse(match.text.contains("glove box"))
+        XCTAssertFalse(match.text.contains("Contact the clerk."))
+        let refused = try await AssistantDocumentContext.localSelection(source: source, question: query) { _ in
+            throw LocalEvidenceReasoner.Failure.context
+        }
+        XCTAssertNil(refused)
     }
 
     func testAvoidsWeakGuessesAndUnnecessarySelection() throws {

@@ -1,5 +1,4 @@
 "Annotations" = "Επισημάνσεις";
-"No annotations" = "Χωρίς επισημάνσεις";
 "Passage unavailable" = "Μη διαθέσιμο απόσπασμα";
 "Add Comment…" = "Προσθήκη σχολίου…";
 "Edit Comment…" = "Επεξεργασία σχολίου…";
@@ -20,7 +19,7 @@
 "Change" = "Αλλαγή";
 "Preserve" = "Διατήρηση";
 "Comment type" = "Τύπος σχολίου";
-"For your eyes only. Excluded from reviews." = "Ορατό μόνο σε εσάς. Εξαιρείται από τους ελέγχους.";
+"For your eyes only. Excluded from reviews." = "Μόνο εσύ βλέπεις τη σημείωση. Διαγράφεται κατά την έξοδο.";
 "Ask for clarification in your review." = "Ζητήστε διευκρίνιση στον έλεγχό σας.";
 "Describe the change you want to see." = "Περιγράψτε την αλλαγή που θέλετε.";
 "Explain what should stay as it is." = "Εξηγήστε τι πρέπει να μείνει ως έχει.";
@@ -41,4 +40,5 @@
 "Finding open requests…" = "Αναζήτηση ανοιχτών αιτημάτων…";
 "No other open requests in this folder." = "Δεν υπάρχουν άλλα ανοιχτά αιτήματα στον φάκελο.";
 "prepareHelp" = "Επιλέξτε ανοιχτά σχόλια για κοινοποίηση.";
-"historyHelp" = "Συγκρίνετε αρχεία με αποθηκευμένη παράδοση για να δείτε ποια αιτήματα καλύφθηκαν.";
+"historyHelp" = "Σύγκριση με παράδοση αυτής της συνεδρίας.";
+"Import Earlier Private Notes" = "Εισαγωγή παλαιότερων ιδιωτικών σημειώσεων";

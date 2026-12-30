@@ -7,7 +7,6 @@
 "partial" = "Partial search · %ld pages checked";
 "more" = "Search the next pages";
 "noResults" = "No matches in the pages searched";
-"unavailable" = "Couldn’t load folder questions. Check folder access and refresh.";
 "smaller" = "These files can’t be reviewed together. Select a smaller group.";
 "stale" = "Some passages have changed or can’t be read. Check the marked comments before using them.";
 "remaining" = "Ask about the other comments (%ld)";
@@ -20,4 +19,3 @@
 "partialLinks" = "Some links couldn’t be checked.";
 "stopped" = "Search stopped.";
 "ready" = "Edits ready for review · %ld of %ld";
-"private" = "Private on this Mac";

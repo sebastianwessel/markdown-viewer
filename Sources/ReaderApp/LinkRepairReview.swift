@@ -15,7 +15,7 @@ extension LinkRepair {
         var busy = [String]()
         let groups = files.map { file in
             let url = file.document.file
-            let name = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let name = url.path(below: root)
             let available = writing.existing(for: url) == nil && !writing.isReserved(url)
             if !available { busy.append(name) }
             let prior = previous?.files.first { $0.document.file == url }
@@ -189,7 +189,7 @@ extension WorkspaceFileActions {
             }
             if !opened.remaining.isEmpty {
                 func paths(_ urls: [URL]) -> String {
-                    urls.map { $0.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/") }
+                    urls.map { $0.path(below: root) }
                         .joined(separator: "\n")
                 }
                 let alert = NSAlert()

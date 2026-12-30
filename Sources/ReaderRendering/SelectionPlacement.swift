@@ -60,6 +60,15 @@ package struct SelectionPlacement {
                 positions.append((last.minX - size.width - ReaderChrome.inset, y))
             }
         }
+        // A short selection across consecutive list rows often has an open
+        // margin beside the group, even when both adjoining lines are full.
+        if selection.count > 1 {
+            let y = min(max(area.minY, (above + below - size.height) / 2), area.maxY - size.height)
+            let band = occupied.filter { $0.minY < y + size.height && $0.maxY > y }
+            if let edge = (band + selection).map(\.maxX).max() {
+                positions.append((edge + ReaderChrome.inset, y))
+            }
+        }
         var besideOtherText: NSRect?
         var fallback: NSRect?
         for (x, y) in positions {

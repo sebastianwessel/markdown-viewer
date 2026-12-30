@@ -5,7 +5,7 @@ extension ReaderWindow {
     /// group can have an independent grant, review, draft or investigation.
     func exploreSourceTab(for item: RelatedPassage) -> ReaderWindow? {
         guard let root = exploreRoot, item.url.isFileURL,
-            item.url.standardizedFileURL.pathComponents.starts(with: root.pathComponents),
+            item.url.standardizedFileURL.isWithin(root),
             item.range.location >= 0, item.range.length > 0,
             item.range.location <= item.bytes.count - item.range.length,
             item.current
@@ -16,7 +16,7 @@ extension ReaderWindow {
 
     func openExploreFile(_ url: URL, matching item: RelatedPassage? = nil) -> ReaderWindow? {
         guard let root = exploreRoot,
-            url.standardizedFileURL.pathComponents.starts(with: root.pathComponents)
+            url.standardizedFileURL.isWithin(root)
         else { return nil }
         relatedPassages.suspendSourcePopover()
         let target = openReadingTab(for: url) { candidate in
@@ -40,9 +40,7 @@ extension ReaderWindow {
         guard let host = window else { return nil }
         for tab in host.tabGroup?.windows ?? [] where tab !== host {
             guard let candidate = tab.windowController as? ReaderWindow,
-                candidate.documentURL == url, candidate.treeRoot == treeRoot,
-                candidate.openedProjectRoot == openedProjectRoot, candidate.projectIdentity == projectIdentity,
-                openedProjectRoot == nil || projectAccessCurrent,
+                candidate.documentURL == url, sharesProject(with: candidate),
                 candidate.reviewContent == nil, candidate.writer == nil,
                 candidate.activeAssistant == nil, candidate.activeCommentIntent == nil,
                 !candidate.relatedPassages.isExploring, !candidate.relatedPassages.hasWorkspace,

@@ -4,6 +4,13 @@ import XCTest
 @testable import ReaderApp
 
 final class AppleAnswerTests: XCTestCase {
+    func testEveryPartKeepsItsDistinctSourcesAfterTheFirstSix() {
+        let lines = (1...12).map { "Policy (\($0))" }
+        let parts = lines.map { AppleAssistant.Part(quotes: [$0], text: "Check this policy.") }
+        let rendered = AppleAssistant.Parts(parts: parts).markdown
+        for line in lines { XCTAssertTrue(rendered.contains("[[cite:" + line + "]]")) }
+    }
+
     func testRecheckPreservesDistinctSourcesAndOrder() {
         let lines = [
             "Set the request timeout to 30 seconds.", "The request timeout is 30 seconds.",

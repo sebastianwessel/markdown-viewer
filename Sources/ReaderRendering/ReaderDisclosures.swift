@@ -7,8 +7,10 @@ struct ReaderDisclosure {
     let initiallyOpen: Bool
 
     @MainActor
-    static func appendMarker(to text: NSMutableAttributedString, attributes: [NSAttributedString.Key: Any],
-                             open: Bool) -> NSTextAttachment {
+    static func appendMarker(
+        to text: NSMutableAttributedString, attributes: [NSAttributedString.Key: Any],
+        open: Bool
+    ) -> NSTextAttachment {
         let marker = NSTextAttachment()
         marker.bounds = NSRect(x: 0, y: -1, width: 13, height: 13)
         marker.image = image(open: open)
@@ -42,8 +44,10 @@ final class ReaderDisclosures: NSObject, @MainActor NSTextContentStorageDelegate
         updateAccessibility()
     }
 
-    func textContentManager(_ textContentManager: NSTextContentManager, shouldEnumerate textElement: NSTextElement,
-                            options: NSTextContentManager.EnumerationOptions = []) -> Bool {
+    func textContentManager(
+        _ textContentManager: NSTextContentManager, shouldEnumerate textElement: NSTextElement,
+        options: NSTextContentManager.EnumerationOptions = []
+    ) -> Bool {
         guard let range = textElement.elementRange else { return true }
         let offset = textContentManager.offset(from: textContentManager.documentRange.location, to: range.location)
         return !collapsed.contains(where: { NSLocationInRange(offset, entries[$0].body) })
@@ -61,26 +65,39 @@ final class ReaderDisclosures: NSObject, @MainActor NSTextContentStorageDelegate
     func reveal(_ range: NSRange) {
         let hidden = collapsed.filter { NSLocationInRange(range.location, entries[$0].body) }
         guard !hidden.isEmpty else { return }
-        for index in hidden { collapsed.remove(index); updateSummary(index) }
+        for index in hidden {
+            collapsed.remove(index)
+            updateSummary(index)
+        }
         invalidate()
     }
 
     private func updateSummary(_ index: Int) {
-        let entry = entries[index], open = !collapsed.contains(index)
+        let entry = entries[index]
+        let open = !collapsed.contains(index)
         entry.marker.image = ReaderDisclosure.image(open: open)
-        view?.textStorage?.addAttribute(.toolTip, value: NSLocalizedString(open ? "Collapse Section" : "Expand Section",
-                                                                            comment: "Markdown details"), range: entry.summary)
+        view?.textStorage?.addAttribute(
+            .toolTip,
+            value: NSLocalizedString(
+                open ? "Collapse Section" : "Expand Section",
+                comment: "Markdown details"), range: entry.summary)
     }
 
     private func updateAccessibility() {
         guard let view else { return }
         let actions = entries.indices.compactMap { i -> NSAccessibilityCustomAction? in
             let entry = entries[i]
-            guard !collapsed.contains(where: { NSLocationInRange(entry.summary.location, entries[$0].body) }) else { return nil }
-            let title = (view.string as NSString).substring(with: entry.summary).dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !collapsed.contains(where: { NSLocationInRange(entry.summary.location, entries[$0].body) }) else {
+                return nil
+            }
+            let title = (view.string as NSString).substring(with: entry.summary).dropFirst().trimmingCharacters(
+                in: .whitespacesAndNewlines)
             let key = collapsed.contains(i) ? "Expand %@" : "Collapse %@"
-            let name = String(format: NSLocalizedString(key, comment: "Accessibility action for a details summary"), title)
-            return NSAccessibilityCustomAction(name: name) { [weak self] in self?.toggle(at: entry.summary.location) == true }
+            let name = String(
+                format: NSLocalizedString(key, comment: "Accessibility action for a details summary"), title)
+            return NSAccessibilityCustomAction(name: name) { [weak self] in
+                self?.toggle(at: entry.summary.location) == true
+            }
         }
         view.setAccessibilityCustomActions(actions)
     }

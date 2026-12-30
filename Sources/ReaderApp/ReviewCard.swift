@@ -214,6 +214,7 @@ struct ReviewCardActions<Actions: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: ReaderChrome.gap) { actions() }.fixedSize()
+            HStack(spacing: ReaderChrome.gap) { actions() }.labelStyle(.titleOnly).fixedSize()
             VStack(alignment: .leading, spacing: ReaderChrome.gap) { actions() }
         }
         .buttonStyle(.bordered)
@@ -234,9 +235,13 @@ struct ReviewCardFooter<Actions: View, Status: View>: View {
             row(controls.labelStyle(.iconOnly))
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                 ReviewCardActions { actions() }
-                controls.frame(maxWidth: .infinity, alignment: .trailing)
+                ViewThatFits(in: .horizontal) {
+                    controls
+                    controls.labelStyle(.iconOnly)
+                }.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ controls: some View) -> some View {
@@ -310,6 +315,7 @@ struct ReviewCardButton: View {
     let context: String
     let symbol: String
     var tint: Color = .secondary
+    var outcome: String?
     let action: () -> Void
 
     var body: some View {
@@ -317,8 +323,12 @@ struct ReviewCardButton: View {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: symbol).frame(width: 18).foregroundStyle(tint)
                     .accessibilityLabel(context)
-                title.font(.system(size: 15)).lineSpacing(3).lineLimit(2).multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    if let outcome {
+                        Text(verbatim: outcome).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    title.font(.system(size: 15)).lineSpacing(3).lineLimit(2).multilineTextAlignment(.leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.caption.weight(.medium))
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }

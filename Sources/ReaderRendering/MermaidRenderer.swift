@@ -80,6 +80,10 @@ struct MermaidRenderer {
         var descriptionLine: Int?
         var frontMatter = false
         var rows = 0
+        let configuration = #/^(config|layout|theme|look)\s*:/#
+        let description = #/(?i)^accDescr\s*\{/#
+        let accessibility = #/(?i)^acc(Title|Descr)\s*:/#
+        let interaction = #/(?:^|;)\s*click\s+\S+\s+\S+/#
         for (index, raw) in source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
@@ -87,19 +91,18 @@ struct MermaidRenderer {
                 frontMatter.toggle()
                 continue
             }
-            if line.hasPrefix("%%{") || (frontMatter && line.firstMatch(of: #/^(config|layout|theme|look)\s*:/#) != nil)
-            {
+            if line.hasPrefix("%%{") || (frontMatter && line.firstMatch(of: configuration) != nil) {
                 warnings.append(.init(line: index + 1, message: diagramString("configuration")))
             }
             if frontMatter || line.hasPrefix("%%") { continue }
-            if descriptionLine != nil || line.firstMatch(of: #/(?i)^accDescr\s*\{/#) != nil {
+            if descriptionLine != nil || line.firstMatch(of: description) != nil {
                 descriptionLine = line.contains("}") ? nil : (descriptionLine ?? index + 1)
                 continue
             }
-            if line.firstMatch(of: #/(?i)^acc(Title|Descr)\s*:/#) != nil { continue }
+            if line.firstMatch(of: accessibility) != nil { continue }
             switch diagram {
             case .flowchart:
-                if line.firstMatch(of: #/(?:^|;)\s*click\s+\S+\s+\S+/#) != nil {
+                if line.firstMatch(of: interaction) != nil {
                     warnings.append(.init(line: index + 1, message: diagramString("interaction")))
                 }
             case .sequence:
@@ -119,10 +122,14 @@ struct MermaidRenderer {
 
     /// The inspector scales the same vector PDF. A second appearance can use
     /// the selected spacing for the lifetime of the open diagram.
-    func image(dark: Bool = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) throws -> NSImage {
-        guard let pdf = MermaidRender.MermaidRenderer.pdfData(
-            source: source, theme: DiagramTheme(prefersDark: dark), spacing: spacing
-        ), let representation = NSPDFImageRep(data: pdf) else {
+    func image(dark: Bool = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) throws
+        -> NSImage
+    {
+        guard
+            let pdf = MermaidRender.MermaidRenderer.pdfData(
+                source: source, theme: DiagramTheme(prefersDark: dark), spacing: spacing
+            ), let representation = NSPDFImageRep(data: pdf)
+        else {
             throw MermaidRenderingError(message: diagramString("draw"))
         }
         let image = NSImage(size: representation.size)

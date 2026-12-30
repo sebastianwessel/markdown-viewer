@@ -122,7 +122,7 @@ final class KnowledgeFixTests: XCTestCase {
             old: fix.source.bytes, new: fix.source.bytes, diff: diff)
         func question(_ quote: String, _ body: String = "Welche Einheit gilt hier?") throws -> AssistantFindings.Item {
             let parsed = AssistantEvidence.parse(
-                "[question] " + body + " [[cite:" + quote + "]]", in: diff, analysis: true)
+                "[question] " + body + " [[cite:" + quote + "]]", in: diff)
             let turn = AssistantConversation.Turn(question: "Review", answer: parsed.answer, evidence: parsed.evidence)
             return try XCTUnwrap(AssistantFindings.analysis(turn, source: diff).items.first)
         }
@@ -160,17 +160,22 @@ final class KnowledgeFixTests: XCTestCase {
             return tab
         }
         let host = try XCTUnwrap(reader.window)
+        var approvals = 0
         for response in [NSApplication.ModalResponse.cancel, .OK] {
-            reader.inspectKnowledgeFix(fix, passage: nil, stillActive: { true })
+            reader.inspectKnowledgeFix(fix, passage: nil, onDraftOpened: { approvals += 1 }, stillActive: { true })
             for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
             let sheet = try XCTUnwrap(host.attachedSheet)
             XCTAssertEqual(sheet.title, proposalReviewString("title"))
             host.endSheet(sheet, returnCode: response)
             for _ in 0..<100 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
-            if response == .cancel { XCTAssertNil(opened) }
+            if response == .cancel {
+                XCTAssertNil(opened)
+                XCTAssertEqual(approvals, 0)
+            }
         }
         for _ in 0..<250 where opened?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
         let writer = try XCTUnwrap(opened?.writer)
+        XCTAssertEqual(approvals, 1)
         let notes = try ReviewStore(document: fix.source.url).load()
         XCTAssertEqual(notes.count, 1)
         XCTAssertEqual(notes.first?.acceptedSuggestion, fix.change.acceptance(fix.replacement))
@@ -306,7 +311,6 @@ final class KnowledgeFixTests: XCTestCase {
             let file = root.appendingPathComponent("pilot.md")
             let owner = try ReaderWindow(root: root, document: file)
             defer { owner.close() }
-            owner.localReview.ready = { false }
             let writing = WritingSessions()
             owner.writingSessions = writing
             let host = try XCTUnwrap(owner.window)
@@ -381,6 +385,29 @@ final class KnowledgeFixTests: XCTestCase {
             XCTAssertNil(writing.existing(for: file))
             XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
             XCTAssertEqual(prompts.count, 1)
+            XCTAssertTrue(model.status.isEmpty, "A rejected stale draft cannot settle a finding")
+            for _ in 0..<250 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+            var target: ReaderWindow?
+            defer {
+                owner.onOpenSourceTab = nil
+                target?.close()
+            }
+            owner.onOpenSourceTab = { url in
+                guard let tab = try? ReaderWindow(root: root, document: url) else { return nil }
+                tab.writingSessions = writing
+                tab.onEditMarkdown = { _, _, _ in }
+                tab.showWindow(nil)
+                target = tab
+                return tab
+            }
+            model.go(to: 1)
+            try XCTUnwrap(model.comparisonActions[1]).perform()
+            for _ in 0..<250 where target?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(try XCTUnwrap(target?.writer).editor.string.contains("Check the delivery queue."))
+            XCTAssertEqual(model.status, [1: .draftOpened])
+            XCTAssertEqual(
+                model.selection, 0, "Continue with the remaining issue instead of leaving the draft selected")
+            XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
         }
     #endif
 }

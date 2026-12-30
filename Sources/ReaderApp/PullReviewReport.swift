@@ -92,6 +92,7 @@ final class PullReviewReport: ObservableObject {
     @Published var sending = false
     @Published var notice: String?
     @Published var dark = false
+    @Published private(set) var valueChanges = [String: [String]]()
 
     var feedback: PullRequestComments? { discussions.feedback }
     var earlierDrafts: [EarlierReplyDraft] {
@@ -133,6 +134,24 @@ final class PullReviewReport: ObservableObject {
         drafts = current
         discussions = ReportDiscussions(list)
         drafts.browsing.expanded.formIntersection(discussions.replies.keys)
+    }
+
+    /// A change to a quantity is a fact about the two revisions and does not
+    /// establish a conflict, intent or importance.
+    func loadValueChanges(using git: GitInspection = GitInspection()) async {
+        let snapshot = input.snapshot
+        guard let base = snapshot.baseCommit, let head = snapshot.currentCommit else { return }
+        let files = snapshot.changes.filter {
+            $0.url != snapshot.change.url && ($0.status == .modified || $0.status == .renamed)
+                && valueChanges[$0.path] == nil
+        }
+        for start in stride(from: 0, to: files.count, by: 64) {
+            let batch = Array(files[start..<min(start + 64, files.count)])
+            guard let values = try? await git.branchValueChanges(batch, base: base, head: head), !Task.isCancelled
+            else { return }
+            let results = batch.map { ($0.path, values[$0.path] ?? [summaryString("inspect")]) }
+            valueChanges.merge(results) { $1 }
+        }
     }
 
     func replies(to root: PullRequestComment) -> [PullRequestComment] {
@@ -367,6 +386,7 @@ struct PullReviewReportView: InspectorAppearance {
         }
         .environment(\.colorScheme, report.dark ? .dark : .light)
         .onAppear { if !commentsOnly { summary.load() } }
+        .task(id: ObjectIdentifier(report)) { if !commentsOnly { await report.loadValueChanges() } }
         .onExitCommand {
             if commentsOnly, !report.browsing.filter.isEmpty {
                 report.browsing.filter = ""
@@ -541,7 +561,14 @@ struct PullReviewReportView: InspectorAppearance {
                 if let feedback = report.feedback, root.inReplyTo == nil {
                     PullThreadActions(
                         item: root, comments: feedback, canReply: report.acceptsChanges,
-                        open: { _ = NSWorkspace.shared.open($0) }, changeResolution: changeResolution)
+                        open: { url in
+                            // Without a window to explain a failure, still open the page.
+                            if let window = NSApp.keyWindow {
+                                _ = window.openGitHubPage(url)
+                            } else {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }, changeResolution: changeResolution)
                 }
             }.buttonStyle(.bordered).disabled(report.busy)
         }.reviewCard(selected: false)
@@ -593,16 +620,14 @@ struct PullReviewReportView: InspectorAppearance {
 
 }
 
-/// Read visible rows lazily. A change to a quantity is a fact about the two
-/// revisions and does not establish a conflict, intent or importance.
 private struct PullFileRow: View {
     let file: GitChange
     let report: PullReviewReport
     let open: (URL) -> Void
-    @State private var changes = [String]()
 
     var body: some View {
         let snapshot = report.input.snapshot
+        let changes = report.valueChanges[file.path] ?? []
         Button {
             open(file.url)
         } label: {
@@ -638,16 +663,5 @@ private struct PullFileRow: View {
             .contentShape(Rectangle()).multilineTextAlignment(.leading)
         }.buttonStyle(.plain).reviewHover()
             .accessibilityAddTraits(file.url == snapshot.change.url ? .isSelected : [])
-            .task {
-                guard file.url != snapshot.change.url, file.status == .modified || file.status == .renamed,
-                    let base = snapshot.baseCommit, let head = snapshot.currentCommit
-                else { return }
-                do {
-                    let values = try await GitInspection().branchValueChanges(file, base: base, head: head)
-                    if !Task.isCancelled { changes = values }
-                } catch {
-                    if !Task.isCancelled { changes = [summaryString("inspect")] }
-                }
-            }
     }
 }

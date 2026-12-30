@@ -7,15 +7,14 @@ import XCTest
 @MainActor
 final class DraftPresentationTests: XCTestCase {
     private func pick(_ index: Int, in window: NSWindow) throws {
-        let picker = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier == ReaderToolbar.compareID } as? NSToolbarItemGroup)
-        XCTAssertFalse(picker.isHidden)
-        guard picker.subitems.indices.contains(index) else { return XCTFail("Missing presentation") }
-        XCTAssertTrue(picker.subitems[index].isEnabled)
-        picker.selectedIndex = index
+        let picker = try XCTUnwrap((window.windowController as? ReaderWindow)?.fileBar.modes)
+        XCTAssertFalse(picker.isHiddenOrHasHiddenAncestor)
+        guard picker.segmentCount > index else { return XCTFail("Missing presentation") }
+        XCTAssertTrue(picker.isEnabled(forSegment: index))
+        picker.selectedSegment = index
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
         XCTAssertNil(window.attachedSheet)
-        XCTAssertEqual(picker.selectedIndex, index)
+        XCTAssertEqual(picker.selectedSegment, index)
     }
 
     private func folder() throws -> URL {

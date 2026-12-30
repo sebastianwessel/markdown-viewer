@@ -35,6 +35,15 @@ final class DocumentToolbarTests: XCTestCase {
         prior.stringValue = "Hier"
         header.updateRevisionSizes()
         XCTAssertEqual(arrange(width: 600), wide)
+        for showNavigation in [true, false] {
+            header.showControls(showNavigation, split: false)
+            XCTAssertFalse(first.isDescendant(of: header))
+            XCTAssertFalse(second.isDescendant(of: header))
+            header.showControls(true, split: true)
+            XCTAssertTrue(first.isDescendant(of: header))
+            XCTAssertTrue(second.isDescendant(of: header))
+            XCTAssertEqual(arrange(width: 600), wide)
+        }
     }
 
     func testMainMenuFollowsTheWriterAndUpdatesLiveSourceControls() throws {
@@ -58,7 +67,6 @@ final class DocumentToolbarTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Field-Notes.md")
         let owner = try ReaderWindow(url: url)
         defer { owner.close() }
-        let window = try XCTUnwrap(owner.window)
         app.updateDocumentMenus(for: owner)
         XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
         XCTAssertEqual(save.keyEquivalent, "s")
@@ -76,15 +84,14 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertFalse(save.isHidden || source.isHidden || format.isHidden)
         XCTAssertTrue(save.target === writer)
         XCTAssertTrue(source.target === writer)
-        let mode = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "writingStyle" } as? NSToolbarItemGroup)
+        let mode = owner.fileBar.style
         for live in [true, false, true] {
             if live != writer.live {
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(source.action), to: source.target, from: source))
             }
             XCTAssertTrue(writer.validateMenuItem(source))
             XCTAssertEqual(source.title, writingString(live ? "sourceMode" : "liveMode"))
-            XCTAssertEqual(mode.selectedIndex, live ? 0 : 1)
+            XCTAssertEqual(mode.selectedSegment, live ? 0 : 1)
         }
         let go = try XCTUnwrap(menu.item(withTitle: localized("Go"))?.submenu)
         let comments = try XCTUnwrap(go.item(withTitle: ReaderWorkspaceDestination.comments.title))
@@ -172,6 +179,103 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertGreaterThan(miss, 0)
         XCTAssertEqual(
             text.selectedRange(), (text.string as NSString).range(of: "Presentation release management team"))
+    }
+
+    func testBackgroundRefreshKeepsTheSearchAndCountsTheNewText() async throws {
+        _ = NSApplication.shared
+        let text = NSTextView()
+        text.string = "gate, gate"
+        let toolbar = DocumentFindToolbar { text }
+        let item = toolbar.makeItem(identifier: .init("find"))
+        let field = item.searchField
+        let document = URL(fileURLWithPath: "/docs/Garden.md")
+        toolbar.update(document: document)
+        func search(_ query: String) throws {
+            field.stringValue = query
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(field.action), to: field.target, from: field))
+        }
+        func settle(_ help: String) async throws {
+            for _ in 0..<100 where field.accessibilityHelp() != help { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(field.accessibilityHelp(), help)
+        }
+        try search("gate")
+        try await settle(String(format: localized("toolbar.findCount"), 1, 2))
+        text.string = "gate, gate, gate"
+        text.setSelectedRange(NSRange(location: 6, length: 4))
+        toolbar.update(document: document)
+        XCTAssertNotNil(field.accessibilityHelp())
+        try await settle(String(format: localized("toolbar.findCount"), 2, 3))
+        try search("pond")
+        toolbar.update(document: document)
+        XCTAssertEqual(field.accessibilityHelp(), localized("toolbar.noMatch"))
+        toolbar.update(document: URL(fileURLWithPath: "/docs/Pond.md"))
+        XCTAssertEqual(field.stringValue, "")
+        XCTAssertNil(field.accessibilityHelp())
+    }
+
+    func testEditFollowsAnUnfinishedComment() async throws {
+        let url = try scheduleFile("# Library garden\n\nOpen the gate at noon.")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        owner.window?.setFrameAutosaveName("")
+        owner.showWindow(nil)
+        let modes = owner.fileBar.modes
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "gate"))
+        owner.review?.draftComment(in: owner.reader, body: "Which gate?")
+        XCTAssertTrue(owner.review?.isComposing == true)
+        XCTAssertFalse(owner.canEditMarkdown)
+        XCTAssertFalse(modes.isEnabled(forSegment: 1))
+        owner.review?.dismissComposer()
+        for _ in 0..<100 where !modes.isEnabled(forSegment: 1) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(owner.canEditMarkdown)
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
+    }
+
+    func testHistoryWaitsForAnUnfinishedComment() throws {
+        let url = try scheduleFile("# Library garden\n\nOpen the gate at noon.\n\n## Closing\n\nAt dusk.")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        owner.window?.setFrameAutosaveName("")
+        owner.showWindow(nil)
+        for heading in owner.reader.headings { owner.navigate(to: url, fragment: heading.id) }
+        owner.goBack(nil)
+        let back = NSMenuItem(title: "", action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "")
+        let forward = NSMenuItem(title: "", action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "")
+        XCTAssertTrue(owner.validateMenuItem(back) && owner.validateMenuItem(forward))
+        let history = try XCTUnwrap(
+            owner.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "history" } as? NSToolbarItemGroup)
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [true, true])
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "gate"))
+        owner.review?.draftComment(in: owner.reader, body: "Which gate?")
+        let position = owner.historyPosition
+        XCTAssertFalse(owner.validateMenuItem(back) || owner.validateMenuItem(forward))
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [false, false])
+        owner.goBack(nil)
+        owner.goForward(nil)
+        XCTAssertEqual(owner.historyPosition, position)
+        owner.review?.dismissComposer()
+        XCTAssertTrue(owner.validateMenuItem(back) && owner.validateMenuItem(forward))
+        XCTAssertEqual(history.subitems.map(\.isEnabled), [true, true])
+
+        // Papers cover the page. Forward must not move the page underneath.
+        let papers = EvidencePages(
+            source: RelatedPassage(
+                url: url, bytes: Data(), range: NSRange(), quote: "", heading: nil, metadata: "",
+                reason: .selection, score: 0),
+            related: [], onOpen: { _ in })
+        XCTAssertNotNil(owner.presentEvidence(papers, returningTo: "Findings"))
+        XCTAssertTrue(owner.validateMenuItem(back))
+        XCTAssertFalse(owner.validateMenuItem(forward))
+        XCTAssertFalse(history.subitems[1].isEnabled)
+        owner.goForward(nil)
+        XCTAssertEqual(owner.historyPosition, position)
+        owner.goBack(nil)
+        XCTAssertNil(owner.evidenceContent)
+        XCTAssertTrue(owner.validateMenuItem(forward))
+        XCTAssertTrue(history.subitems[1].isEnabled)
     }
 
     func testDocumentPropertiesFitsShortValuesAndCapsLongMetadataWithoutToolbar() async throws {
@@ -606,30 +710,25 @@ final class DocumentToolbarTests: XCTestCase {
         let toolbar = try XCTUnwrap(reader.window?.toolbar)
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
         XCTAssertFalse(ids.contains("openPullRequest"))
-        let modes = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.compareID } as? NSToolbarItemGroup)
-        XCTAssertEqual(ids.prefix(4), ["filesSidebar", "history", "documentPath", "compareDocument"])
-        XCTAssertTrue(modes.subitems.allSatisfy { $0.image != nil && !$0.label.isEmpty })
-        XCTAssertEqual(modes.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
-        XCTAssertEqual(modes.selectedIndex, 0)
+        let modes = reader.fileBar.modes
+        XCTAssertEqual(ids.prefix(3), ["filesSidebar", "history", "documentPath"])
+        XCTAssertTrue(Set(ids).isDisjoint(with: ["compareDocument", "askAssistant", "addComment", "explorePassage"]))
+        XCTAssertFalse(modes.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(modes.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.selectedSegment, 0)
         let destinations = try XCTUnwrap(
             toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
         XCTAssertEqual(
             destinations.subitems.map(\.label),
             [ReaderWorkspaceDestination.work.title, ReaderWorkspaceDestination.comments.title])
         XCTAssertTrue(toolbar.centeredItemIdentifiers.contains(destinations.itemIdentifier))
-        XCTAssertFalse(toolbar.centeredItemIdentifiers.contains(modes.itemIdentifier))
         XCTAssertEqual(destinations.selectedIndex, 0)
-        XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
         XCTAssertTrue(DocumentActionToolbar.moreItem(in: try XCTUnwrap(reader.window)) === more)
         XCTAssertFalse(more.showsIndicator)
         XCTAssertNotNil(more.image)
         XCTAssertEqual(more.label, localized("More"))
-        let comment = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "addComment" }?.image)
-        let chat = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" }?.image)
-        XCTAssertNotEqual(chat.tiffRepresentation, comment.tiffRepresentation)
         XCTAssertEqual(more.menu.numberOfItems, 5)
         let overflow = try XCTUnwrap(more.menuFormRepresentation?.submenu)
         func check(_ menu: NSMenu, original: Bool, properties: Bool) throws {
@@ -694,7 +793,7 @@ final class DocumentToolbarTests: XCTestCase {
     func testReaderTabIdentityFollowsTheProjectAndNewTabKeepsCurrentDocument() throws {
         _ = NSApplication.shared
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
             .appendingPathComponent("Examples/Field-Notes.md")
         let root = file.deletingLastPathComponent()
         let original = try ReaderWindow(root: root, document: file)

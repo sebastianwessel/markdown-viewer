@@ -19,6 +19,8 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(
             excerpt("Private. Set the request timeout to 30. Next.", "timeout to 30"),
             "Set the request timeout to 30.")
+        let longSentence = "受付は" + String(repeating: "別の窓口を経由してから、", count: 40) + "予約がある場合のみ可能です。"
+        XCTAssertEqual(excerpt("前の文。" + longSentence + "次の文。", "受付"), longSentence)
         XCTAssertEqual(excerpt("See [private](hidden) first.", "private"), "private")
         XCTAssertEqual(excerpt("| Secret | Open |", "Open"), "Open")
         XCTAssertEqual(excerpt("First. Second. Third.", "First. Second."), "First. Second.")
@@ -55,8 +57,8 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(first.matches.count, 2)
         XCTAssertEqual(expanded.matches.prefix(2).map(\.url), first.matches.map(\.url))
         let quotes = expanded.matches.filter { $0.url.lastPathComponent == "orchard.md" }
-        XCTAssertEqual(quotes.count, 3)
-        XCTAssertEqual(Set(quotes.map(\.quote)).count, 3)
+        let rules = Set(details.split(separator: "\n").map(String.init).filter { $0.contains(subject) })
+        XCTAssertEqual(quotes.map(\.quote).sorted(), rules.sorted())
         for passage in quotes {
             XCTAssertTrue(passage.quote.contains(subject))
             XCTAssertEqual((details as NSString).substring(with: passage.range), passage.quote)
@@ -226,23 +228,23 @@ final class ExploreAnchorTests: XCTestCase {
         let selection = (source as NSString).range(of: phrase)
         editor.setSelectedRange(selection)
         editor.scrollRangeToVisible(selection)
-        editor.showExploreAction()
-        XCTAssertNotNil(editor.exploreAction)
+        editor.showSelectionBar()
+        XCTAssertNotNil(editor.selectionBar)
         let clip = writer.scroll.contentView
         let origin = clip.bounds.origin
         clip.scroll(to: NSPoint(x: origin.x, y: origin.y + 24))
         writer.scroll.reflectScrolledClipView(clip)
         XCTAssertNotEqual(clip.bounds.origin, origin)
-        XCTAssertNil(editor.exploreAction)
+        XCTAssertNil(editor.selectionBar)
         clip.scroll(to: origin)
         writer.scroll.reflectScrolledClipView(clip)
-        editor.showExploreAction()
-        XCTAssertNotNil(editor.exploreAction)
+        editor.showSelectionBar()
+        XCTAssertNotNil(editor.selectionBar)
         let size = clip.frame.size
         window.setContentSize(NSSize(width: 1100, height: 640))
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertNotEqual(clip.frame.size, size)
-        XCTAssertNil(editor.exploreAction)
+        XCTAssertNil(editor.selectionBar)
         XCTAssertEqual(editor.selectedRange(), selection)
         XCTAssertEqual(editor.string, source)
         XCTAssertFalse(writer.hasChanges)
@@ -286,14 +288,14 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(clean.range, draftRange)
         XCTAssertNotEqual(clean.range, read.range)
         XCTAssertEqual(clean.saved, editor.string)
-        editor.showExploreAction()
-        let action = try XCTUnwrap(editor.exploreAction)
+        editor.showSelectionBar()
+        let action = try XCTUnwrap(editor.selectionBar)
         let selected = editor.convert(
             window.convertFromScreen(editor.firstRect(forCharacterRange: draftRange, actualRange: nil)), from: nil)
         XCTAssertGreaterThanOrEqual(action.frame.minY, selected.maxY, "Keep Explore with the second occurrence")
         try await captureExploreWindow(window, named: "editor-selection")
         editor.setSelectedRange(NSRange())
-        XCTAssertNil(editor.exploreAction)
+        XCTAssertNil(editor.selectionBar)
         editor.insertText("!", replacementRange: NSRange())
         XCTAssertFalse(owner.exploreAnchorIsCurrent(clean))
         XCTAssertFalse(owner.restoreExploreAnchor(read))

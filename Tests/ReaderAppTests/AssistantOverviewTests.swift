@@ -168,12 +168,25 @@ final class AssistantOverviewTests: XCTestCase {
         XCTAssertTrue(model.findings.items.allSatisfy { $0.evidence.isEmpty && $0.replacement == nil })
     }
 
-    func testLargeContentAndAnswersAreBoundedAndDiscloseSkippedContent() {
+    func testOnlyIdenticalCitedFindingsCollapse() {
+        let source = "First permit expires tomorrow.\nSecond permit expires tomorrow."
+        let response = """
+            [decision] Renew it. [[cite:First permit expires tomorrow.]]
+            [decision] Renew it. [[cite:Second permit expires tomorrow.]]
+            [decision] Renew it. [[cite:First permit expires tomorrow.]]
+            [question] Who signs? [[cite:First permit expires tomorrow.]]
+            """
+        let findings = AssistantFindings.analysis(answer(response, in: source), source: source)
+        XCTAssertEqual(findings.items.map(\.text), ["Renew it.", "Renew it.", "Who signs?"])
+        XCTAssertNotEqual(findings.items[0].evidence.first?.sourceRange, findings.items[1].evidence.first?.sourceRange)
+    }
+
+    func testEveryFindingRemainsReachableInALargeReview() {
         let huge = String(repeating: "- [ ] Input\n", count: 100_000)
         let turn = answer(String(repeating: "[task] Check\n", count: 1000), in: huge)
         let analysis = AssistantFindings.analysis(turn, source: huge)
-        XCTAssertTrue(analysis.partial)
-        XCTAssertEqual(analysis.items.count, 256)
+        XCTAssertFalse(analysis.partial)
+        XCTAssertEqual(analysis.items.count, 1000)
     }
 
     func testFeedbackWithMixedNewlinesKeepsOffsetsAndInertLinks() throws {
@@ -197,10 +210,10 @@ final class AssistantOverviewTests: XCTestCase {
         model.load(
             source: source,
             turn: answer("[question] Which unit? [[cite:Set the request timeout to 30.]]\n[task] Inspect", in: source))
-        let host = InspectorHost(rootView: AssistantOverviewPane(model: model))
+        let host = NSHostingView(rootView: AssistantOverviewPane(model: model))
         for mode in [NSAppearance.Name.darkAqua, .aqua] {
             host.appearance = NSAppearance(named: mode)
-            XCTAssertEqual(model.dark, mode == .darkAqua)
+            XCTAssertEqual(host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), mode)
             host.frame = NSRect(x: 0, y: 0, width: 290, height: 420)
             host.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
@@ -220,7 +233,7 @@ final class AssistantOverviewTests: XCTestCase {
             for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
                 window.appearance = NSAppearance(named: appearance)
                 try await captureExploreWindow(window, named: "narrow-finding-" + name)
-                XCTAssertEqual(model.dark, appearance == .darkAqua)
+                XCTAssertEqual(host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
             }
         }
     }

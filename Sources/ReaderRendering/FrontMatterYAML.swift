@@ -58,21 +58,25 @@ enum FrontMatterYAML {
             var foundMapping = false
             do {
                 guard try event(&parser, offsets: offsets).type == YAML_STREAM_START_EVENT,
-                      try event(&parser, offsets: offsets).type == YAML_DOCUMENT_START_EVENT else { return .ordinary }
+                    try event(&parser, offsets: offsets).type == YAML_DOCUMENT_START_EVENT
+                else { return .ordinary }
                 let root = try event(&parser, offsets: offsets)
                 guard root.type == YAML_MAPPING_START_EVENT else { return .ordinary }
                 foundMapping = true
                 guard !root.hasUnsupportedProperties else { return .raw }
                 let rows = try readMapping(&parser, root: root, offsets: offsets)
                 guard try event(&parser, offsets: offsets).type == YAML_DOCUMENT_END_EVENT,
-                      try event(&parser, offsets: offsets).type == YAML_STREAM_END_EVENT else { return .raw }
+                    try event(&parser, offsets: offsets).type == YAML_STREAM_END_EVENT
+                else { return .raw }
                 return .properties(rows)
             } catch {
                 // Invalid mapping-shaped metadata remains available verbatim. Ordinary
                 // Markdown between thematic breaks must still pass through to the reader.
-                let first = yaml.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                let first =
+                    yaml.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
                     .first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
-                return foundMapping || first.hasPrefix("{") || first.range(of: #":(?:\s|$)"#, options: .regularExpression) != nil
+                return foundMapping || first.hasPrefix("{")
+                    || first.range(of: #":(?:\s|$)"#, options: .regularExpression) != nil
                     ? .raw : .ordinary
             }
         }
@@ -95,11 +99,14 @@ enum FrontMatterYAML {
                     rows[index].valueRange = NSRange(location: start, length: NSMaxRange(item.range) - start)
                     if index == rows.count - 1 { rows[index].value = collection.mapping ? "{}" : "[]" }
                 } else if rows.isEmpty {
-                    let range = NSRange(location: root.range.location, length: NSMaxRange(item.range) - root.range.location)
+                    let range = NSRange(
+                        location: root.range.location, length: NSMaxRange(item.range) - root.range.location)
                     rows.append(Row(depth: 0, key: nil, value: "{}", kind: .mapping, keyRange: nil, valueRange: range))
                 }
             } else if stack[top].mapping && stack[top].nextKey == nil {
-                guard let scalar = item.scalar, stack[top].keys.insert(scalar.value).inserted else { throw ParseError.unsupported }
+                guard let scalar = item.scalar, stack[top].keys.insert(scalar.value).inserted else {
+                    throw ParseError.unsupported
+                }
                 stack[top].nextKey = scalar
             } else {
                 let key = stack[top].nextKey
@@ -113,8 +120,10 @@ enum FrontMatterYAML {
                 case YAML_SEQUENCE_START_EVENT: kind = .sequence
                 default: throw ParseError.unsupported
                 }
-                rows.append(Row(depth: top, key: key?.value, value: item.scalar?.displayValue, kind: kind,
-                                keyRange: key?.range, valueRange: item.range))
+                rows.append(
+                    Row(
+                        depth: top, key: key?.value, value: item.scalar?.displayValue, kind: kind,
+                        keyRange: key?.range, valueRange: item.range))
                 if kind == .sequence || kind == .mapping {
                     stack.append(Collection(mapping: kind == .mapping, row: rows.count - 1))
                 }
@@ -130,7 +139,8 @@ enum FrontMatterYAML {
         guard offsets.indices.contains(event.start_mark.index), offsets.indices.contains(event.end_mark.index) else {
             throw ParseError.unsupported
         }
-        let start = offsets[event.start_mark.index], end = offsets[event.end_mark.index]
+        let start = offsets[event.start_mark.index]
+        let end = offsets[event.end_mark.index]
         let range = NSRange(location: start, length: end - start)
         var scalar: Scalar?
         let unsupported: Bool
@@ -144,10 +154,12 @@ enum FrontMatterYAML {
             unsupported = data.anchor != nil || kind == nil
         case YAML_MAPPING_START_EVENT:
             let data = event.data.mapping_start
-            unsupported = data.anchor != nil || (data.tag.map { String(cString: $0) != "tag:yaml.org,2002:map" } ?? false)
+            unsupported =
+                data.anchor != nil || (data.tag.map { String(cString: $0) != "tag:yaml.org,2002:map" } ?? false)
         case YAML_SEQUENCE_START_EVENT:
             let data = event.data.sequence_start
-            unsupported = data.anchor != nil || (data.tag.map { String(cString: $0) != "tag:yaml.org,2002:seq" } ?? false)
+            unsupported =
+                data.anchor != nil || (data.tag.map { String(cString: $0) != "tag:yaml.org,2002:seq" } ?? false)
         case YAML_ALIAS_EVENT: unsupported = true
         default: unsupported = false
         }
@@ -157,7 +169,8 @@ enum FrontMatterYAML {
     // YAML 1.2 core scalar resolution. Keep numeric lexemes intact for display,
     // including arbitrarily large versions, hexadecimal numbers and exponents.
     private static let number = try! NSRegularExpression(
-        pattern: #"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|0o[0-7]+|0x[0-9A-Fa-f]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z"#
+        pattern:
+            #"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|0o[0-7]+|0x[0-9A-Fa-f]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z"#
     )
 
     private static func scalarKind(_ value: String, style: yaml_scalar_style_t, tag: String?) -> Kind? {
@@ -174,7 +187,8 @@ enum FrontMatterYAML {
         case "", "~", "null", "Null", "NULL": return .null
         case "true", "True", "TRUE", "false", "False", "FALSE": return .boolean
         default:
-            return number.firstMatch(in: value, range: NSRange(location: 0, length: value.utf16.count)) == nil ? .string : .number
+            return number.firstMatch(in: value, range: NSRange(location: 0, length: value.utf16.count)) == nil
+                ? .string : .number
         }
     }
 }

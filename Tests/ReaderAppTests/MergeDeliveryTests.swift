@@ -273,9 +273,9 @@
             XCTAssertNil(model.activity)
         }
 
-        @MainActor private func review(_ f: Fixture, defaults: UserDefaults) async throws -> MergeReview {
+        @MainActor private func review(_ f: Fixture) async throws -> MergeReview {
             let model = MergeReview(
-                pull: f.pull, root: f.root, grant: f.root, defaults: defaults, delivery: f.delivery())
+                pull: f.pull, root: f.root, grant: f.root, delivery: f.delivery())
             model.start()
             try await settle(model)
             XCTAssertNil(model.failure)
@@ -298,10 +298,7 @@
 
         @MainActor private func resolveAtlas(live: Bool) async throws {
             let f = try fixture(atlas: true)
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let review = try await review(f, defaults: defaults)
+            let review = try await review(f)
             let decision = try XCTUnwrap(review.outstanding.first)
             let path = "operations/rollback.md"
             XCTAssertEqual(decision.path, path)
@@ -361,12 +358,9 @@
             XCTAssertNil(try f.store.pending())
         }
 
-        @MainActor func testReportChoiceSurvivesReopeningBeforeExplicitUpdate() async throws {
+        @MainActor func testChoiceSurvivesVerifiedRefreshButANewReviewStartsFromGit() async throws {
             let f = try fixture()
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let model = try await review(f, defaults: defaults)
+            let model = try await review(f)
             let decision = try XCTUnwrap(model.outstanding.first)
             model.begin()
             XCTAssertEqual(model.route, .decide(decision.id))
@@ -378,30 +372,139 @@
             XCTAssertTrue(f.submitted.isEmpty)
             XCTAssertNil(try f.store.pending())
 
-            let resumed = try await review(f, defaults: defaults)
-            XCTAssertTrue(resumed.outstanding.isEmpty)
-            resumed.begin()
-            try await settle(resumed)
-            XCTAssertEqual(resumed.candidate?.tree, expected.tree)
-            XCTAssertTrue(resumed.canSend)
-            resumed.publish()
-            resumed.publish()
-            try await settle(resumed)
-            XCTAssertNil(resumed.failure)
-            let receipt = try XCTUnwrap(resumed.receipt)
+            let separate = try await review(f)
+            XCTAssertTrue(separate.choices.isEmpty)
+            XCTAssertEqual(separate.outstanding.first?.id, decision.id)
+            XCTAssertNil(separate.candidate)
+            XCTAssertFalse(separate.canSend)
+            model.start()
+            try await settle(model)
+            XCTAssertTrue(model.outstanding.isEmpty)
+            XCTAssertNil(model.candidate)
+            XCTAssertFalse(model.canSend)
+            model.begin()
+            try await settle(model)
+            XCTAssertEqual(model.candidate?.tree, expected.tree)
+            XCTAssertTrue(model.canSend)
+            model.publish()
+            model.publish()
+            try await settle(model)
+            XCTAssertNil(model.failure)
+            let receipt = try XCTUnwrap(model.receipt)
             XCTAssertEqual(receipt.status, .delivered)
             XCTAssertEqual(f.submitted, [receipt.commit])
             XCTAssertEqual(try f.git("rev-parse", receipt.commit + "^{tree}", remote: true), expected.tree)
-            XCTAssertTrue(resumed.choices.isEmpty)
-            XCTAssertFalse(resumed.canSend)
+            XCTAssertTrue(model.choices.isEmpty)
+            XCTAssertFalse(model.canSend)
+        }
+
+        @MainActor func testReviewRegressionMergeRepairSurvivesReconnect() async throws {
+            let f = try fixture()
+            f.offline = true
+            let model = MergeReview(
+                pull: f.pull, root: f.root, grant: f.root, delivery: f.delivery())
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.failure)
+            XCTAssertNil(model.readiness)
+            let decision = try XCTUnwrap(model.outstanding.first)
+            model.show(decision)
+            XCTAssertNil(model.failure)
+            XCTAssertTrue(model.needsStatus, "The decision still offers a refresh")
+            let wording = "Wait for five complete minutes at or above 2%.\n"
+            model.choose(wording, for: decision)
+            try await settle(model)
+            XCTAssertEqual(model.route, .result)
+            XCTAssertFalse(model.canSend)
+            model.summary = "Agree on the waiting time"
+
+            let bytes = try XCTUnwrap(model.candidate?.combined["Team.md"])
+            let quote = String(decoding: bytes, as: UTF8.self)
+            let passage = RelatedPassage(
+                url: f.root.appendingPathComponent("Team.md"), bytes: bytes,
+                range: NSRange(0..<quote.utf16.count), quote: quote, heading: nil, metadata: "",
+                reason: .selection, score: 0)
+            let updated = "Keep this note for the whole team.\n"
+            model.preview(applying: .init(origin: .custom, edits: [.init(source: passage, replacement: updated)]))
+            try await settle(model)
+            XCTAssertEqual(model.candidate?.combined["Team.md"], Data(updated.utf8))
+            f.offline = false
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.readiness)
+            XCTAssertEqual(model.choices[decision.id], wording)
+            model.begin()
+            try await settle(model)
+            XCTAssertEqual(model.candidate?.combined["Team.md"], Data(updated.utf8))
+            XCTAssertTrue(f.submitted.isEmpty)
+            f.account += 1
+            model.start()
+            try await settle(model)
+            XCTAssertTrue(model.corrections.isEmpty)
+            XCTAssertNil(model.candidate)
+            XCTAssertFalse(model.canSend)
+        }
+
+        @MainActor func testDecisionsMadeOfflineSurviveRefreshOnlyForTheSameAccount() async throws {
+            let f = try fixture()
+            f.offline = true
+            let model = MergeReview(
+                pull: f.pull, root: f.root, grant: f.root, delivery: f.delivery())
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.failure)
+            XCTAssertNil(model.readiness)
+            let decision = try XCTUnwrap(model.outstanding.first)
+            model.show(decision)
+            XCTAssertNil(model.failure)
+            XCTAssertTrue(model.needsStatus, "The decision still offers a refresh")
+            let wording = "Wait for five complete minutes at or above 2%.\n"
+            model.choose(wording, for: decision)
+            try await settle(model)
+            XCTAssertEqual(model.route, .result)
+            XCTAssertFalse(model.canSend)
+            model.summary = "Agree on the waiting time"
+
+            // A second failed or stopped read must not lose them either.
+            model.start()
+            try await settle(model)
+            XCTAssertNil(model.readiness)
+            XCTAssertEqual(model.choices[decision.id], wording)
+            model.start()
+            model.cancel()
+            XCTAssertNil(model.plan)
+
+            f.offline = false
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.readiness)
+            XCTAssertFalse(model.needsStatus)
+            XCTAssertEqual(model.choices[decision.id], wording)
+            XCTAssertEqual(model.summary, "Agree on the waiting time")
+            model.begin()
+            try await settle(model)
+            XCTAssertTrue(model.canSend)
+            XCTAssertTrue(f.submitted.isEmpty)
+            XCTAssertEqual(model.choices[decision.id], wording)
+
+            // Offline work that follows one account never moves to another.
+            f.offline = true
+            model.start()
+            try await settle(model)
+            model.show(try XCTUnwrap(model.outstanding.first))
+            model.draft("Private draft", for: decision.id)
+            f.offline = false
+            f.account += 1
+            model.start()
+            try await settle(model)
+            XCTAssertNotNil(model.readiness)
+            XCTAssertTrue(model.choices.isEmpty)
+            XCTAssertTrue(model.drafts.isEmpty)
         }
 
         @MainActor func testReportRequiresFreshReviewAfterTargetChanges() async throws {
             let f = try fixture()
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let model = try await review(f, defaults: defaults)
+            let model = try await review(f)
             let decision = try XCTUnwrap(model.outstanding.first)
             model.begin()
             model.choose(decision.proposed, for: decision)

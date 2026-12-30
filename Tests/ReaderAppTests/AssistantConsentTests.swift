@@ -8,11 +8,10 @@
         private func request(
             _ provider: AssistantProvider = .codex, _ scope: AssistantConversation.Scope = .document,
             mode: AssistantPermission.Mode = .ask, question: Bool = true, focused: Bool = false,
-            expanding: Bool = false, writer: Bool = false, checked: AssistantProject? = nil
+            expanding: Bool = false, writer: Bool = false
         ) -> AssistantConsent.Request {
             let singleUse = AssistantConsent.requiresSingleUse(
-                scope: scope, mode: mode, focused: focused, expanding: expanding, writer: writer,
-                verifiedExploration: checked)
+                scope: scope, mode: mode, focused: focused, expanding: expanding, writer: writer)
             return AssistantConsent.Request(
                 installation: .init(provider: provider, executable: URL(fileURLWithPath: "/test-provider")),
                 mode: mode, scope: scope, singleUse: singleUse, ordinaryQuestion: question)
@@ -29,7 +28,7 @@
             XCTAssertEqual(consent.decision(for: request(focused: true)), .askOnce)
             XCTAssertEqual(consent.decision(for: request(expanding: true)), .askOnce)
             XCTAssertEqual(consent.decision(for: request(mode: .never)), .blocked)
-            XCTAssertEqual(consent.decision(for: request(mode: .connected, expanding: true)), .askOnce)
+            XCTAssertEqual(consent.decision(for: request(mode: .connected, expanding: true)), .allowed)
             consent.clear(.document)
             XCTAssertEqual(consent.decision(for: ordinary), .askChat)
         }
@@ -48,31 +47,19 @@
             XCTAssertEqual(consent.decision(for: other), .askChat)
         }
 
-        func testConnectedExemptsOnlyCheckedSavedExplorePassages() throws {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
-            let bytes = Data("Pin\nPrivate detail".utf8)
-            try bytes.write(to: url)
-            defer { try? FileManager.default.removeItem(at: url) }
-            let pin = AssistantPassage(url: url, bytes: bytes, range: NSRange(location: 0, length: 3))
-            let saved = try XCTUnwrap(AssistantProject(passages: [pin]))
-            let draft = try XCTUnwrap(AssistantProject(passages: [pin], pinnedRevision: "Draft"))
-            let file = try XCTUnwrap(AssistantProject([url]))
+        func testConnectedCoversUserRequestsWithoutGrantingOtherProvidersOrWideningLegacyAccess() {
             var consent = AssistantConsent()
-            XCTAssertEqual(consent.decision(for: request(.codex, .project, mode: .connected, checked: saved)), .allowed)
-            XCTAssertEqual(consent.decision(for: request(.codex, .project, mode: .always, checked: saved)), .askOnce)
-            for approval in [
-                request(.codex, .project, mode: .connected, checked: draft),
-                request(.codex, .project, mode: .connected, checked: file),
-                request(.codex, .project, mode: .connected),
-                request(.codex, .selection, mode: .connected, writer: true),
-                request(.codex, .notes, mode: .connected),
-                request(.codex, .checkpoint, mode: .connected),
-                request(.codex, .feedback, mode: .connected),
-            ] {
-                XCTAssertEqual(consent.decision(for: approval), .askOnce)
-                consent.confirmed(approval)
-                XCTAssertFalse(consent.contains(.codex, for: approval.scope))
+            for scope in [AssistantConversation.Scope.project, .selection, .notes, .checkpoint, .feedback, .draft] {
+                for mode in [AssistantPermission.Mode.ask, .always, .connected, .never] {
+                    let approval = request(.codex, scope, mode: mode, question: false, writer: true)
+                    let expected: AssistantConsent.Decision =
+                        mode == .never ? .blocked : mode == .connected ? .allowed : .askOnce
+                    XCTAssertEqual(consent.decision(for: approval), expected)
+                    consent.confirmed(approval)
+                    XCTAssertFalse(consent.contains(.codex, for: scope))
+                }
             }
+            XCTAssertEqual(consent.decision(for: request(.claude)), .askChat)
         }
     }
 #endif

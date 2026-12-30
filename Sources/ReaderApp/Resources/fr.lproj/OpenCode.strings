@@ -1,0 +1,10 @@
+"key" = "Clé API";
+"add" = "Ajouter une clé API…";
+"remove" = "Retirer la clé";
+"use" = "Utiliser pour cette session";
+"missing" = "Aucune clé API";
+"session" = "Clé ajoutée pour cette session";
+"guide" = "Modèles et tarifs";
+"cost" = "OpenCode facture séparément l’utilisation de l’API. OpenCode et le fournisseur du modèle choisi reçoivent le texte partagé.";
+"help" = "La clé reste en mémoire jusqu’à sa suppression ou à la fermeture de l’app. Choisissez un modèle avant l’envoi. L’ajout de la clé n’envoie rien.";
+"reconnect" = "Vérifiez votre clé API OpenCode et votre accès au modèle dans Réglages → Assistant.";

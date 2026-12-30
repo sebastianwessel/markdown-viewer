@@ -37,7 +37,6 @@
 "reply" = "رد…";
 "replyPrompt" = "الرد على سلسلة المراجعة في GitHub";
 "replyAs" = "الرد باسم ‎@%@";
-"cancelReply" = "إلغاء";
 "sendReply" = "إرسال الرد";
 "sendingReply" = "جارٍ إرسال الرد إلى GitHub…";
 "replySent" = "أُرسل الرد إلى GitHub.";

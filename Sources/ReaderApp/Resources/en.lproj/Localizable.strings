@@ -87,18 +87,14 @@
 "Go" = "Go";
 "Open Folder…" = "Open Folder…";
 "Open Folder" = "Open Folder";
-"Choose a Markdown document in Files." = "Choose a Markdown document in Files.";
 "changes.inline" = "Changes";
 "changes.current" = "Current";
 "changes.before" = "Previous";
-"changes.source" = "Markdown";
 "changes.previous" = "Previous change";
 "changes.next" = "Next change";
 "changes.list" = "Change list";
 
 "changes.only" = "Changed files";
-"comparison.title" = "Changes";
-"comparison.tooltip" = "Review changes since the last commit";
 "comparison.refresh" = "Refresh Changes";
 "comparison.loading" = "Finding changes…";
 "comparison.unavailable" = "Changes are unavailable for this document.";
@@ -112,7 +108,6 @@
 "comparison.removed" = "Removed";
 "comparison.modified" = "Changed";
 "comparison.renamed" = "Renamed";
-"comparison.sourceHunk" = "Section %d";
 "comparison.baseline" = "Latest change to this file";
 "comparison.position" = "Change %d of %d";
 "properties.yamlSource" = "YAML source";
@@ -125,12 +120,10 @@
 "changes.position" = "%d of %d";
 "toolbar.compare" = "Show Changes";
 "toolbar.hideChanges" = "Hide Changes";
-"toolbar.noRepository" = "Open a Markdown file in a Git repository to show changes.";
 "toolbar.originalUnavailable" = "An available Markdown file is required.";
 "toolbar.chooseDocument" = "Choose a document";
 "toolbar.chooseDocumentDetail" = "Open a Markdown file or create a new document.";
 "branchPicker.baseline" = "Comparison baseline";
-"branchPicker.view" = "Review view";
 "branchPicker.source" = "Reviewing %@";
 "branchPicker.detached" = "Detached HEAD";
 "branchPicker.workingCopy" = "Working copy on %@";

@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -15,8 +16,9 @@ final class AnnotationStateTests: XCTestCase {
         try source.write(to: url, atomically: true, encoding: .utf8)
         let reader = ReaderView()
         try reader.openDocument(at: url)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
-                              styleMask: [.titled], backing: .buffered, defer: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = reader
         defer { window.close() }
@@ -26,7 +28,6 @@ final class AnnotationStateTests: XCTestCase {
         review.load()
         review.confirmDeletion = { _, _, confirm in confirm() }
         review.openDocument(at: url)
-        let comment = review.makeCommentItem(identifier: .init("comment"))
         let menu = NSMenu()
         review.populateMenu(menu)
         XCTAssertNil(menu.item(withTitle: "Highlight Privately"))
@@ -34,16 +35,13 @@ final class AnnotationStateTests: XCTestCase {
         let delete = try XCTUnwrap(menu.items.first { $0.title == reviewString("Delete Annotation") })
         let store = ReviewStore(document: url)
 
-        XCTAssertFalse(comment.isEnabled)
         XCTAssertFalse(review.validateMenuItem(add))
         let selection = (reader.textView.string as NSString).range(of: "ridge")
         reader.textView.selectedRanges = [NSValue(range: NSRange(location: 1, length: 3)), NSValue(range: selection)]
         XCTAssertNil(reader.selectionActions?())
-        XCTAssertFalse(comment.isEnabled)
         XCTAssertFalse(review.validateMenuItem(add))
-        XCTAssertEqual(comment.toolTip, guidanceString("Select one continuous passage to comment."))
+        XCTAssertEqual(add.toolTip, guidanceString("Select one continuous passage to comment."))
         reader.textView.setSelectedRange(selection)
-        XCTAssertTrue(comment.isEnabled)
         XCTAssertTrue(review.validateMenuItem(add))
         // References saved by older versions stay private and navigable.
         let prior = try XCTUnwrap(ReviewCaptureContext(reader: reader, raw: source).capture())
@@ -62,9 +60,9 @@ final class AnnotationStateTests: XCTestCase {
 
         // A pending comparison cannot target a selection in the hidden reader.
         review.isComparisonActive = true
-        XCTAssertFalse(comment.isEnabled)
+        XCTAssertFalse(review.validateMenuItem(add))
         XCTAssertEqual(
-            comment.toolTip, reviewString("Select a passage in one revision. Use Side by Side for removed text."))
+            add.toolTip, reviewString("Select a passage in one revision. Use Side by Side for removed text."))
         XCTAssertFalse(review.validateMenuItem(add))
         XCTAssertFalse(review.validateMenuItem(delete))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(delete.action), to: delete.target, from: delete))
@@ -76,7 +74,7 @@ final class AnnotationStateTests: XCTestCase {
         review.comparisonContexts = [before]
         let oldRange = (source as NSString).range(of: "ridge")
         earlier.textView.setSelectedRange(oldRange)
-        XCTAssertTrue(comment.isEnabled)
+        XCTAssertTrue(review.validateMenuItem(add))
         let older = try XCTUnwrap(before.capture())
         try store.update { $0.append(older) }
         review.reload()
@@ -97,25 +95,24 @@ final class AnnotationStateTests: XCTestCase {
         review.comparisonContexts = [ReviewCaptureContext(reader: inline, raw: source, path: "Guide.md")]
         let combined = inline.textView.string as NSString
         inline.textView.setSelectedRange(combined.range(of: "Removed"))
-        XCTAssertFalse(comment.isEnabled)
+        XCTAssertFalse(review.validateMenuItem(add))
         inline.textView.setSelectedRange(NSRange(location: 0, length: combined.length))
-        XCTAssertFalse(comment.isEnabled)
+        XCTAssertFalse(review.validateMenuItem(add))
         inline.textView.setSelectedRange(combined.range(of: "ridge"))
-        XCTAssertTrue(comment.isEnabled)
+        XCTAssertTrue(review.validateMenuItem(add))
         XCTAssertEqual(inline.sourceRange(for: inline.textView.selectedRange()), saved.source?.range)
 
         review.comparisonContexts = []
         review.isComparisonActive = false
-        XCTAssertTrue(comment.isEnabled)
+        XCTAssertTrue(review.validateMenuItem(add))
         XCTAssertTrue(review.validateMenuItem(delete))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(delete.action), to: delete.target, from: delete))
         XCTAssertTrue(try store.load().isEmpty)
         let whitespace = (reader.textView.string as NSString).range(of: " ")
         reader.textView.setSelectedRange(whitespace)
-        XCTAssertFalse(comment.isEnabled)
         XCTAssertFalse(review.validateMenuItem(add))
         review.closeDocument()
-        XCTAssertFalse(comment.isEnabled)
+        XCTAssertFalse(review.validateMenuItem(add))
         var actions: [String] = []
         review.prepareReview = { actions.append("prepare") }
         review.checkChanges = { actions.append("check") }

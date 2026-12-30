@@ -5,7 +5,6 @@
 "scope" = "Check both versions";
 "scopeHint" = "Compare the saved revisions of the whole repository on this Mac.";
 "boundary" = "Should exactly %@ count?";
-"choiceHelp" = "You can revise this choice before sending.";
 "keepDraft" = "There’s already a draft or the conversation is unavailable. You can copy this message.";
 "copyDone" = "Message copied";
 "clean" = "No new issues found in the checked pages.";
@@ -75,4 +74,4 @@
 "copy" = "Copy message";
 "other" = "More than one version changed this passage.";
 "checkTogether" = "The combined pages need a look";
-"private" = "These choices stay on this Mac until you share them.";
+"private" = "Choices apply to this review only.";

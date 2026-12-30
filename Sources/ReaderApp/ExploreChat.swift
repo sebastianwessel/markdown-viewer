@@ -25,7 +25,6 @@ final class ExploreChat {
                 document: anchor.document, markdown: nil, diff: nil, selection: String(anchor.source[range]))
         else { return nil }
         assistant.services = services
-        assistant.requiresExploreSourcePreview = anchor.requiresSourcePreview
         guard
             let content = assistant.embedExploration(
                 selection, question: question,
@@ -38,7 +37,7 @@ final class ExploreChat {
                     // remain live. AssistantProject rechecks every member on disk.
                     guard !anchor.isDraft, !anchor.historical, owner.documentURL != nil,
                         let grant = owner.openedProjectRoot, owner.relatedDocumentRoot == root,
-                        root.pathComponents.starts(with: grant.pathComponents)
+                        root.isWithin(grant)
                     else { return false }
                     return true
                 })

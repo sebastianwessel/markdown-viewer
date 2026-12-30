@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -7,11 +8,13 @@ final class ReaderNavigationToolbarTests: XCTestCase {
     func testPathStaysWithinRootAndHandlesUnrelatedDocument() {
         let root = URL(fileURLWithPath: "/tmp/project", isDirectory: true)
         let document = root.appendingPathComponent("docs/guide.md")
-        XCTAssertEqual(ReaderNavigationToolbar.pathURLs(documentURL: document, rootURL: root).map(\.path),
-                       ["/tmp/project", "/tmp/project/docs", "/tmp/project/docs/guide.md"])
+        XCTAssertEqual(
+            ReaderNavigationToolbar.pathURLs(documentURL: document, rootURL: root).map(\.path),
+            ["/tmp/project", "/tmp/project/docs", "/tmp/project/docs/guide.md"])
         XCTAssertEqual(ReaderNavigationToolbar.pathURLs(documentURL: root, rootURL: root), [root.standardizedFileURL])
         let unrelated = URL(fileURLWithPath: "/tmp/project-other/guide.md")
-        XCTAssertEqual(ReaderNavigationToolbar.pathURLs(documentURL: unrelated, rootURL: root), [unrelated.standardizedFileURL])
+        XCTAssertEqual(
+            ReaderNavigationToolbar.pathURLs(documentURL: unrelated, rootURL: root), [unrelated.standardizedFileURL])
     }
 
     func testHistoryButtonsReflectStateAndDispatchActions() throws {
@@ -33,8 +36,9 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         var wentBack = false
         navigation.onBack = { wentBack = true }
         let root = URL(fileURLWithPath: "/tmp/project", isDirectory: true)
-        navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
-                          canGoBack: true, canGoForward: false)
+        navigation.update(
+            documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
+            canGoBack: true, canGoForward: false)
         XCTAssertEqual(buttons.map(\.isEnabled), [true, false])
         try activate(0)
         XCTAssertTrue(wentBack)
@@ -43,8 +47,9 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertFalse(wentBack)
         var wentForward = false
         navigation.onForward = { wentForward = true }
-        navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
-                          canGoBack: false, canGoForward: true)
+        navigation.update(
+            documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
+            canGoBack: false, canGoForward: true)
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
         try activate(1)
         XCTAssertTrue(wentForward)
@@ -160,7 +165,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(revealed?.path, document.deletingLastPathComponent().path)
         header.frame.size.width = 180
         header.layoutSubtreeIfNeeded()
-        let overflow = try XCTUnwrap(path.subviews.compactMap { $0 as? NSButton }.first { !$0.isHidden && $0.image != nil })
+        let overflow = try XCTUnwrap(
+            path.subviews.compactMap { $0 as? NSButton }.first { !$0.isHidden && $0.image != nil })
         XCTAssertTrue(overflow.frame.width > 0)
         let filename = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(filename.stringValue, names.last)

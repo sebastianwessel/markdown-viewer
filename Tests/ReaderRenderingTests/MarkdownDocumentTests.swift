@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class MarkdownDocumentTests: XCTestCase {
@@ -61,8 +62,9 @@ final class MarkdownDocumentTests: XCTestCase {
 
     @MainActor
     func testOutlineUsesImageDescriptionsWhileNavigationTargetsTheAttachment() throws {
-        let doc = try MarkdownDocument(source: "# ![Trail](https://example.org/map.png) guide",
-                                       directory: FileManager.default.temporaryDirectory)
+        let doc = try MarkdownDocument(
+            source: "# ![Trail](https://example.org/map.png) guide",
+            directory: FileManager.default.temporaryDirectory)
         XCTAssertEqual(doc.headings.map(\.title), ["Trail guide"])
         let range = try XCTUnwrap(doc.destinations["trail-guide"])
         XCTAssertEqual(doc.text.attributedSubstring(from: range).string, "\u{fffc} guide")
@@ -70,8 +72,9 @@ final class MarkdownDocumentTests: XCTestCase {
 
     @MainActor
     func testNativeTableAndDuplicateHeadings() throws {
-        let doc = try MarkdownDocument(source: "# Trail\n## **Map**\n## Map\n\n| Tile | Label |\n| --- | --- |\n| A | B |",
-                                       directory: FileManager.default.temporaryDirectory)
+        let doc = try MarkdownDocument(
+            source: "# Trail\n## **Map**\n## Map\n\n| Tile | Label |\n| --- | --- |\n| A | B |",
+            directory: FileManager.default.temporaryDirectory)
         XCTAssertEqual(doc.headings.map(\.id), ["trail", "map", "map-1"])
         let textView = NSTextView(usingTextLayoutManager: true)
         textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
@@ -91,8 +94,10 @@ final class MarkdownDocumentTests: XCTestCase {
             }
             return try XCTUnwrap(result)
         }
-        let first = try rect(of: "Tile"), second = try rect(of: "Label")
-        let lowerFirst = try rect(of: "A", last: true), lowerSecond = try rect(of: "B", last: true)
+        let first = try rect(of: "Tile")
+        let second = try rect(of: "Label")
+        let lowerFirst = try rect(of: "A", last: true)
+        let lowerSecond = try rect(of: "B", last: true)
         XCTAssertEqual(first.midY, second.midY, accuracy: 1)
         XCTAssertGreaterThan(second.minX, first.maxX)
         XCTAssertGreaterThan(lowerFirst.minY, first.minY)
@@ -100,5 +105,57 @@ final class MarkdownDocumentTests: XCTestCase {
         XCTAssertEqual(lowerSecond.minX, second.minX, accuracy: 1)
         let selected = doc.text.mutableString.range(of: "Label")
         XCTAssertEqual(doc.sourceRange(for: selected), (doc.source as NSString).range(of: "Label"))
+    }
+
+    @MainActor
+    func testTextAfterAnEmailAutolinkKeepsItsSourceAndExtensions() throws {
+        let source = """
+            Contact a@b.com for help with this. Ask a@b.com :tada: again[^1].
+
+            - Item é a@b.com in a list
+
+            | Name | Contact |
+            |---|---|
+            | One | a@b.com by mail |
+
+            [^1]: Write to a@b.com about notes.
+            """
+        let doc = try MarkdownDocument(source: source, directory: nil)
+        for text in ["help with this", "in a list", "by mail", "about notes"] {
+            let visible = doc.text.mutableString.range(of: text)
+            let origin = (source as NSString).range(of: text)
+            XCTAssertEqual(doc.sourceRange(for: visible), origin, text)
+            XCTAssertEqual(doc.displayRange(forSourceRange: origin), visible, text)
+        }
+        XCTAssertTrue(doc.text.string.contains("a@b.com 🎉 again1."))
+        XCTAssertNotNil(doc.destinations["footnote:1:ref:1"])
+    }
+
+    @MainActor
+    func testRawComparisonSeparatesRemovedTextAcrossLineEndings() throws {
+        for ending in ["\n", "\r\n", "\u{2028}"] {
+            let old = (0..<40).map { "Old line \($0)" }.joined(separator: ending + "Same" + ending)
+            let new = old.replacingOccurrences(of: "Old", with: "New")
+            let current = try MarkdownDocument(raw: new)
+            let changes = current.compareRaw(with: try MarkdownDocument(raw: old))
+            XCTAssertFalse(changes.isEmpty)
+            XCTAssertFalse(current.text.string.contains(ending + "\n"))
+        }
+    }
+
+    @MainActor
+    func testTextAfterAnEmailKeepsItsSourceOnWrappedLinesAndInEscapedCells() throws {
+        for source in [
+            "- item\n    contact me@x.org today **now**", "> - item\n>   contact me@x.org today **now**",
+            "| H | I |\n|---|---|\n| a\\|b me@x.org today | **now** |",
+        ] {
+            let doc = try MarkdownDocument(source: source, directory: nil)
+            for text in ["today", "now", "me@x.org"] {
+                let visible = doc.text.mutableString.range(of: text)
+                let origin = (source as NSString).range(of: text)
+                XCTAssertEqual(doc.sourceRange(for: visible), origin, source)
+                XCTAssertEqual(doc.displayRange(forSourceRange: origin), visible, source)
+            }
+        }
     }
 }

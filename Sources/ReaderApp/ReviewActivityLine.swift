@@ -14,7 +14,7 @@ struct ReviewActivityLine: View {
 
     var body: some View {
         HStack(spacing: ReaderChrome.gap) {
-            ProgressView().controlSize(.small).accessibilityHidden(true)
+            ProgressView().controlSize(.regular).accessibilityHidden(true)
             Text(verbatim: title).font(.callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if let cancel {

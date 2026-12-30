@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class GitHubMarkdownTests: XCTestCase {
@@ -101,15 +102,20 @@ final class GitHubMarkdownTests: XCTestCase {
     func testTopLevelGitHubAlertKindsAndLiteralExamples() throws {
         for kind in GitHubAlert.allCases {
             let marker = "[!\(kind.rawValue.uppercased())]"
-            let source = "> \(marker)\n> Important **body**.\n>\n> More detail.\n\n\(marker) outside\n\n> Ordinary \(marker)\n\n> > \(marker)\n> > Nested\n\n> \\" + marker + "\n> Escaped"
+            let source =
+                "> \(marker)\n> Important **body**.\n>\n> More detail.\n\n\(marker) outside\n\n> Ordinary \(marker)\n\n> > \(marker)\n> > Nested\n\n> \\"
+                + marker + "\n> Escaped"
             let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
             let value = doc.text.string as NSString
             XCTAssertTrue(value.contains(kind.title + "\nImportant body."), doc.text.string)
             let title = value.range(of: kind.title)
-            let color = try XCTUnwrap(doc.text.attribute(.foregroundColor, at: title.location, effectiveRange: nil) as? NSColor)
+            let color = try XCTUnwrap(
+                doc.text.attribute(.foregroundColor, at: title.location, effectiveRange: nil) as? NSColor)
             try assertContrast(color, on: .textBackgroundColor)
             let more = value.range(of: "More detail.")
-            XCTAssertEqual(doc.text.attribute(ReaderTextStyle.quoteTint, at: more.location, effectiveRange: nil) as? NSColor, kind.color)
+            XCTAssertEqual(
+                doc.text.attribute(ReaderTextStyle.quoteTint, at: more.location, effectiveRange: nil) as? NSColor,
+                kind.color)
             XCTAssertTrue(value.contains(marker + " outside"))
             XCTAssertTrue(value.contains("Ordinary " + marker))
             XCTAssertTrue(value.contains(marker + " Nested"))
@@ -119,24 +125,33 @@ final class GitHubMarkdownTests: XCTestCase {
     }
 
     @MainActor
+    func testInlineCodeWithThreeBackticksDoesNotHideFootnotes() throws {
+        let doc = try MarkdownDocument(
+            source: "```foo```\n\nText[^1]\n\n[^1]: Note", directory: FileManager.default.temporaryDirectory)
+        XCTAssertFalse(doc.text.string.contains("[^1]"), doc.text.string)
+        XCTAssertNotNil(doc.destinations["footnote:1"])
+    }
+
+    @MainActor
     func testFootnoteDefinitionsAfterBodyWithReferenceOrderFormattingAndBacklinks() throws {
         let source = #"""
-        # Start 🦊
-        First[^a], then[^b], repeat[^a]. Unknown[^c], escaped \[^a], and literal `[^b]`.
+            # Start 🦊
+            First[^a], then[^b], repeat[^a]. Unknown[^c], escaped \[^a], and literal `[^b]`.
 
-        [^b]: Single.
-        [^a]: An **important** note with [link](https://example.org).
-            Continuation 🦅.
+            [^b]: Single.
+            [^a]: An **important** note with [link](https://example.org).
+                Continuation 🦅.
 
-        # End
+            # End
 
-        ```txt
-        [^c]: inside fence
-        ```
-        """#.replacingOccurrences(of: "\n", with: "\r\n")
+            ```txt
+            [^c]: inside fence
+            ```
+            """#.replacingOccurrences(of: "\n", with: "\r\n")
         let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
         let text = doc.text.string as NSString
-        XCTAssertTrue(text.contains("First1, then2, repeat1. Unknown[^c], escaped [^a], and literal [^b]."), doc.text.string)
+        XCTAssertTrue(
+            text.contains("First1, then2, repeat1. Unknown[^c], escaped [^a], and literal [^b]."), doc.text.string)
         XCTAssertTrue(text.contains("1.\tAn important note with link. Continuation 🦅. ↩ ↩2\n2.\tSingle. ↩"))
         XCTAssertTrue(text.contains("[^c]: inside fence"))
         XCTAssertEqual(doc.headings.map(\.title), ["Start 🦊", "End"])
@@ -149,9 +164,11 @@ final class GitHubMarkdownTests: XCTestCase {
         XCTAssertGreaterThan(secondReference.location, first.location)
         let note = try XCTUnwrap(doc.destinations["footnote:1"])
         XCTAssertGreaterThan(note.location, try XCTUnwrap(doc.destinations["end"]).location)
-        XCTAssertEqual((doc.text.attribute(.link, at: first.location, effectiveRange: nil) as? URL)?.fragment, "footnote:1")
-        XCTAssertEqual((doc.text.attribute(.link, at: text.range(of: "↩2").location, effectiveRange: nil) as? URL)?.fragment,
-                       "footnote:1:ref:2")
+        XCTAssertEqual(
+            (doc.text.attribute(.link, at: first.location, effectiveRange: nil) as? URL)?.fragment, "footnote:1")
+        XCTAssertEqual(
+            (doc.text.attribute(.link, at: text.range(of: "↩2").location, effectiveRange: nil) as? URL)?.fragment,
+            "footnote:1:ref:2")
     }
 
     @MainActor
@@ -191,12 +208,15 @@ final class GitHubMarkdownTests: XCTestCase {
 
     @MainActor
     func testExtendedAutolinksKeepTargetsPunctuationAndUnicodeOffsets() throws {
-        let source = "🦊 Visit www.example.org/a, email person@example.org or see (https://example.org/a_(b)).\n\n`www.example.org/code`"
+        let source =
+            "🦊 Visit www.example.org/a, email person@example.org or see (https://example.org/a_(b)).\n\n`www.example.org/code`"
         let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
         let value = doc.text.string as NSString
-        for (spelling, target) in [("www.example.org/a", "http://www.example.org/a"),
-                                   ("person@example.org", "mailto:person@example.org"),
-                                   ("https://example.org/a_(b)", "https://example.org/a_(b)")] {
+        for (spelling, target) in [
+            ("www.example.org/a", "http://www.example.org/a"),
+            ("person@example.org", "mailto:person@example.org"),
+            ("https://example.org/a_(b)", "https://example.org/a_(b)"),
+        ] {
             let range = value.range(of: spelling)
             var linkSpan = NSRange()
             let link = doc.text.attribute(.link, at: range.location, effectiveRange: &linkSpan) as? URL
@@ -204,10 +224,12 @@ final class GitHubMarkdownTests: XCTestCase {
             XCTAssertEqual(range, linkSpan)
             XCTAssertEqual(doc.sourceRange(for: range), (source as NSString).range(of: spelling))
         }
-        XCTAssertNil(doc.text.attribute(.link, at: value.range(of: "www.example.org/code").location, effectiveRange: nil))
+        XCTAssertNil(
+            doc.text.attribute(.link, at: value.range(of: "www.example.org/code").location, effectiveRange: nil))
         let repeated = "---\nahref: www.example.org\n---\n\n[^a]: www.example.org\n\nwww.example.org"
         let duplicate = try MarkdownDocument(source: repeated, directory: FileManager.default.temporaryDirectory)
         let shown = duplicate.text.mutableString.range(of: "www.example.org", options: .backwards)
-        XCTAssertEqual(duplicate.sourceRange(for: shown), (repeated as NSString).range(of: "www.example.org", options: .backwards))
+        XCTAssertEqual(
+            duplicate.sourceRange(for: shown), (repeated as NSString).range(of: "www.example.org", options: .backwards))
     }
 }

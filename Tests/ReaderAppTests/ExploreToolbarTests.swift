@@ -5,14 +5,23 @@ import XCTest
 @testable import ReaderRendering
 
 @MainActor
-func exploreControl(_ owner: ReaderWindow) throws -> NSToolbarItem {
-    try XCTUnwrap(owner.window?.toolbar?.items.first { $0.itemIdentifier == ReaderToolbar.exploreID })
+func exploreControl(_ owner: ReaderWindow) throws -> NSMenuItem? {
+    let more = try XCTUnwrap(
+        owner.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
+    more.menu.delegate?.menuNeedsUpdate?(more.menu)
+    return more.menu.items.first { $0.action == #selector(ReaderWindow.toggleExploreInspector(_:)) }
+}
+
+@MainActor
+func assistantCommand(_ owner: ReaderWindow) throws -> NSMenuItem {
+    let menu = NSMenu()
+    owner.populateReviewMenu(menu)
+    return try XCTUnwrap(menu.item(withTitle: assistantString("Ask Assistant…")))
 }
 
 @MainActor
 func toggleExplore(_ owner: ReaderWindow) throws {
-    let item = try exploreControl(owner)
-    XCTAssertFalse(item.isHidden)
+    let item = try XCTUnwrap(exploreControl(owner))
     XCTAssertTrue(item.isEnabled)
     XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
     owner.window?.contentView?.layoutSubtreeIfNeeded()
@@ -32,8 +41,6 @@ final class ExploreToolbarTests: XCTestCase {
         let file = folder.appendingPathComponent("Venue.md")
         try Data("# Venue\n\n\(phrase)\n".utf8).write(to: file)
         let owner = try folderAccess ? ReaderWindow(root: folder, document: file) : ReaderWindow(url: file)
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
 
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
@@ -43,15 +50,8 @@ final class ExploreToolbarTests: XCTestCase {
         return owner
     }
 
-    private func picker(_ owner: ReaderWindow) throws -> NSToolbarItemGroup {
-        try XCTUnwrap(
-            owner.window?.toolbar?.items.first {
-                $0.itemIdentifier.rawValue == "compareDocument"
-            } as? NSToolbarItemGroup)
-    }
-
-    private func select(_ index: Int, in group: NSToolbarItemGroup) throws {
-        group.selectedIndex = index
+    private func select(_ index: Int, in group: NSSegmentedControl) throws {
+        group.selectedSegment = index
         let action = try XCTUnwrap(group.action)
         XCTAssertTrue(NSApp.sendAction(action, to: group.target, from: group))
     }
@@ -70,12 +70,12 @@ final class ExploreToolbarTests: XCTestCase {
         let owner = try reader(folderAccess: true)
         defer { owner.close() }
         let window = try XCTUnwrap(owner.window)
-        let group = try picker(owner)
+        let group = owner.fileBar.modes
         owner.reader.textView.setSelectedRange(NSRange(location: 0, length: 0))
-        XCTAssertTrue(try exploreControl(owner).isEnabled)
+        XCTAssertTrue(try XCTUnwrap(exploreControl(owner)).isEnabled)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertEqual(group.selectedSegment, 0)
         XCTAssertFalse(owner.relatedPassages.hasWorkspace)
         XCTAssertFalse(owner.relatedPassages.chat?.hasConversation == true)
         let list = try XCTUnwrap(owner.relatedPassages.list)
@@ -96,7 +96,7 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertTrue(owner.exploreActive)
         try toggleExplore(owner)
         XCTAssertFalse(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertEqual(group.selectedSegment, 0)
         XCTAssertFalse(owner.relatedPassages.hasWorkspace)
     }
 
@@ -106,16 +106,20 @@ final class ExploreToolbarTests: XCTestCase {
         let basic =
             [guidanceString("Read"), localized("Edit")]
             + (ReaderDistribution.current.supportsExternalTools ? [guidanceString("Compare")] : [])
-        XCTAssertEqual(try picker(owner).subitems.map(\.label), basic)
-        XCTAssertTrue(try exploreControl(owner).isHidden)
+        func names() -> [String] {
+            let modes = owner.fileBar.modes
+            return (0..<modes.segmentCount).compactMap { modes.image(forSegment: $0)?.accessibilityDescription }
+        }
+        XCTAssertEqual(names(), basic)
+        XCTAssertNil(try exploreControl(owner))
         owner.openedProjectRoot = try XCTUnwrap(owner.documentURL).deletingLastPathComponent()
         owner.folderAccessChanged()
-        XCTAssertEqual(try picker(owner).subitems.map(\.label), basic)
-        XCTAssertFalse(try exploreControl(owner).isHidden)
-        XCTAssertEqual(try picker(owner).selectedIndex, 0)
+        XCTAssertEqual(names(), basic)
+        XCTAssertNotNil(try exploreControl(owner))
+        XCTAssertEqual(owner.fileBar.modes.selectedSegment, 0)
         owner.openedProjectRoot = nil
-        XCTAssertTrue(try exploreControl(owner).isHidden)
-        XCTAssertEqual(try picker(owner).subitems.map(\.label), basic)
+        XCTAssertNil(try exploreControl(owner))
+        XCTAssertEqual(names(), basic)
         XCTAssertFalse(owner.exploreActive)
     }
 
@@ -132,13 +136,13 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertTrue(text.insertLiteral(draft, replacing: range))
         let selection = NSRange(try XCTUnwrap(text.string.range(of: draft)), in: text.string)
         text.setSelectedRange(selection)
-        let group = try picker(owner)
-        XCTAssertEqual(group.selectedIndex, 1)
+        let group = owner.fileBar.modes
+        XCTAssertEqual(group.selectedSegment, 1)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 1)
+        XCTAssertEqual(group.selectedSegment, 1)
         try toggleExplore(owner)
-        XCTAssertEqual(group.selectedIndex, 1)
+        XCTAssertEqual(group.selectedSegment, 1)
         XCTAssertFalse(owner.exploreActive)
         XCTAssertTrue(owner.writer === writer)
         XCTAssertTrue(writer.hasChanges)
@@ -155,7 +159,7 @@ final class ExploreToolbarTests: XCTestCase {
             try prepareExploreProvider(owner)
             owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
             let window = try XCTUnwrap(owner.window)
-            let modes = try picker(owner)
+            let modes = owner.fileBar.modes
             let text = owner.reader.textView
             text.setSelectedRange((text.string as NSString).range(of: phrase))
             XCTAssertTrue(window.makeFirstResponder(text))
@@ -239,12 +243,12 @@ final class ExploreToolbarTests: XCTestCase {
         let window = try XCTUnwrap(owner.window)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         split.splitViewItems.first?.isCollapsed = true
-        let group = try picker(owner)
-        XCTAssertEqual(group.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        let group = owner.fileBar.modes
+        XCTAssertEqual(group.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
         window.setContentSize(NSSize(width: 520, height: 620))
         window.contentView?.superview?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(group.controlRepresentation, .collapsed)
-        XCTAssertEqual(try exploreControl(owner).image?.accessibilityDescription, passageString("related"))
+        XCTAssertFalse(group.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(try XCTUnwrap(exploreControl(owner)).image?.accessibilityDescription, passageString("related"))
         try await captureExploreWindow(window, named: "explore-toolbar-minimum")
         window.setContentSize(NSSize(width: 1490, height: 820))
         window.contentView?.superview?.layoutSubtreeIfNeeded()
@@ -255,20 +259,18 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(text))
         owner.reader.finishSelection()
 
-        XCTAssertTrue(try exploreControl(owner).isEnabled)
-        XCTAssertEqual(try exploreControl(owner).toolTip, passageString("related"))
+        XCTAssertTrue(try XCTUnwrap(exploreControl(owner)).isEnabled)
+        XCTAssertEqual(try XCTUnwrap(exploreControl(owner)).title, passageString("related"))
         let toolbar = try XCTUnwrap(window.toolbar)
-        let assistant = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+        XCTAssertNil(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
         let find = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "findInDocument" })
         let destinations = try XCTUnwrap(
             toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
         XCTAssertFalse(destinations.isHidden)
-        XCTAssertFalse(assistant.isHidden)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertEqual(group.selectedSegment, 0)
         XCTAssertFalse(owner.comparison.isActive)
-        XCTAssertTrue(assistant.isHidden)
         XCTAssertFalse(find.isHidden)
         XCTAssertFalse(destinations.isHidden)
         XCTAssertEqual(destinations.selectedIndex, 0)
@@ -284,9 +286,9 @@ final class ExploreToolbarTests: XCTestCase {
         try checkSelectionInView()
         window.setContentSize(NSSize(width: 835, height: 620))
         window.contentView?.superview?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(group.controlRepresentation, .expanded)
-        XCTAssertTrue(group.subitems.allSatisfy { $0.image != nil && $0.title.isEmpty && !$0.label.isEmpty })
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertFalse(group.visibleRect.isEmpty)
+        XCTAssertEqual(group.image(forSegment: 1)?.accessibilityDescription, localized("Edit"))
+        XCTAssertEqual(group.selectedSegment, 0)
         try await captureExploreWindow(window, named: "explore-toolbar-compact")
         try checkSelectionInView()
         let titlebar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
@@ -298,33 +300,27 @@ final class ExploreToolbarTests: XCTestCase {
         let controls = mountedControls(titlebar)
         let modes = controls.compactMap { $0 as? NSSegmentedControl }
         XCTAssertFalse(modes.isEmpty)
-        let exploreLabel = try exploreControl(owner).label
-        let labels = [exploreLabel, reviewString("Add Comment")]
-        let actions = controls.filter { labels.contains($0.accessibilityLabel() ?? "") }
-        XCTAssertTrue(actions.contains { $0.accessibilityLabel() == exploreLabel })
-        for action in actions {
-            let frame = action.convert(action.bounds, to: titlebar)
-            for mode in modes {
-                let picker = mode.convert(mode.bounds, to: titlebar)
-                XCTAssertFalse(frame.intersects(picker), "\(action.accessibilityLabel() ?? "") \(frame) over \(picker)")
-            }
+        let removed = [passageString("close"), reviewString("Add Comment"), assistantString("Ask Assistant")]
+        XCTAssertFalse(controls.contains { removed.contains($0.accessibilityLabel() ?? "") })
+        let fileFrame = group.convert(group.bounds, to: titlebar)
+        for picker in modes {
+            XCTAssertFalse(picker.convert(picker.bounds, to: titlebar).intersects(fileFrame))
         }
         window.setContentSize(NSSize(width: 1490, height: 820))
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(group.controlRepresentation, .expanded)
-        XCTAssertEqual(try exploreControl(owner).label, passageString("close"))
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertFalse(group.visibleRect.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(exploreControl(owner)).title, passageString("close"))
+        XCTAssertEqual(group.selectedSegment, 0)
         try select(0, in: group)
         XCTAssertTrue(owner.exploreActive)
         try toggleExplore(owner)
         XCTAssertFalse(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertEqual(group.selectedSegment, 0)
         XCTAssertEqual(text.selectedRange(), range)
-        XCTAssertFalse(assistant.isHidden)
         XCTAssertEqual(destinations.selectedIndex, 0)
         XCTAssertTrue(owner.relatedPassages.hasWorkspace)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)
-        XCTAssertEqual(group.selectedIndex, 0)
+        XCTAssertEqual(group.selectedSegment, 0)
     }
 }

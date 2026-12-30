@@ -21,11 +21,6 @@ final class ReviewSheetSize {
         panel.setContentSize(preferred)
     }
 
-    /// The first choice can reveal a form below the choices.
-    func revealForm() {
-        needsFit = true
-    }
-
     fileprivate func fit(_ adjustment: CGFloat?) {
         guard needsFit, let adjustment, let panel, let view = panel.contentView else { return }
         needsFit = false

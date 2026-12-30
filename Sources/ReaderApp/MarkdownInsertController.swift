@@ -10,6 +10,7 @@ func insertString(_ key: String) -> String {
 enum MarkdownInsertController {
     enum Kind: String {
         case table = "Table"
+        case codeBlock = "Code Block"
         case mermaid = "Mermaid Diagram"
         case link = "Link"
         case image = "Image"
@@ -53,7 +54,9 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     let linkTitle = NSTextField()
     private var originalLink: MarkdownInsertLink?
     let preview = Preview()
-    let code = NSTextView()
+    let code = ReviewDraftTextView()
+    let language = NSTextField()
+    private var fence: EditableFence?
     var grid: InsertTableGrid?
     var templates: [String] = []
     var currentTemplate = 0
@@ -77,7 +80,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         form.alignment = .leading
         form.spacing = ReaderChrome.inset
         form.edgeInsets = ReviewSheetLayout.insets
-        let preferredWidth: CGFloat = kind == .mermaid ? 744 : (kind == .table ? 626 : 548)
+        let preferredWidth: CGFloat = kind == .mermaid ? 820 : (kind == .table || kind == .codeBlock ? 626 : 548)
         let width = min(preferredWidth, max(480, available.width - 32))
         form.widthAnchor.constraint(equalToConstant: width).isActive = true
         let heading = NSStackView(views: [title, NSView()])
@@ -97,10 +100,22 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             add(table.scroll)
             panel.initialFirstResponder = table.firstField
             editing = source != nil
-        case .mermaid:
-            let body = MarkdownInsertDiagram.selected(selected)
-            setUpDiagram(body ?? selected, heading: heading, height: min(260, bodyHeight))
-            editing = body != nil
+        case .mermaid, .codeBlock:
+            fence = EditableFence(selection)
+            let body = fence?.body ?? selection
+            if kind == .mermaid {
+                setUpTemplates(body, heading: heading)
+            } else {
+                language.stringValue = fence?.info ?? ""
+                language.placeholderString = insertString("Language")
+                language.setAccessibilityLabel(insertString("Language"))
+                language.usesSingleLineMode = true
+                language.widthAnchor.constraint(equalToConstant: 170).isActive = true
+                language.delegate = self
+                heading.addArrangedSubview(language)
+            }
+            setUpCode(kind == .mermaid ? templates[0] : body, height: min(370, bodyHeight))
+            editing = fence != nil
         case .image, .link:
             let link = MarkdownInsertLink.selected(selected, image: kind == .image)
             setUpLink(link, selection: selected, height: min(126, max(56, available.height - 262)))
@@ -120,7 +135,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         confirm.target = self
         confirm.action = #selector(submit)
         confirm.keyEquivalent = "\r"
-        if kind == .mermaid || kind == .table {
+        if kind == .mermaid || kind == .codeBlock || kind == .table {
             confirm.keyEquivalentModifierMask = [.command]
             confirm.toolTip = confirm.title + " (⌘↩)"
         }
@@ -214,10 +229,10 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         panel.makeFirstResponder(path == nil ? address : label)
     }
 
-    private func setUpDiagram(_ selection: String, heading: NSStackView, height: CGFloat) {
+    private func setUpTemplates(_ selection: String, heading: NSStackView) {
         let menu = NSPopUpButton()
         menu.setAccessibilityLabel(insertString("Template"))
-        if !selection.isEmpty {
+        if fence != nil || !selection.isEmpty {
             menu.addItem(withTitle: insertString("Selection"))
             templates.append(selection)
         }
@@ -229,32 +244,53 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         menu.action = #selector(selectTemplate)
         heading.addArrangedSubview(NSTextField(labelWithString: insertString("Template")))
         heading.addArrangedSubview(menu)
+    }
+
+    private func setUpCode(_ source: String, height: CGFloat) {
         let scroll = code.makeReviewScrollView()
         code.writingToolsBehavior = .none
         code.isAutomaticTextReplacementEnabled = false
         code.isContinuousSpellCheckingEnabled = false
         code.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        code.string = templates[0]
+        code.placeholder = insertString(kind == .mermaid ? "Mermaid Source" : "Code")
+        code.string = source
         code.delegate = self
-        code.setAccessibilityLabel(insertString("Mermaid Source"))
+        code.setAccessibilityLabel(code.placeholder)
+        panel.initialFirstResponder = code
+        guard kind == .mermaid else {
+            scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+            add(scroll)
+            return
+        }
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.setAccessibilityLabel(insertString("Diagram Preview"))
         preview.refreshDiagram = { [weak self] in self?.update() }
+        let labels = NSStackView(
+            views: [writingString("source"), gitHubReviewString("formatted")].map {
+                let label = NSTextField(labelWithString: $0)
+                label.font = .preferredFont(forTextStyle: .callout)
+                label.textColor = .secondaryLabelColor
+                return label
+            })
+        labels.distribution = .fillEqually
+        labels.spacing = ReaderChrome.inset
+        add(labels)
+        form.setCustomSpacing(ReaderChrome.gap, after: labels)
         let split = NSStackView(views: [scroll, preview])
+        split.detachesHiddenViews = false
         split.distribution = .fillEqually
         split.spacing = ReaderChrome.inset
         split.heightAnchor.constraint(equalToConstant: height).isActive = true
         scroll.heightAnchor.constraint(equalTo: split.heightAnchor).isActive = true
         preview.heightAnchor.constraint(equalTo: split.heightAnchor).isActive = true
         add(split)
-        panel.initialFirstResponder = code
     }
 
     @objc private func selectTemplate(_ menu: NSPopUpButton) {
         templates[currentTemplate] = code.string
         currentTemplate = menu.indexOfSelectedItem
         code.string = templates[currentTemplate]
-        code.undoManager?.removeAllActions()
+        code.resetDraftHistory()
         panel.makeFirstResponder(code)
         update()
     }
@@ -267,13 +303,19 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             link.address = address.stringValue
             link.title = linkTitle.stringValue
             return link.markdown
-        case .mermaid: return MarkdownInsertDiagram.markdown(code.string)
+        case .mermaid, .codeBlock:
+            let info = language.stringValue.trimmingCharacters(in: .whitespaces)
+            if let fence {
+                return fence.replacingBody(code.string, info: kind == .mermaid ? fence.info : info)
+            }
+            if kind == .mermaid { return MarkdownInsertDiagram.markdown(code.string) }
+            return code.string.isEmpty ? nil : EditableFence(newline: "\n").replacingBody(code.string, info: info)
         case .table: return grid?.source.markdown
         }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        if obj.object as? NSTextField === address { update() }
+        if obj.object as? NSTextField === address || obj.object as? NSTextField === language { update() }
     }
 
     func textDidChange(_ notification: Notification) { update() }
@@ -304,17 +346,41 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         confirm.setAccessibilityHelp(removesContent ? hint.stringValue : nil)
     }
 
+    private func highlight(_ view: NSTextView, language: String) {
+        guard let storage = view.textStorage, !view.hasMarkedText() else { return }
+        let range = NSRange(0..<storage.length)
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+            .foregroundColor: NSColor.labelColor,
+        ]
+        storage.beginEditing()
+        storage.setAttributes(base, range: range)
+        CodeHighlighter.highlight(storage, range: range, language: language)
+        storage.endEditing()
+        view.typingAttributes = base
+    }
+
     private func update() {
         rendering?.cancel()
         progress.indicate(nil)
-        preview.image = nil
-        confirm.isEnabled = source != nil
+        if kind != .mermaid { preview.image = nil }
+        let markdown = source
+        confirm.isEnabled = markdown != nil
+        if kind == .codeBlock || kind == .mermaid {
+            highlight(code, language: kind == .mermaid ? "mermaid" : language.stringValue)
+        }
+        if kind == .codeBlock {
+            let invalid = markdown == nil && !code.string.isEmpty
+            showHint(insertString(invalid ? "Check the language name." : "Press ⌘↩ to finish."), warning: invalid)
+            return
+        }
         if kind == .table {
             updateTableHint()
             return
         }
         if kind == .mermaid {
             guard confirm.isEnabled else {
+                preview.image = nil
                 showHint(insertString("Enter Mermaid source without code fences."), warning: true)
                 return
             }

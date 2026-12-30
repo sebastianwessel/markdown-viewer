@@ -1,8 +1,12 @@
 "related" = "Explorer";
 "exploreSelection" = "Explorer la sélection";
-"selectionHelp" = "Recherchez des passages liés et demandez une explication à votre assistant s’il est disponible. Pour consulter les sources au préalable, utilisez la boussole.";
+"selectionHelp" = "Interrogez l’assistant sur la sélection et les passages associés. Pour vérifier d’abord les sources, choisissez « Plus (…) → Explorer ».";
 "selectionOnlyHelp" = "Demandez à votre assistant d’expliquer uniquement le texte sélectionné. Les autres fichiers ne seront pas consultés.";
-"choosePassage" = "Sélectionnez du texte et cliquez sur « Explorer » à côté de la sélection pour trouver des passages liés.";
+"includeFolder" = "Inclure un dossier…";
+"explainWithFolder" = "Expliquer avec le dossier";
+"folderHelp" = "Choisissez un dossier contenant %@. Dans un nouvel onglet, l’assistant expliquera la sélection en tenant compte de la phrase entière et des passages pertinents du dossier.";
+"folderRequired" = "Choisissez un dossier de projet contenant %@.";
+"choosePassage" = "Sélectionnez du texte et choisissez « Explorer » à côté pour demander une explication. Pour vérifier d’abord les sources, choisissez « Plus (…) → Explorer ».";
 "impact" = "Examiner les répercussions";
 "linked" = "Lien dans ce fichier";
 "backlink" = "Lien vers cette page";
@@ -19,7 +23,7 @@
 "attach" = "Ajouter à l’Assistant";
 "excerpt" = "Passage d’origine";
 "localImpact" = "Vérifiez les passages associés avant de modifier le texte.";
-"capacity" = "Choisissez jusqu’à 12 passages. La taille totale des fichiers ne doit pas dépasser 512 Ko.";
+"capacity" = "La taille totale des fichiers ne doit pas dépasser 512 Ko.";
 "map" = "Carte des liens";
 "showMap" = "Afficher la carte des liens";
 "showList" = "Afficher la liste des passages";
@@ -51,3 +55,6 @@
 "sources" = "Sources";
 "backToChat" = "Retour au chat";
 "includedPassages" = "%ld passages";
+"selectionOnly" = "Ce passage seul";
+"restoreSources" = "Rétablir les sources";
+"reviewSource" = "Le Markdown contient plus que la sélection visible. Vérifiez la source avant de demander une explication.";

@@ -187,6 +187,8 @@
                 } else if review.receipt == nil {
                     Button(pullRequestString("refresh")) { review.start() }
                 }
+            } else if review.needsStatus {
+                Button(pullRequestString("refresh")) { review.start() }
             } else if review.plan == nil && !review.needsScope && review.receipt == nil {
                 Button(mergeText("scope")) { review.start() }
             }

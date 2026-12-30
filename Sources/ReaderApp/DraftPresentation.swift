@@ -42,7 +42,9 @@ final class DraftPresentation {
             comparison = nil
             view = reader
             surface = reader
+            reader.enablePropertiesHeader(title: localized("Document properties"))
             _ = try reader.showDocument(writer.editor.string, at: url)
+            reader.propertiesExpanded = writer.propertiesExpanded
         }
         let draftView = surface
         draftView.selectionRelated = { [weak owner] in owner?.relatedPassages.selectionAction() }
@@ -118,6 +120,10 @@ extension WritingWindow {
     private func display(_ next: DraftPresentation?, in sidebar: ContentsSidebar) {
         let position = capturePosition()
         draftOutline.disconnect()
+        if mode == .read, let presentation {
+            editor.style.expandHeader = presentation.surface.propertiesExpanded
+            editor.applyWritingStyle(textSize)
+        }
         presentation?.view.removeFromSuperview()
         presentation = next
         scroll.isHidden = next != nil

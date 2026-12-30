@@ -13,6 +13,18 @@ extension AppleAssistant.Availability {
     }
 }
 
+extension AssistantModel {
+    static func available(_ local: AppleAssistant.Availability, _ tools: [AssistantInstallation]) -> [Self] {
+        (local == .available ? [.onDevice] : []) + tools.map { .external($0.provider) }
+    }
+
+    /// A missing model must never route its draft to a different provider on rescan.
+    static func choose(from models: [Self], preferred: inout String?) -> Self? {
+        if preferred == nil { preferred = models.first?.preference }
+        return models.first { $0.preference == preferred }
+    }
+}
+
 /// Resolves the preferred recipient once at discovery, and never substitutes
 /// another recipient for an existing chat or a restored question.
 @MainActor
@@ -29,7 +41,6 @@ final class AssistantDestination {
     init(panel: AssistantPanel) { self.panel = panel }
 
     var scanning: Bool { discovery != nil }
-    var hasExternal: Bool { !installations.isEmpty }
     var hasModels: Bool { !models.isEmpty }
     var localHint: String { availability.hint }
 
@@ -41,8 +52,20 @@ final class AssistantDestination {
         #endif
     }
 
+    /// A new Console connection has no model yet. Nothing was rejected.
+    var awaitsFirstModel: Bool {
+        #if APP_STORE
+            return false
+        #else
+            return needsModelChoice && panel.modelPicker.options.model == nil
+        #endif
+    }
+
     func restore(_ preference: String?) { preferredModel = preference }
-    func cancel() { discovery?.cancel() }
+    func cancel() {
+        discovery?.cancel()
+        discovery = nil
+    }
 
     #if !APP_STORE
         var selected: AssistantInstallation? {
@@ -92,36 +115,20 @@ final class AssistantDestination {
     ) {
         guard !scanning else { return }
         let firstScan = panel.providers.numberOfItems == 0
-        #if !APP_STORE
-            // Capture the default before discovery. A change in Settings only affects new chats.
-            if firstScan, preferredModel == nil {
-                preferredModel = AssistantModel.preferred(in: defaults)
-                if exploring, preferredModel == AssistantModel.onDevice.preference {
-                    preferredModel = defaults.string(forKey: AssistantModel.lastUsedKey)
-                }
-            }
-        #endif
+        // A missing preference must leave the choice to the reader, even
+        // when a selection command is waiting for this first scan.
+        if firstScan, preferredModel == nil {
+            preferredModel = AssistantModel.preferred(in: defaults)
+        }
         discovery = Task { [weak self] in
             let (local, available) = await AssistantInstallation.scan(
-                availability: { exploring ? .unsupported : check() }, installations: discover)
+                availability: check, installations: discover)
             guard !Task.isCancelled, let self else { return }
             discovery = nil
             availability = local
             installations = available
-            models = (local == .available ? [.onDevice] : []) + available.map { .external($0.provider) }
-            if exploring, firstScan {
-                // A new exploration has no previous recipient. Never reroute a rescan.
-                if !models.contains(where: { $0.preference == self.preferredModel }) {
-                    preferredModel = models.first?.preference
-                }
-            }
-            // A missing model must never route its draft to a different provider on rescan.
-            if let preferredModel {
-                provider = models.first { $0.preference == preferredModel }
-            } else {
-                provider = models.first
-                preferredModel = provider?.preference
-            }
+            models = AssistantModel.available(local, available)
+            provider = AssistantModel.choose(from: models, preferred: &preferredModel)
             #if APP_STORE
                 copyOnly = !exploring && models.isEmpty
             #endif
@@ -129,12 +136,12 @@ final class AssistantDestination {
             menu.removeAllItems()
             menu.addItems(withTitles: models.map(\.title))
             for (idx, model) in models.enumerated() {
-                menu.item(at: idx)?.toolTip =
-                    available.first { $0.provider == model.externalProvider }?.executable.path ?? localHint
+                let path = available.first { $0.provider == model.externalProvider }?.executable?.path
+                menu.item(at: idx)?.toolTip = model == .onDevice ? localHint : path ?? model.title
             }
             menu.toolTip =
-                !exploring && (provider == .onDevice || models.isEmpty) ? localHint : assistantString("Assistant")
-            if !exploring, local != .available && !models.isEmpty {
+                provider == .onDevice || models.isEmpty ? localHint : assistantString("Assistant")
+            if local != .available && !models.isEmpty {
                 menu.autoenablesItems = false
                 menu.addItem(withTitle: AssistantModel.onDevice.title)
                 menu.lastItem?.isEnabled = false

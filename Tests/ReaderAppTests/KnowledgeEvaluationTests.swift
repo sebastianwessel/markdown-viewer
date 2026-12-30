@@ -35,6 +35,8 @@ final class KnowledgeEvaluationTests: XCTestCase {
         var useful = 0
         var allChecked = 0
         var answerable = 0
+        var multipleRequired = 0
+        var multipleCovered = 0
         var silent = 0
         var negatives = 0
         var correctAbstentions = 0
@@ -59,7 +61,12 @@ final class KnowledgeEvaluationTests: XCTestCase {
             } else {
                 answerable += 1
                 if selected.isEmpty { silent += 1 }
-                if selected.isSuperset(of: test.required) { allChecked += 1 }
+                let covered = selected.isSuperset(of: test.required)
+                if covered { allChecked += 1 }
+                if test.required.count > 1 {
+                    multipleRequired += 1
+                    if covered { multipleCovered += 1 }
+                }
             }
         }
 
@@ -70,13 +77,17 @@ final class KnowledgeEvaluationTests: XCTestCase {
             let p95 = sorted[Int(ceil(0.95 * Double(sorted.count))) - 1]
             print(
                 "Knowledge \(label) recall@20 \(recall)/\(required), checked precision \(useful)/\(checked), "
-                    + "fully covered \(allChecked)/\(answerable), unanswered positives \(silent), "
+                    + "fully covered \(allChecked)/\(answerable), "
+                    + "one passage \(allChecked - multipleCovered)/\(answerable - multipleRequired), "
+                    + "multiple passages \(multipleCovered)/\(multipleRequired), unanswered positives \(silent), "
                     + "negative abstentions \(correctAbstentions)/\(negatives), task pairs \(connected) of \(grouped) offered, "
                     + "ms p50 \(Int(p50.rounded())) p95 \(Int(p95.rounded()))")
         }
     }
 
-    private func evaluate(_ batch: [Case], in folder: URL, useLanguageModels: Bool, total: inout Results) throws {
+    private func evaluate(
+        _ batch: [Case], in folder: URL, useLanguageModels: Bool, total: inout Results, explore: inout Results
+    ) throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -136,6 +147,7 @@ final class KnowledgeEvaluationTests: XCTestCase {
             if !useLanguageModels { XCTAssertFalse(index.semantic) }
             let pin = index.selection(in: document, range: range, text: focus, bytes: bytes)
             let rows = [pin] + index.matches
+            let automatic = RelatedPassageIndex.exploreRows(in: rows)
             let selected = RelatedPassageIndex.suggestedRows(in: rows)
             let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000
             let warmStart = ProcessInfo.processInfo.systemUptime
@@ -145,8 +157,11 @@ final class KnowledgeEvaluationTests: XCTestCase {
             total.warm.append((ProcessInfo.processInfo.systemUptime - warmStart) * 1_000)
             XCTAssertEqual(try repeated.map(evidenceID), try rows.map(evidenceID))
             XCTAssertEqual(repeatedChoices, selected)
+            XCTAssertEqual(RelatedPassageIndex.exploreRows(in: repeated), automatic)
+            XCTAssertTrue(automatic.isSuperset(of: selected))
+            XCTAssertTrue(automatic.allSatisfy(rows.indices.contains))
+            XCTAssertFalse(automatic.contains(0))
             XCTAssertEqual(try evidenceID(pin), test.location)
-            XCTAssertLessThanOrEqual(selected.count, 3)
             let identifiers = try rows.map(evidenceID)
             XCTAssertTrue(selected.allSatisfy { rows.indices.contains($0) && $0 != 0 })
             let checked = Set(
@@ -157,6 +172,9 @@ final class KnowledgeEvaluationTests: XCTestCase {
                 semantic: index.semantic)
             let first = Set(identifiers.dropFirst().prefix(20))
             let group = groups[test.location] ?? []
+            let scope = Set(automatic.map { identifiers[$0] })
+            XCTAssertEqual(scope, test.required, "Explore sources for \(test.id)")
+            explore.add(test, first: first, selected: scope, group: group, elapsed: elapsed)
             total.add(test, first: first, selected: checked, group: group, elapsed: elapsed)
             scores.add(test, first: first, selected: checked, group: group, elapsed: elapsed)
             if checked != test.required || !first.isSuperset(of: test.required) {
@@ -188,12 +206,14 @@ final class KnowledgeEvaluationTests: XCTestCase {
         let libraries = Dictionary(grouping: cases, by: \.library)
         XCTAssertEqual(libraries.count, 6)
         var total = Results()
+        var explore = Results()
         for key in libraries.keys.sorted() {
             try evaluate(
                 try XCTUnwrap(libraries[key]), in: directory.appendingPathComponent(key),
-                useLanguageModels: useLanguageModels, total: &total)
+                useLanguageModels: useLanguageModels, total: &total, explore: &explore)
         }
         total.report(useLanguageModels ? "TOTAL" : "LEXICAL")
+        explore.report(useLanguageModels ? "EXPLORE" : "EXPLORE-LEXICAL")
         XCTAssertEqual(total.answerable, 48)
         XCTAssertEqual(total.required, 66)
         XCTAssertEqual(total.negatives, 12)

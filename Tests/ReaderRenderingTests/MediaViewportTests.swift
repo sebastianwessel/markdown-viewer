@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class MediaViewportTests: XCTestCase {
@@ -150,8 +151,9 @@ final class MediaViewportTests: XCTestCase {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let view = ReaderView()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
+            styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         try view.openDocument(at: examples.appendingPathComponent("Field-Notes.md"))
         view.layoutSubtreeIfNeeded()
@@ -168,7 +170,8 @@ final class MediaViewportTests: XCTestCase {
         for viewport in viewports {
             let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
             let point = canvas.convert(NSPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), to: view.superview)
-            XCTAssertTrue(view.hitTest(point) === canvas, "Expected the rendered diagram or image to receive pointer events.")
+            XCTAssertTrue(
+                view.hitTest(point) === canvas, "Expected the rendered diagram or image to receive pointer events.")
         }
     }
 
@@ -180,8 +183,9 @@ final class MediaViewportTests: XCTestCase {
         let view = ReaderView()
         view.onMedia = { _ in }
         view.onFullScreenMedia = { _ in }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
+            styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         try view.openDocument(at: examples.appendingPathComponent("Field-Notes.md"))
         view.layoutSubtreeIfNeeded()
@@ -189,7 +193,8 @@ final class MediaViewportTests: XCTestCase {
             view.cacheDisplay(in: view.bounds, to: bitmap)
         }
         func tree(_ element: NSAccessibilityProtocol) -> [NSAccessibilityProtocol] {
-            [element] + (element.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.flatMap(tree)
+            [element]
+                + (element.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.flatMap(tree)
         }
         let accessible = tree(window)
         XCTAssertTrue(accessible.contains { $0 as AnyObject === view.textView })
@@ -244,9 +249,11 @@ final class MediaViewportTests: XCTestCase {
         XCTAssertTrue(viewport.hitTest(center) === canvas)
         let initialFit = canvas.framing.imageRect
         func tracking(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.enterExitEvent(with: type, location: center, modifierFlags: [], timestamp: 0,
-                                                 windowNumber: window.windowNumber, context: nil,
-                                                 eventNumber: 1, trackingNumber: 1, userData: nil))
+            try XCTUnwrap(
+                NSEvent.enterExitEvent(
+                    with: type, location: center, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, trackingNumber: 1, userData: nil))
         }
         viewport.mouseEntered(with: try tracking(.mouseEntered))
         XCTAssertFalse(tray.isHidden)
@@ -273,9 +280,11 @@ final class MediaViewportTests: XCTestCase {
         window.firstResponder?.keyDown(with: down)
         XCTAssertGreaterThan(canvas.framing.imageRect.minY, manualRect.minY)
         XCTAssertFalse(tray.isHidden)
-        let plus = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                  windowNumber: window.windowNumber, context: nil, characters: "+",
-                                                  charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 24))
+        let plus = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "+",
+                charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 24))
         canvas.keyDown(with: plus)
         XCTAssertFalse(tray.isHidden)
         XCTAssertGreaterThan(canvas.framing.imageRect.width, manualRect.width)
@@ -330,8 +339,9 @@ final class MediaViewportTests: XCTestCase {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let view = ReaderView()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 360),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 360),
+            styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         try view.openDocument(at: examples.appendingPathComponent("Field-Notes.md"))
         func updateLayout() {
@@ -378,8 +388,9 @@ final class MediaViewportTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.copyItem(at: examples.appendingPathComponent("Assets/Trail profile.svg"),
-                                         to: directory.appendingPathComponent("trail.svg"))
+        try FileManager.default.copyItem(
+            at: examples.appendingPathComponent("Assets/Trail profile.svg"),
+            to: directory.appendingPathComponent("trail.svg"))
         let file = directory.appendingPathComponent("linked.md")
         try "[![Trail](trail.svg)](https://example.org)".write(to: file, atomically: true, encoding: .utf8)
         view.allowsMediaInspection = true

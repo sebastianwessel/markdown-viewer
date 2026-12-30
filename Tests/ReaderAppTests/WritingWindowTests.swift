@@ -174,7 +174,7 @@ final class WritingWindowTests: XCTestCase {
         XCTAssertEqual(editor.string, source)
         editor.undoManager?.redo()
         XCTAssertEqual(editor.string, formatted)
-        XCTAssertTrue(window.toolbar?.items.contains { $0.itemIdentifier.rawValue == "saveMarkdown" } == true)
+        XCTAssertFalse(owner.fileBar.save.isHiddenOrHasHiddenAncestor)
     }
 
     func testEditingSelectionAndSaveRefreshesReader() async throws {

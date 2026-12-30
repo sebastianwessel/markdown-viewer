@@ -337,11 +337,9 @@
                             back.fixedSize()
                             back.labelStyle(.iconOnly).help(localized("Back", table: "ReviewWorkspace"))
                         }
-                        if let question = inspection.question, inspection.source == nil {
-                            Button(assistantString("Copy Question"), systemImage: "doc.on.doc") {
-                                inspection.copy(question)
-                            }.buttonStyle(.borderedProminent).disabled(composing || !inspection.canCopy)
-                        } else if inspection.source == nil, inspection.result != nil || inspection.canRetry {
+                        if inspection.question == nil, inspection.source == nil,
+                            inspection.result != nil || inspection.canRetry
+                        {
                             let title = pullRequestString(inspection.canRetry ? "retry" : "refresh")
                             Button(title, systemImage: "arrow.clockwise") {
                                 inspection.compare(selected)
@@ -357,6 +355,12 @@
                     } else {
                         Button(gitHubReviewString("Done"), action: close)
                             .keyboardShortcut(.cancelAction)
+                        if !inspection.stale, let question = inspection.question, inspection.source == nil {
+                            Button(assistantString("Copy Question"), systemImage: "doc.on.doc") {
+                                inspection.copy(question)
+                            }.buttonStyle(.borderedProminent).disabled(composing || !inspection.canCopy)
+                                .keyboardShortcut(.return, modifiers: .command)
+                        }
                     }
                 }
             }

@@ -102,6 +102,98 @@ final class PullReviewReportTests: XCTestCase {
         return try XCTUnwrap(editor(host))
     }
 
+    func testValueChangesAreReadTogetherAndAnUnreadableFileAsksForInspection() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let git = GitInspection()
+        func run(_ arguments: String...) throws -> String {
+            let data = try git.run(
+                ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"] + arguments, in: root)
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+        let paths = (0..<12).map { "Step \($0).md" }
+        func write(_ value: Int) throws {
+            for path in paths {
+                try Data("# Export\n\nSet the export timeout to \(value) seconds.\n".utf8)
+                    .write(to: root.appendingPathComponent(path))
+            }
+            try Data([0xff, UInt8(value)]).write(to: root.appendingPathComponent("Broken.md"))
+        }
+        _ = try run("init", "-q")
+        try write(10)
+        _ = try run("add", ".")
+        _ = try run("commit", "-qm", "Start")
+        let base = try run("rev-parse", "HEAD")
+        try write(20)
+        _ = try run("mv", "Step 11.md", "Moved.md")
+        _ = try run("commit", "-qam", "Change")
+        let head = try run("rev-parse", "HEAD")
+        var changes = (paths.dropLast() + ["Broken.md"]).map {
+            GitChange(root: root, path: $0, oldPath: nil, status: .modified)
+        }
+        changes.append(GitChange(root: root, path: "Moved.md", oldPath: "Step 11.md", status: .renamed))
+        let snapshot = GitSnapshot(
+            change: changes[0], changes: changes, baseCommit: base, currentCommit: head, old: nil, new: nil, diff: "")
+        let report = PullReviewReport(
+            pull: report().pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
+        let counted = try CountingGit(in: root)
+        await report.loadValueChanges(using: counted.git)
+        XCTAssertNil(report.valueChanges[changes[0].path], "The open file is summarized separately")
+        XCTAssertEqual(report.valueChanges["Broken.md"], [summaryString("inspect")])
+        for path in paths[1..<11] + ["Moved.md"] {
+            XCTAssertEqual(
+                report.valueChanges[path], ["Set the export timeout to 10 → 20 seconds."], path)
+        }
+        // Two trees and two batch reads, then the strict attempt at the unreadable file.
+        XCTAssertLessThanOrEqual(try counted.launches(), 8)
+        let first = try counted.launches()
+        await report.loadValueChanges(using: counted.git)
+        XCTAssertEqual(try counted.launches(), first, "Reopening the overview reads nothing again")
+    }
+
+    func testConversationFooterFollowsTheReplyShortcutsWithoutSending() async throws {
+        _ = NSApplication.shared
+        let report = report()
+        var list = try comments(report, [])
+        list.conversation = PullConversation(comments: [], reviews: [])
+        report.update(list, failed: false)
+        report.drafts.general = "Please confirm Friday."
+        report.browsing.composing = true
+        let host = NSHostingView(
+            rootView: PullConversationView(
+                report: report, drafts: report.drafts, list: list, messages: [], ask: nil, refresh: {}))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        let editor = try await mountedComposer(in: host)
+        for _ in 0..<100 where window.firstResponder !== editor.textView {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(window.firstResponder === editor.textView)
+        func press(_ characters: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags) async throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            XCTAssertTrue(window.performKeyEquivalent(with: event))
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        try await press("\r", code: 36, [.command])
+        XCTAssertNil(editor.window, "Command-Return opens the preview")
+        XCTAssertTrue(report.browsing.composing)
+        XCTAssertFalse(report.sending)
+        try await captureExploreWindow(window, named: "conversation-footer")
+        try await press("\u{1b}", code: 53, [])
+        XCTAssertFalse(report.browsing.composing)
+        XCTAssertEqual(report.drafts.general, "Please confirm Friday.", "Cancel keeps the draft")
+    }
+
     func testConversationUsesLiveAndSourceWithoutSending() async throws {
         _ = NSApplication.shared
         let report = report()

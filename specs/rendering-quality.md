@@ -10,22 +10,34 @@ Live and Source edit the **same Markdown string**. Live can hide punctuation and
 
 | Feature | Read | Live | Source and authoring |
 |---|---|---|---|
-| Headings, paragraphs, emphasis, strike and inline code | Styled text and navigable headings | Heading sizes and inline styles | Heading levels, bold, italic, strike and code commands. Check the draft outline. |
-| Ordered, unordered and task lists | Nested markers and task state | Editable prefixes and task markers | List commands and ⌘Return to toggle the task on the current line |
+| Headings and paragraphs | Navigable headings and reflowed prose | Shared column and heading metrics, folded Setext underline. Original line breaks stay editable. | Choose a heading level, type in the heading or edit its underline. Check Outline. |
+| Emphasis, strong and strike | Formatted spans | Same text attributes, hidden delimiters at rest | Select words and use the floating bar or Format. Move inside the markers to reveal them. |
+| Inline code | Monospaced text on a tinted background | Same face and background, including padded backtick delimiters | Edit inside the span or toggle Inline Code. Check multiple backticks, literal aliases and escaped pipes. |
+| Ordered, unordered and task lists | Nested markers and task state independent of authored strikethrough | Click a checkbox to finish or reopen a task. Focus the marker to edit its spelling. | Use ⌘Return for one task or consecutive selected tasks. Format the labels together. |
 | Quotes and thematic breaks | Quote rails and separators | Rail for quotes and a line for a standalone break | Quote and divider commands. A divider inserts `***` between blank lines. |
 | GitHub alerts | Localized label, symbol and colored rail for Note, Tip, Important, Warning and Caution | Same five labels on recognized top-level quotes. Focus the heading to edit the marker. | Create or change a kind, convert to a quote or remove quote markup. Fenced examples stay literal. |
 | Links and automatic links | Follow a target or heading | Hover to inspect a target, click to edit | Insert or edit a link. Check escaped punctuation and relative paths. |
 | Tables | Formatted rows and cells | Aligned top-level cells where space permits, editable pipes otherwise | Table sheet, cell navigation and literal alignment row |
-| Fenced and indented code | Code blocks with highlighting for recognized hints such as TypeScript and TSX | Editable code with the same highlighter | Code block command. Unknown hints retain the original text. |
-| Footnotes | Numbered references, definitions and return links | Raised resolved references with definition tooltips | Insert a fresh numeric reference and its definition together. Edit either in place. |
+| Fenced and indented code | Code blocks with highlighting for recognized hints such as TypeScript and TSX | Editable code with the same highlighter | The code sheet has one highlighted field. Unknown hints retain the original text. |
+| Footnotes | Numbered references, definitions and return links | Raised numbers with definition tooltips and definitions in source order | Insert a fresh numeric reference and its definition together. Edit either in place. |
 | Inline HTML | Supported text styles including keyboard, insertion, superscript and subscript | Matching simple pairs styled in place | Commands for `kbd`, `ins`, `sup` and `sub`. Keep arbitrary HTML inert. |
-| Details and summary | Expand or collapse the disclosure | Inserted structure shows a styled summary and an editable body | Wrap selected Markdown with Collapsible Section and replace the selected summary |
-| Images, pictures and SVG | Local media, allowed remote images and fallback labels under the media policy | Edit the image description and inspect the target | Insert an image. Check the actual artwork and light or dark picture choice in Read. |
-| Mermaid | Supported diagrams, diagnostics and source fallback | Editable fenced source | Insert a diagram or edit the fence. Check layout in Read. |
+| Details and summary | Expand or collapse the disclosure | Simple summaries including open sections are styled. Keep the body expanded for editing. | Wrap selected Markdown with Collapsible Section and replace the selected summary |
+| Markdown images, SVG and badges | View and inspect artwork or follow a surrounding link | Local artwork, existing remote pixels or a fallback label. No new downloads. | Click an inline image to edit its description, destination and title. Keep the surrounding link. |
+| References and HTML images | Resolve references and choose local picture variants | Show resolved artwork and respect explicit HTML sizes where supported | Click to select the original markup. Edit the shared destination at its definition. |
+| Mermaid | Supported diagrams, diagnostics and source fallback | Render supported standalone diagrams outside the selection | Click the diagram for highlighted source beside the live preview. |
 | Math | Selectable TeX for recognized expressions | Edit the expression as text | Inline Math command. Check display delimiters and literal prices against the math fixture. |
-| Front matter, comments and emoji | Recognized properties, hidden comments and supported emoji aliases | Preserve editable metadata, comments and alias spelling | Edit the original syntax directly |
+| YAML front matter | Document properties disclosure | Same disclosure and syntax colors | Expand to edit. Source shows the entire header. |
+| HTML comments | Hidden from reading | Fold complete comments. Unfinished markup stays editable. | Move inside the syntax or open Source. |
+| Emoji aliases and entities | Resolved in ordinary prose | Render recognized aliases and entities, retaining source offsets | Move into an alias to edit its spelling. Keep code examples literal. |
 
 Use `MarkdownDocument`, `GitHubMarkdown` and `ReaderHTML` to trace reading behavior. `MarkdownWritingStyle` and `MarkdownWritingBlocks` own editor presentation. `MarkdownWritingInput` and its extensions own text changes. GitHub-hosted features such as issue lookups and specialized [map and 3D rendering](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) are outside this comparison.
+
+## Parity check plan
+
+1. **Compare at rest.** Use the same file, column width, appearance and text size. Compare the first heading, wrapping, marker positions and baseline of text after media. Confirm controls have a real hit target and a keyboard path.
+2. **Change one element.** Use the action in the matrix, then cancel or undo. Compare the Markdown byte for byte, including escapes, surrounding links and line endings. Repeat after typing before the element, narrowing the window and changing appearance.
+3. **Check the boundaries.** Open inaccessible, missing and remote media, nested examples, unmatched delimiters and long tables. A preview must never consume neighboring text. Switch to Source for the full file and back to Live without losing the selection.
+4. **Review differences.** Live keeps footnote definitions at the authored location, details open and source line breaks intact. Read can reflow paragraphs, move notes to the end and collapse sections. Complex HTML, nested fences, table cells with embedded breaks and multi-line inline syntax still need visual comparison. Preserve literal text wherever source boundaries are uncertain.
 
 ## Corpus
 
@@ -47,7 +59,7 @@ The dimensions and text sizes below reproduce earlier tests. Check that the same
 From the repository root, use the locked dependency versions.
 
 ```sh
-xcrun swift test --force-resolved-versions --filter 'RenderingCorpusTests|RenderingSurfaceTests|GitHubMarkdownTests|ReaderHTMLTests|SVGRenderingTests|WritingWindowTests|WritingExtensionTests|WritingNoteTrackerTests|MarkdownInsertTests|MarkdownWriting.*Tests|MarkdownLiveTests|RawCodeHighlightTests|MermaidGeometryTests|FlowchartLayoutTests'
+xcrun swift test --force-resolved-versions --enable-code-coverage --filter 'RenderingCorpusTests|RenderingSurfaceTests|GitHubMarkdownTests|ReaderHTMLTests|SVGRenderingTests|WritingWindowTests|WritingExtensionTests|WritingInlineTests|LiveParityTests|ExploreAnchorTests|ReaderSelectionActionsTests|MarkdownBlockTests|WritingNoteTrackerTests|MarkdownInsertTests|MarkdownWriting.*Tests|MarkdownLiveTests|RawCodeHighlightTests|MermaidGeometryTests|FlowchartLayoutTests'
 ```
 
 - **Read and print.** Use 320 pt width and 24 pt body text in Aqua and Dark Aqua. Check selection, note anchors and assistant highlights, then save an A4 PDF. Check searchable text, the light picture variant, blocked image labels and the source of invalid diagrams. Inspect page breaks and clipping visually too.

@@ -29,16 +29,19 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     }
 
     // One source of titles, shortcuts and actions across Format, Insert and slash completion.
-    static let inline = [
+    static let selectionFormats = [
         Choice("bold", "bold", .format(.bold), keyEquivalent: "b"),
         Choice("italic", "italic", .format(.italic), keyEquivalent: "i"),
         Choice("strike", "strikethrough", .format(.strike)),
         Choice("code", "chevron.left.forwardslash.chevron.right", .format(.code)),
-        Choice("underline", "underline", .format(.inlineTag("ins"))),
-        Choice("superscript", "textformat.superscript", .format(.inlineTag("sup"))),
-        Choice("subscript", "textformat.subscript", .format(.inlineTag("sub"))),
-        Choice("keyboard", "keyboard", .format(.inlineTag("kbd"))),
     ]
+    static let inline =
+        selectionFormats + [
+            Choice("underline", "underline", .format(.inlineTag("ins"))),
+            Choice("superscript", "textformat.superscript", .format(.inlineTag("sup"))),
+            Choice("subscript", "textformat.subscript", .format(.inlineTag("sub"))),
+            Choice("keyboard", "keyboard", .format(.inlineTag("kbd"))),
+        ]
     static let blocks = [
         Choice("heading", "textformat.size", .format(.heading(1))),
         Choice("bullet", "list.bullet", .format(.bullet)),
@@ -143,12 +146,7 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     private func select(_ row: Int) {
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         table.scrollRowToVisible(row)
-        NSAccessibility.post(
-            element: table, notification: .announcementRequested,
-            userInfo: [
-                .announcement: choices[row].title,
-                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        NSAccessibility.announce(choices[row].title, from: table)
     }
 
     func move(_ step: Int) {

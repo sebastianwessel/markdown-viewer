@@ -1,8 +1,12 @@
 "related" = "Esplora";
 "exploreSelection" = "Esplora selezione";
-"selectionHelp" = "Cerca i passaggi correlati e chiedi una spiegazione al tuo assistente, se disponibile. Usa la bussola per controllare prima le fonti.";
+"selectionHelp" = "Chiedi all’assistente di spiegare la selezione e i passaggi correlati. Per controllare prima le fonti, scegli «Altro (…) → Esplora».";
 "selectionOnlyHelp" = "Chiedi all’assistente di spiegare solo il testo selezionato. Non verranno esaminati altri file.";
-"choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per trovare passaggi correlati.";
+"includeFolder" = "Includi cartella…";
+"explainWithFolder" = "Spiega con la cartella";
+"folderHelp" = "Scegli una cartella che contiene %@. In un nuovo pannello, l’assistente spiegherà la selezione considerando la frase intera e i passaggi pertinenti della cartella.";
+"folderRequired" = "Scegli una cartella di progetto che contiene %@.";
+"choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per chiedere una spiegazione. Per controllare prima le fonti, scegli «Altro (…) → Esplora».";
 "impact" = "Valuta l’impatto";
 "linked" = "Link in questo file";
 "backlink" = "Link a questa pagina";
@@ -19,7 +23,7 @@
 "attach" = "Aggiungi all’Assistente";
 "excerpt" = "Passaggio originale";
 "localImpact" = "Controlla i passaggi correlati prima di modificare.";
-"capacity" = "Scegli fino a 12 passaggi. I file non devono superare 512 KB in totale.";
+"capacity" = "I file non devono superare 512 KB in totale.";
 "map" = "Mappa dei collegamenti";
 "showMap" = "Mostra la mappa dei collegamenti";
 "showList" = "Mostra l’elenco dei passaggi";
@@ -51,3 +55,6 @@
 "sources" = "Fonti";
 "backToChat" = "Torna alla chat";
 "includedPassages" = "%ld passaggi";
+"selectionOnly" = "Solo questo passaggio";
+"restoreSources" = "Ripristina fonti";
+"reviewSource" = "Il Markdown contiene più della selezione visibile. Controlla la fonte prima di chiedere la spiegazione.";

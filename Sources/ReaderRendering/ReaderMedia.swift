@@ -7,6 +7,11 @@ public struct ReaderMedia {
     let diagram: DiagramArtwork?
     let appearanceImages: [Bool: NSImage]
 
+    /// Keep a standalone illustration at the same scale in Read and Live.
+    package static func illustrationHeight(for size: CGSize, width: CGFloat) -> CGFloat {
+        min(420, max(64, width * size.height / size.width))
+    }
+
     package static func isMermaidFile(_ url: URL) -> Bool {
         ["mmd", "mermaid"].contains(url.pathExtension.lowercased())
     }
@@ -14,9 +19,7 @@ public struct ReaderMedia {
     @MainActor
     package static func mermaid(_ source: String, filename: String, appearance: NSAppearance) throws -> ReaderMedia {
         let diagram = try DiagramArtwork(source: source, appearance: appearance)
-        guard let image = diagram.image(for: appearance) else {
-            throw MermaidRenderingError(message: diagramString("draw"))
-        }
+        let image = try diagram.requiredImage(for: appearance)
         // The inspector titles the window with the first line and exposes the full description to VoiceOver.
         return ReaderMedia(title: filename + "\n" + diagram.accessibilityDescription, image: image, diagram: diagram)
     }
@@ -42,21 +45,60 @@ public struct ReaderMedia {
 /// when a window actually displays the diagram in the other appearance.
 @MainActor
 final class DiagramArtwork {
-    private let renderer: MermaidRenderer
-    var warnings: [MermaidRenderingError] { renderer.warnings }
-    var accessibilityDescription: String { renderer.accessibilityDescription }
-    private var variants: [Bool: NSImage]
+    /// Parsing, layout and PDFs of recently shown sources. Reloads, history and
+    /// comparisons often present the same diagram again.
+    @MainActor
+    final class Drawing {
+        fileprivate let renderer: MermaidRenderer
+        private var variants: [Bool: NSImage] = [:]
 
-    init(source: String, appearance: NSAppearance) throws {
-        renderer = try MermaidRenderer(source)
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        variants = [dark: try renderer.image(dark: dark)]
+        fileprivate init(_ source: String) throws { renderer = try MermaidRenderer(source) }
+
+        fileprivate func image(dark: Bool) throws -> NSImage {
+            if let image = variants[dark] { return image }
+            let image = try renderer.image(dark: dark)
+            variants[dark] = image
+            return image
+        }
     }
 
-    func image(for appearance: NSAppearance) -> NSImage? {
+    private static let drawings: NSCache<NSString, Drawing> = {
+        let cache = NSCache<NSString, Drawing>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 1024 * 1024
+        return cache
+    }()
+
+    let drawing: Drawing
+    var warnings: [MermaidRenderingError] { drawing.renderer.warnings }
+    var accessibilityDescription: String { drawing.renderer.accessibilityDescription }
+    /// An attachment labels its own image, so never share one between views.
+    private var variants: [Bool: NSImage] = [:]
+
+    init(source: String, appearance: NSAppearance) throws {
+        // The palette includes the system accent color.
+        var accent: NSColor?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+        }
+        let key = "\(accent?.description ?? "")\n\(source)" as NSString
+        if let known = Self.drawings.object(forKey: key) {
+            drawing = known
+        } else {
+            drawing = try Drawing(source)
+        }
+        _ = try requiredImage(for: appearance)
+        Self.drawings.setObject(drawing, forKey: key, cost: source.utf8.count)
+    }
+
+    func image(for appearance: NSAppearance) -> NSImage? { try? requiredImage(for: appearance) }
+
+    func requiredImage(for appearance: NSAppearance) throws -> NSImage {
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         if let image = variants[dark] { return image }
-        let image = try? renderer.image(dark: dark)
+        guard let image = try drawing.image(dark: dark).copy() as? NSImage else {
+            throw MermaidRenderingError(message: diagramString("draw"))
+        }
         variants[dark] = image
         return image
     }
@@ -70,7 +112,9 @@ enum ReaderFiles {
         let ext = url.pathExtension.lowercased()
         // Launch Services can be unavailable to a Quick Look extension.
         let commonFormats = ["jpg", "jpeg", "png", "svg", "gif", "webp", "avif"]
-        guard commonFormats.contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true else { return nil }
+        guard commonFormats.contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true else {
+            return nil
+        }
         return url
     }
 }
@@ -96,8 +140,12 @@ final class MediaAttachment: NSTextAttachment {
             install(image)
         } else {
             // Reserve a single text position so loading cannot move a user's selection.
-            let label = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14),
-                                                                      .foregroundColor: NSColor.secondaryLabelColor])
+            let label = NSAttributedString(
+                string: title,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 14),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ])
             self.image = NSImage(size: label.size(), flipped: false) { bounds in
                 label.draw(in: bounds)
                 return true
@@ -116,31 +164,36 @@ final class MediaAttachment: NSTextAttachment {
 
     var isInteractive: Bool { reader != nil && resolvedImage != nil }
 
-    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: NSRect,
-                                   glyphPosition position: NSPoint, characterIndex charIndex: Int) -> NSRect {
+    override func attachmentBounds(
+        for textContainer: NSTextContainer?, proposedLineFragment lineFrag: NSRect,
+        glyphPosition position: NSPoint, characterIndex charIndex: Int
+    ) -> NSRect {
         fittedBounds(textContainer, width: lineFrag.width)
     }
 
-    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
-                                   textContainer: NSTextContainer?, proposedLineFragment: CGRect,
-                                   position: CGPoint) -> CGRect {
+    override func attachmentBounds(
+        for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
+        textContainer: NSTextContainer?, proposedLineFragment: CGRect,
+        position: CGPoint
+    ) -> CGRect {
         fittedBounds(textContainer, width: proposedLineFragment.width)
     }
 
-    private func fittedBounds(_ textContainer: NSTextContainer?, width: CGFloat) -> CGRect {
+    func fittedBounds(_ textContainer: NSTextContainer?, width: CGFloat, standalone: Bool = false) -> CGRect {
         guard let size = image?.size, size.width > 0 else { return .zero }
         let padding = (textContainer?.lineFragmentPadding ?? 0) * 2
         let available = max(1, width - padding)
         // HTML dimensions size the image, never its alternative text. Small
         // badges still need a readable label while offline or loading.
         if resolvedImage != nil, displayWidth != nil || displayHeight != nil, size.height > 0 {
-            let ratio = min(available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
-                            (displayHeight ?? .greatestFiniteMagnitude) / size.height)
+            let ratio = min(
+                available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
+                (displayHeight ?? .greatestFiniteMagnitude) / size.height)
             return NSRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)
         }
-        if isInteractive && standsAlone {
+        if (isInteractive && standsAlone) || (standalone && resolvedImage != nil) {
             let frameWidth = diagram == nil ? min(available, max(size.width, 180)) : available
-            let height = min(420, max(64, frameWidth * size.height / size.width))
+            let height = ReaderMedia.illustrationHeight(for: size, width: frameWidth)
             return NSRect(x: 0, y: 0, width: frameWidth, height: height)
         }
         let scale = min(1, available / size.width)
@@ -152,13 +205,28 @@ final class MediaAttachment: NSTextAttachment {
 /// in visible layout fragments need a native control hierarchy.
 @MainActor
 final class MediaTextView: NSTextView {
+    var documentHeader: ReadDocumentHeader?
+    var headerHeight: CGFloat = 0
+
+    // NSTextView reserves its insets symmetrically. Shift that extra space to
+    // the top, so a long header never creates a second blank page at the end.
+    override var textContainerOrigin: NSPoint {
+        var origin = super.textContainerOrigin
+        origin.y += headerHeight / 2
+        return origin
+    }
+
     var printTextSize: ReaderTextSize?
     var readingScale: CGFloat {
-        CGFloat((printTextSize ?? (enclosingScrollView as? ReaderView)?.textSize ?? .standard).rawValue) / ReaderTextStyle.bodySize
+        CGFloat((printTextSize ?? (enclosingScrollView as? ReaderView)?.textSize ?? .standard).rawValue)
+            / ReaderTextStyle.bodySize
     }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        if let frame = documentHeader?.preview?.frame, frame.intersects(rect) {
+            DocumentHeaderButton.drawPanel(frame)
+        }
         drawMarkdownBlocks(in: rect)
         drawCodePanels(in: rect)
         drawChangeMarks(in: rect)
@@ -208,10 +276,13 @@ final class MediaTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         let standard = super.menu(for: event)
         let menu = (enclosingScrollView as? ReaderView)?.selectionMenu(addingTo: standard, at: point) ?? standard
-        guard allowsCodeCopy, let panel = codePanels(in: visibleRect).first(where: { $0.frame.contains(point) }) else { return menu }
+        guard allowsCodeCopy, let panel = codePanels(in: visibleRect).first(where: { $0.frame.contains(point) }) else {
+            return menu
+        }
         let result = (menu?.copy() as? NSMenu) ?? NSMenu()
-        let item = NSMenuItem(title: NSLocalizedString("Copy Code Block", comment: "Copies the entire code block"),
-                              action: #selector(copyReaderCodeBlock(_:)), keyEquivalent: "")
+        let item = NSMenuItem(
+            title: NSLocalizedString("Copy Code Block", comment: "Copies the entire code block"),
+            action: #selector(copyReaderCodeBlock(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = panel.id
         if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
@@ -252,7 +323,8 @@ final class MediaTextView: NSTextView {
 
     private func mountVisibleMedia() {
         guard hasInteractiveMedia, let layout = textLayoutManager, let content = layout.textContentManager,
-              let storage = textStorage else { return }
+            let storage = textStorage
+        else { return }
         let origin = textContainerOrigin
         let visible = visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
         let start = layout.textViewportLayoutController.viewportRange?.location
@@ -266,8 +338,9 @@ final class MediaTextView: NSTextView {
             guard start >= 0, count > 0, start + count <= storage.length else { return true }
             storage.enumerateAttribute(.attachment, in: NSRange(location: start, length: count)) { value, range, _ in
                 guard let attachment = value as? MediaAttachment, let reader = attachment.reader,
-                      let media = attachment.media,
-                      let location = content.location(content.documentRange.location, offsetBy: range.location) else { return }
+                    let media = attachment.media,
+                    let location = content.location(content.documentRange.location, offsetBy: range.location)
+                else { return }
                 let rect = fragment.frameForTextAttachment(at: location)
                     .offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
                 guard !rect.isEmpty else { return }

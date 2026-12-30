@@ -64,16 +64,28 @@ struct MarkdownSourceLines {
             endLine: tableLine, endColumn: tableOffsets[position.endColumn])
     }
 
-    static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>? {
+    static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>?
+    {
         guard rows.indices.contains(position.startLine - 1), rows.indices.contains(position.endLine - 1),
-              position.startColumn > 0 else { return nil }
-        let first = rows[position.startLine - 1], last = rows[position.endLine - 1]
+            position.startColumn > 0
+        else { return nil }
+        let first = rows[position.startLine - 1]
+        let last = rows[position.endLine - 1]
         let bytes = first.utf8
         guard let start = bytes.index(bytes.startIndex, offsetBy: position.startColumn - 1, limitedBy: bytes.endIndex),
-              let end = last.utf8.index(last.startIndex, offsetBy: min(position.endColumn, last.utf8.count), limitedBy: last.endIndex),
-              start <= end else { return nil }
+            let end = last.utf8.index(
+                last.startIndex, offsetBy: min(position.endColumn, last.utf8.count), limitedBy: last.endIndex),
+            start <= end
+        else { return nil }
         return start..<end
     }
+}
+
+package enum MarkdownFence {
+    /// The marker run and info string of a line that can open a code block. An
+    /// info string with a backtick makes the line inline code instead.
+    package static let pattern = #"(\x60{3,}(?=[^\x60\r\n]*$)|~{3,})([^\r\n]*)"#
+    package static let opening = try! NSRegularExpression(pattern: "(?m)^ {0,3}" + pattern)
 }
 
 struct FootnoteSection {
@@ -82,6 +94,10 @@ struct FootnoteSection {
         var source: String { lines.joined(separator: "\n") }
     }
 
+    static let htmlPairs = [
+        ("<!--", "-->"), ("<script", "</script>"), ("<pre", "</pre>"), ("<style", "</style>"),
+        ("<textarea", "</textarea>"),
+    ]
     static let reference = try! NSRegularExpression(pattern: #"\[\^([^\]\s\[]+)\]"#)
     private static let definition = try! NSRegularExpression(pattern: #"^ {0,3}\[\^([^\]\s\[]+)\]:[ \t]*"#)
     private(set) var definitions: [String: Definition] = [:]
@@ -92,7 +108,10 @@ struct FootnoteSection {
     let body: String
 
     init(_ input: String, original: MarkdownSourceLines) {
-        guard input.contains("[^") && input.contains("]:") else { body = input; return }
+        guard input.contains("[^") && input.contains("]:") else {
+            body = input
+            return
+        }
         let rows = MarkdownSourceLines(input).rows
         var output = rows.map(String.init)
         var fence: (character: Character, length: Int)?
@@ -109,18 +128,23 @@ struct FootnoteSection {
             if let marker = fence {
                 let prefix = trimmed.prefix(while: { $0 == marker.character })
                 if raw.count - trimmed.count <= 3, prefix.count >= marker.length,
-                   trimmed.dropFirst(prefix.count).allSatisfy(\.isWhitespace) { fence = nil }
+                    trimmed.dropFirst(prefix.count).allSatisfy(\.isWhitespace)
+                {
+                    fence = nil
+                }
                 index += 1
                 continue
             }
             if raw.count - trimmed.count <= 3 {
-                if let first = trimmed.first, first == "`" || first == "~" {
-                    let width = trimmed.prefix(while: { $0 == first }).count
-                    if width >= 3 { fence = (first, width); index += 1; continue }
+                if let first = trimmed.first, first == "`" || first == "~",
+                    let match = MarkdownFence.opening.firstMatch(in: raw, range: NSRange(0..<raw.utf16.count))
+                {
+                    fence = (first, match.range(at: 1).length)
+                    index += 1
+                    continue
                 }
                 let lower = trimmed.lowercased()
-                let htmlPairs = [("<!--", "-->"), ("<script", "</script>"), ("<pre", "</pre>"), ("<style", "</style>"), ("<textarea", "</textarea>")]
-                if let (_, end) = htmlPairs.first(where: { lower.hasPrefix($0.0) }) {
+                if let (_, end) = Self.htmlPairs.first(where: { lower.hasPrefix($0.0) }) {
                     if !lower.contains(end) { htmlEnd = end }
                     index += 1
                     continue
@@ -128,7 +152,11 @@ struct FootnoteSection {
             }
             let rawText = raw as NSString
             guard let match = Self.definition.firstMatch(in: raw, range: NSRange(location: 0, length: rawText.length)),
-                  original.rows.indices.contains(index) else { index += 1; continue }
+                original.rows.indices.contains(index)
+            else {
+                index += 1
+                continue
+            }
             let label = rawText.substring(with: match.range(at: 1)).lowercased()
             let firstLine = index
             let prefixLength = rawText.substring(with: match.range).count
@@ -140,12 +168,16 @@ struct FootnoteSection {
                 if row.hasPrefix("    ") || row.hasPrefix("\t") {
                     lines.append(original.rows[index].dropFirst(row.hasPrefix("\t") ? 1 : 4))
                 } else if row.trimmingCharacters(in: .whitespaces).isEmpty,
-                          index + 1 < rows.count, rows[index + 1].hasPrefix("    ") || rows[index + 1].hasPrefix("\t") {
+                    index + 1 < rows.count, rows[index + 1].hasPrefix("    ") || rows[index + 1].hasPrefix("\t")
+                {
                     lines.append(original.rows[index].prefix(0))
                 } else if lines.last?.hasSuffix("  ") == true || lines.last?.hasSuffix("\\") == true,
-                          !row.isEmpty, !row.hasPrefix("[^") {
+                    !row.isEmpty, !row.hasPrefix("[^")
+                {
                     lines.append(original.rows[index])
-                } else { break }
+                } else {
+                    break
+                }
                 output[index] = ""
                 index += 1
             }
@@ -195,7 +227,7 @@ package enum GitHubAlert: String, CaseIterable, Sendable {
         .tip: .readerColor(light: 0x176832, dark: 0x80d99c),
         .important: .readerColor(light: 0x6e379e, dark: 0xcda1fa),
         .warning: .readerColor(light: 0x7d5105, dark: 0xf3bd59),
-        .caution: .readerColor(light: 0xa5222d, dark: 0xff969e)
+        .caution: .readerColor(light: 0xa5222d, dark: 0xff969e),
     ]
 
     var color: NSColor { Self.inks[self]! }
@@ -208,5 +240,56 @@ package enum GitHubAlert: String, CaseIterable, Sendable {
         case .warning: "exclamationmark.triangle"
         case .caution: "exclamationmark.octagon"
         }
+    }
+}
+
+extension MarkdownSourceLines {
+    /// Resolve parser offsets the same way for displayed text and editable syntax.
+    mutating func inlinePosition(
+        for run: AttributedString.Runs.Run, content: @autoclosure () -> String, in source: String,
+        after cursor: String.Index, table: Bool, followsBreak: inout Bool,
+        continuation: inout (line: Int, offset: Int)?
+    ) -> AttributedString.MarkdownSourcePosition? {
+        defer { followsBreak = !(run.inlinePresentationIntent ?? []).intersection([.softBreak, .lineBreak]).isEmpty }
+        guard let position = run.markdownSourcePosition else { return nil }
+        if position.startLine == 0 {
+            return Self.followingText(in: source, content(), at: cursor, until: source.endIndex).flatMap(self.position)
+        }
+        if table { return tablePosition(position) }
+        if followsBreak { continuation = continuationOffset(for: content(), at: position, after: cursor) }
+        guard let continuation, position.startLine == continuation.line, position.endLine == continuation.line
+        else { return position }
+        return .init(
+            startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
+            endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
+    }
+
+    static func autolinkRange(
+        in source: String, for run: AttributedString.Runs.Run, text: String, cursor: String.Index,
+        excluding removed: [Range<String.Index>] = [], until end: String.Index? = nil
+    ) -> Range<String.Index>? {
+        // Foundation supplies the extended autolink URL, but www and email runs can
+        // lack source positions entirely. Only infer offsets for an actual autolink.
+        guard let link = run.link, !text.isEmpty,
+            [text, "http://" + text, "mailto:" + text].contains(link.absoluteString),
+            run.markdownSourcePosition == nil
+        else { return nil }
+        var next = cursor
+        let limit = end ?? source.endIndex
+        while next < limit, let match = source[next..<limit].range(of: text, options: .literal) {
+            guard let skipped = removed.first(where: { $0.contains(match.lowerBound) }) else { return match }
+            next = skipped.upperBound
+        }
+        return nil
+    }
+
+    static func followingText(in source: String, _ text: String, at cursor: String.Index, until end: String.Index)
+        -> Range<String.Index>?
+    {
+        let rest = source.utf8[cursor...]
+        guard !text.isEmpty, cursor <= end, rest.starts(with: text.utf8),
+            let last = rest.index(cursor, offsetBy: text.utf8.count, limitedBy: end)
+        else { return nil }
+        return cursor..<last
     }
 }

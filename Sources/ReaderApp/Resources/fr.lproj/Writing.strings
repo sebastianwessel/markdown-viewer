@@ -38,6 +38,8 @@
 "bullet" = "Liste à puces";
 "numbered" = "Liste numérotée";
 "task" = "Liste de tâches";
+"completeTasks" = "Terminer les tâches sélectionnées";
+"reopenTasks" = "Rouvrir les tâches sélectionnées";
 "completeTask" = "Marquer la tâche comme terminée";
 "reopenTask" = "Marquer la tâche comme non terminée";
 "quote" = "Bloc de citation";

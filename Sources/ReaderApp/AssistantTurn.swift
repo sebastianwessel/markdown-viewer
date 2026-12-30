@@ -14,22 +14,6 @@ struct AssistantTurn {
     let exploring: Bool
     let requireCheckedEvidence: Bool
 
-    @MainActor
-    func askLocally(
-        _ text: String, using services: ReviewAssistant.Services
-    ) async throws -> String {
-        try Task.checkCancellation()
-        let answer =
-            replying?.canEdit == true
-            ? services.localProposal : analyzing ? services.localAnalysis : services.localAnswer
-        let chat = !analyzing && replying == nil && ![.diff, .diffExcerpts].contains(scope)
-        return try await AppleAssistant.$questionAnswering.withValue(chat) {
-            try await AppleAssistant.$projectSource.withValue(chat ? project?.source : nil) {
-                try await answer(text)
-            }
-        }
-    }
-
     /// Never display unverified prose in Explore, even on a follow-up.
     var allowsPreview: Bool { !exploring || replying?.canEdit == true }
 
@@ -49,27 +33,49 @@ struct AssistantTurn {
         case edits(AssistantConversation.Turn, partial: Bool)
 
         @MainActor
-        func present(on model: AssistantOverview, source: String, project: AssistantProject?) -> Bool {
+        func present(
+            on model: AssistantOverview, source: String, project: AssistantProject?,
+            origin: (revision: UUID, index: Int)? = nil
+        ) -> Bool {
             switch self {
             case .chat, .clarification: return false
             case .analysis(let turn, let partial):
                 model.load(source: source, turn: turn, partial: partial, project: project, background: true)
             case .edits(let turn, let partial):
-                model.reviewProposals(turn, source: source, project: project, partial: partial)
+                model.reviewProposals(turn, source: source, project: project, partial: partial, origin: origin)
             }
             return true
         }
     }
 
+    /// Validate potentially large answers away from AppKit. Publish the
+    /// completed exchange only after the owner rechecks its active request.
+    @concurrent
+    func verified(
+        _ reply: AssistantInference.Reply, in snapshot: AssistantConversation
+    ) async throws -> (Result, AssistantConversation.Turn)? {
+        try Task.checkCancellation()
+        var copy = snapshot
+        guard let result = try record(reply.text, in: &copy, coverage: reply.coverage),
+            let exchange = copy.turns(scope: scope, provider: provider).last
+        else { return nil }
+        try Task.checkCancellation()
+        return (result, exchange)
+    }
+
     /// Keep model callbacks outside the mutation of the transcript.
-    func record(_ answer: String, in conversation: inout AssistantConversation) throws -> Result? {
+    func record(
+        _ answer: String, in conversation: inout AssistantConversation,
+        coverage: AssistantInference.Reply.Coverage? = nil
+    ) throws -> Result? {
+        if coverage != nil && (analyzing || replying != nil || provider != .onDevice) { return nil }
         if let replying, replying.canEdit {
             guard let source = conversation.contexts[scope] else { return nil }
             let result = try replying.review(answer, answer: question, source: source, project: project)
             // An empty proposal list is a valid request for a human decision.
             // Rejected edits instead need a visible recovery path.
             if result.partial && result.turn.proposals.isEmpty { throw AssistantReply.Failure.unverified }
-            conversation.append(result.turn, scope: scope, provider: provider)
+            guard conversation.append(result.turn, scope: scope, provider: provider) else { return nil }
             if result.turn.proposals.isEmpty {
                 return .clarification(replying.asking(result.turn.answer, after: question))
             }
@@ -79,7 +85,7 @@ struct AssistantTurn {
             let turn = conversation.append(
                 question: replying?.message(question) ?? question, answer: answer, scope: scope,
                 provider: provider, analysis: analyzing, focused: focused, project: project,
-                exploring: exploring, requireCheckedEvidence: requireCheckedEvidence)
+                exploring: exploring, requireCheckedEvidence: requireCheckedEvidence, coverage: coverage)
         else { return nil }
         guard analyzing else { return .chat }
         let partial = [.diffExcerpts, .excerpt, .checkpoint].contains(scope) || project?.excerptsOnly == true

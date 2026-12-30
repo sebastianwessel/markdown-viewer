@@ -24,7 +24,7 @@ final class AssistantInstallationTests: XCTestCase {
     }
 
     func testProviderNamesAndUnrelatedAppleSignedBinaries() {
-        XCTAssertEqual(AssistantProvider.allCases.map(\.title), ["Claude Code", "Codex"])
+        XCTAssertEqual(AssistantProvider.commandLine.map(\.title), ["Claude Code", "Codex"])
         let systemTool = URL(fileURLWithPath: "/usr/bin/true")
         for provider in AssistantProvider.allCases {
             XCTAssertThrowsError(try AssistantInstallation(provider: provider, executable: systemTool).verify())
@@ -85,7 +85,7 @@ final class AssistantInstallationTests: XCTestCase {
             try fixture("Applications/Claude.app/Contents/Resources/claude")
             var calls = [URL]()
             let discovered = discover { candidate in
-                calls.append(candidate.executable)
+                calls.append(try XCTUnwrap(candidate.executable))
                 guard candidate.executable == good else { throw AssistantInstallation.Failure.untrusted }
             }
             XCTAssertEqual(calls, [bad, good])
@@ -109,7 +109,7 @@ final class AssistantInstallationTests: XCTestCase {
             var checked = [URL]()
             XCTAssertTrue(
                 discover {
-                    checked.append($0.executable)
+                    checked.append(try XCTUnwrap($0.executable))
                     throw AssistantInstallation.Failure.untrusted
                 }.isEmpty)
             XCTAssertEqual(checked.count, 2)

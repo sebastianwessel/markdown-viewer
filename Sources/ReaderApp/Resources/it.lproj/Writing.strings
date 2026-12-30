@@ -38,6 +38,8 @@
 "bullet" = "Elenco puntato";
 "numbered" = "Elenco numerato";
 "task" = "Elenco attività";
+"completeTasks" = "Completa le attività selezionate";
+"reopenTasks" = "Riapri le attività selezionate";
 "completeTask" = "Segna attività come completata";
 "reopenTask" = "Segna attività come da completare";
 "quote" = "Citazione";

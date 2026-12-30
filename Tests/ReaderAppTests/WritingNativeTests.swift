@@ -26,39 +26,31 @@ final class WritingNativeTests: XCTestCase {
         defer { owner.close() }
         let writer = WritingSessions().show(owner: owner)
         let window = try XCTUnwrap(writer.host)
-        let toolbar = try XCTUnwrap(window.toolbar)
+        window.setContentSize(NSSize(width: 1200, height: 640))
+        window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(window.makeFirstResponder(writer.editor))
-        let mode = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier.rawValue == "writingStyle" } as? NSToolbarItemGroup)
-        XCTAssertFalse(mode.isNavigational)
-        XCTAssertEqual(mode.selectedIndex, 0)
+        let bar = owner.fileBar
+        let mode = bar.style
+        XCTAssertEqual(mode.selectedSegment, 0)
         writer.toggleSource(nil)
-        XCTAssertEqual(mode.selectedIndex, 1)
-        let menus = toolbar.items.compactMap { $0 as? NSMenuToolbarItem }.filter {
-            $0.itemIdentifier.rawValue != "saveMarkdown"
-        }
-        XCTAssertEqual(menus.count, 2)
-        for menu in menus {
-            for item in menu.menu.items where !item.isSeparatorItem {
+        XCTAssertEqual(mode.selectedSegment, 1)
+        let format = try XCTUnwrap(bar.menu(for: bar.format))
+        let insert = try XCTUnwrap(bar.menu(for: bar.insert))
+        for menu in [format, insert] {
+            for item in menu.items where !item.isSeparatorItem {
                 XCTAssertFalse(item.isHidden, item.title)
                 XCTAssertNotNil(item.image, item.title)
             }
         }
-        let format = try XCTUnwrap(menus.first?.menu)
         XCTAssertEqual(format.items.first?.keyEquivalent, "b")
-        XCTAssertEqual(menus.last?.menu.items.first?.keyEquivalent, "k")
-        XCTAssertEqual(mode.controlRepresentation, .expanded)
-        XCTAssertEqual(mode.subitems.map(\.label), [writingString("live"), writingString("source")])
-        XCTAssertEqual(mode.menuFormRepresentation?.submenu?.items.map(\.title), mode.subitems.map(\.label))
-        mode.selectedIndex = 0
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(mode.action), to: mode.target, from: mode))
-        XCTAssertTrue(writer.live)
-        let save = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "saveMarkdown" })
-        XCTAssertGreaterThan(mode.visibilityPriority.rawValue, save.visibilityPriority.rawValue)
-        let items = writer.toolbarDefaultItemIdentifiers(toolbar)
-        let saveIndex = try XCTUnwrap(items.firstIndex(of: save.itemIdentifier))
-        XCTAssertEqual(items[saveIndex - 1], .flexibleSpace)
-        XCTAssertFalse(items.contains(.init("previewMarkdown")))
+        XCTAssertEqual(insert.items.first?.keyEquivalent, "k")
+        XCTAssertEqual(mode.segmentCount, 2)
+        mode.selectedSegment = 0
+        for _ in 0..<2 {
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(mode.action), to: mode.target, from: mode))
+            XCTAssertTrue(writer.live)
+        }
+        XCTAssertFalse(bar.save.isHiddenOrHasHiddenAncestor)
     }
 
     func testNativeEditingAndDiagramUsePlainText() throws {
@@ -158,12 +150,16 @@ final class WritingNativeTests: XCTestCase {
         // A persistent scrollbar occupies space in the populated writer but
         // not in the empty reader. Compare equal text viewports on both setups.
         reader.hasVerticalScroller = false
+        // Match the document window, which reserves space for margin comments.
+        reader.selectionActions = { nil }
         for width in [940, 560] {
             window.appearance = NSAppearance(named: width == 940 ? .aqua : .darkAqua)
             window.setContentSize(NSSize(width: width, height: 480))
             window.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(
-                writer.editor.textContainerInset, writer.textSize.columnInsets(for: scroll.contentSize.width))
+                writer.editor.textContainerInset,
+                writer.textSize.columnInsets(
+                    for: scroll.contentSize.width, minimumMargin: ReaderView.commentMarginWidth))
             for size in ReaderTextSize.allCases {
                 writer.textSize = size
                 reader.setFrameSize(scroll.contentSize)

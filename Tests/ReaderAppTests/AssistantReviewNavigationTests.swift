@@ -5,6 +5,40 @@ import XCTest
 
 @MainActor
 final class AssistantReviewNavigationTests: XCTestCase {
+    func testReviewBelongsToTheOpenSessionAndCurrentSourceOnly() {
+        _ = NSApplication.shared
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        let first = AssistantPanel(document: file)
+        let second = AssistantPanel(document: file)
+        let active = AssistantReviewNavigation(panel: first, document: file)
+        let independent = AssistantReviewNavigation(panel: second, document: file)
+        defer {
+            active.close()
+            independent.close()
+            first.close()
+            second.close()
+        }
+        func select(_ review: AssistantReviewNavigation, _ source: String) {
+            review.configure(summary: nil, revision: "saved", pull: false)
+            review.activate(
+                scope: .document, provider: .onDevice, project: nil, source: source,
+                isCurrent: true, configure: { _ in })
+        }
+        let original = "Wait 30 s."
+        select(active, original)
+        active.analysis.load(source: original, turn: .init(question: "Review", answer: "[task] Check timing"))
+        active.analysis.mark(0, .reviewed, revision: active.analysis.revision)
+        select(independent, original)
+        XCTAssertFalse(independent.analysis.isAnalysis)
+        select(active, original)
+        XCTAssertTrue(active.analysis.isAnalysis)
+        XCTAssertEqual(active.analysis.remaining, 0)
+        select(active, "Wait 45 s.")
+        XCTAssertFalse(active.analysis.isAnalysis)
+        select(active, original)
+        XCTAssertFalse(active.analysis.isAnalysis)
+    }
+
     func testDecisionValidationStaysWithOneDiscussionEvenForTheSameFiles() throws {
         _ = NSApplication.shared
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")

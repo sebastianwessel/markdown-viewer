@@ -50,7 +50,7 @@ struct ReviewEvidence: Identifiable, Sendable {
 
 /// A bookmark is only a rename hint. Never search the folder for similar
 /// content or follow a reference outside the user's original review root.
-struct CheckpointFile: Codable, Sendable {
+struct CheckpointFile: Sendable {
     let text: String?
     private let bookmark: Data?
 
@@ -61,8 +61,8 @@ struct CheckpointFile: Codable, Sendable {
     }
 
     static func path(of url: URL, in root: URL) -> String? {
-        guard url.isFileURL, root.isFileURL, url.pathComponents.starts(with: root.pathComponents) else { return nil }
-        let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+        guard url.isFileURL, root.isFileURL, url.isWithin(root) else { return nil }
+        let path = url.path(below: root)
         return valid(path) ? path : nil
     }
 

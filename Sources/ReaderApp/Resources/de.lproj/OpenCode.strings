@@ -1,0 +1,10 @@
+"key" = "API-Schlüssel";
+"add" = "API-Schlüssel hinzufügen …";
+"remove" = "Schlüssel entfernen";
+"use" = "Für diese Sitzung verwenden";
+"missing" = "Kein API-Schlüssel";
+"session" = "Schlüssel für diese Sitzung hinterlegt";
+"guide" = "Modelle und Preise";
+"cost" = "OpenCode rechnet die API-Nutzung separat ab. OpenCode und der gewählte Modellanbieter erhalten den freigegebenen Text.";
+"help" = "Der Schlüssel bleibt im Arbeitsspeicher, bis du ihn entfernst oder die App beendest. Wähle vor dem Senden ein Modell. Beim Hinzufügen wird nichts gesendet.";
+"reconnect" = "Prüfe deinen OpenCode-API-Schlüssel und den Modellzugriff unter Einstellungen → Assistent.";

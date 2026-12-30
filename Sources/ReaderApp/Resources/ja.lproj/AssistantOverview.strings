@@ -35,7 +35,6 @@
 "loading" = "テキストをローカルで確認中…";
 "reply" = "返信";
 "actions" = "その他の操作";
-"fileEdits" = "%ld件の編集を確認…";
 "position" = "%ld / %ld";
 "unreview" = "未確認に戻す";
 "lessDetail" = "文面を隠す";

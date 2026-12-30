@@ -4,6 +4,21 @@ See [Comments that lead to decisions](workspace-journeys.md) for the proposed un
 
 A person can read a document while reviewing a proposal, and compare versions while writing. Read, Edit and Compare describe what is on screen. They do not decide who should change the document.
 
+## One review, several decisions
+
+Start with the saved document. Keep the original and its Overview in adjacent tabs. The report holds the selected finding, the supporting text and the next decision. The inspector holds the conversation. Hiding it leaves the report usable.
+
+| What I want to do | What changes | How I continue |
+| --- | --- | --- |
+| Understand a finding | Show its evidence. Facts add context without creating work. | Inspect the source and use Back. |
+| Put it aside | Skip for now moves to another open decision. | Skipped items stay open. Reopen returns a handled item to the list. |
+| Ask the team | Comment prepares a local draft with the relevant passage. Cancel leaves the finding untouched. | Follow **Comment saved locally** or select the item under **Handled**. Edit the same note or reopen the finding while keeping the note. Choose what to share separately in Comments or Pull Requests. |
+| Fix the wording | Prepare changes keeps the proposed wording and question together. Adjust or decline when needed. | Open draft approves one verified change. Review related changes together when there are several. |
+| Continue editing | Apply a separate change to the matching draft only while its exact text and edit history still agree. | Back returns to the next open item. Manual edits and overlapping changes require another inspection. |
+| Verify the result | Saving changes the source version. Previous actions expire. | Recheck the saved document explicitly. Old messages remain readable without becoming evidence for the new answer. |
+
+Work, Comments and Pull Requests share window navigation. Switching among them never confirms a draft, resolves a discussion or starts a model request. Finishing an analysis while another destination is active must leave the person there.
+
 ## Where the old flow breaks
 
 The paper preview was fixed above the conversation. A follow-up could appear to be backed by the wrong sources. The correction path assumed saved working files, which excluded a committed comparison. A reviewer's comment and an author's proposed edit need different destinations. Checking a finding recorded a local status and left the next decision to the reader.

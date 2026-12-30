@@ -101,7 +101,7 @@ struct RelatedPassageInventory: Sendable {
         var enumerationComplete = true
         guard AssistantProjectSearch.canSuggest(in: root),
             let permission = AssistantRelatedContext.Boundary(folder: root, allowMermaid: includeDiagrams),
-            let tree = FileManager.default.enumerator(
+            let files = FileManager.default.enumerator(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey],
                 options: [.skipsPackageDescendants],
@@ -115,7 +115,7 @@ struct RelatedPassageInventory: Sendable {
         let cache = Dictionary(previous.map { ($0.file, $0) }, uniquingKeysWith: { first, _ in first })
         var coverage = KnowledgeCoverage()
         coverage.earlierFiles = review?.earlier.count ?? 0
-        let capacity = review?.capacity ?? min(512, limit)
+        let capacity = review?.capacity ?? limit
         var candidates = [Document]()
         var skipped = [String]()
         var entries = Set<String>()
@@ -123,32 +123,7 @@ struct RelatedPassageInventory: Sendable {
         var budget = byteLimit
         var visited = 0
         let base = permission.path + "/"
-        // A newly saved question must not disappear behind the file limit.
-        // Prioritize its root-level filename, then subject it to exactly the
-        // same admission and byte limits as any other document. No lookup
-        // through a question's links or outside the selected folder.
-        var records =
-            review == nil
-            ? nil
-            : FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: [], options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
-        var priority = Set<String>()
-        func next() throws -> (URL, FileManager.DirectoryEnumerator)? {
-            while let record = records?.nextObject() as? URL {
-                try Task.checkCancellation()
-                if !record.hasDirectoryPath && TeamQuestions.hasRecordName(record), let records {
-                    priority.insert(record.path)
-                    return (record, records)
-                }
-            }
-            records = nil
-            while let file = tree.nextObject() as? URL {
-                try Task.checkCancellation()
-                if !priority.contains(file.path) { return (file, tree) }
-            }
-            return nil
-        }
-        while let (entry, files) = try next() {
+        for case let entry as URL in files {
             try Task.checkCancellation()
             visited += 1
             if visited > 16_384 {

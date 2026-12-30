@@ -39,12 +39,17 @@ final class ReaderDocumentTabsTests: XCTestCase {
         XCTAssertTrue(window.tabGroup?.isTabBarVisible == true)
         XCTAssertNil(one.openedProjectRoot)
         try await captureExploreWindow(window, named: "one-file")
+        try await waitForAppKit { window.tab.accessoryView?.window === window }
+        let close = try XCTUnwrap(window.tab.accessoryView as? NSButton)
+        XCTAssertEqual(close.toolTip, localized("Close Tab"))
+        XCTAssertTrue(close.window === window)
         one.openSidebarFile(second)
         let two = try visibleTab(in: root)
         XCTAssertEqual(two.documentURL, second)
         XCTAssertEqual(one.documentURL, first)
         XCTAssertEqual(window.tabGroup?.windows.count, 2)
         try await captureExploreWindow(try XCTUnwrap(two.window), named: "two-files")
+        try await waitForAppKit { window.tab.accessoryView == nil && two.window?.tab.accessoryView == nil }
         two.goBack(nil)
         XCTAssertTrue(window.tabGroup?.selectedWindow === window)
         one.goForward(nil)
@@ -55,9 +60,11 @@ final class ReaderDocumentTabsTests: XCTestCase {
         XCTAssertEqual(window.tabGroup?.windows.count, 2)
         two.window?.performClose(nil)
         XCTAssertTrue(window.tabGroup?.selectedWindow === window)
-        window.performClose(nil)
+        try await waitForAppKit { window.tab.accessoryView?.window === window }
+        try XCTUnwrap(window.tab.accessoryView as? NSButton).performClick(nil)
         let folder = try visibleTab(in: root)
         XCTAssertNil(folder.documentURL)
+        XCTAssertNil(folder.window?.tab.accessoryView)
         XCTAssertNil(folder.openedProjectRoot)
         XCTAssertNil(folder.writer)
         try await captureExploreWindow(try XCTUnwrap(folder.window), named: "empty-folder")
@@ -71,6 +78,68 @@ final class ReaderDocumentTabsTests: XCTestCase {
         try await waitForAppKit { folder.window?.isVisible != true }
         XCTAssertFalse(
             NSApp.windows.contains { $0.isVisible && ($0.windowController as? ReaderWindow)?.treeRoot == root })
+    }
+
+    func testFailedOpenLeavesStartScreenUsable() throws {
+        let folder = try project()
+        let reader = try ReaderWindow()
+        defer { reader.close() }
+        reader.showWindow(nil)
+        let window = try XCTUnwrap(reader.window)
+        XCTAssertThrowsError(
+            try reader.openInEmptyReader(
+                root: folder, document: folder.appendingPathComponent("Missing.md"), explicitFolder: false))
+        XCTAssertTrue(reader.isWelcome)
+        XCTAssertNil(reader.treeRoot)
+        XCTAssertNil(reader.openedProjectRoot)
+        XCTAssertTrue(reader.canReplaceEmptyWindow)
+        let file = folder.appendingPathComponent("First.md")
+        XCTAssertTrue(try reader.openInEmptyReader(root: folder, document: file, explicitFolder: false))
+        XCTAssertTrue(window.isVisible)
+        XCTAssertTrue(window === reader.window)
+        XCTAssertEqual(reader.documentURL, file)
+        XCTAssertEqual(reader.treeRoot, folder)
+        XCTAssertNil(reader.openedProjectRoot)
+        XCTAssertFalse(try reader.openInEmptyReader(root: folder, document: nil, explicitFolder: true))
+        XCTAssertEqual(reader.documentURL, file)
+    }
+
+    func testWelcomeReusesItsWindowAcrossFolderAndFileOpens() async throws {
+        let first = try project()
+        let second = try project()
+        let third = try project()
+        let app = Application()
+        let reader = try XCTUnwrap(app.openFolder(first))
+        let host = try XCTUnwrap(reader.window)
+        let frame = host.frame
+        XCTAssertTrue(app.openFolder(second, replacing: reader) === reader)
+        XCTAssertTrue(reader.window === host)
+        XCTAssertEqual(reader.treeRoot, second)
+        XCTAssertEqual(reader.openedProjectRoot, second)
+        let file = third.appendingPathComponent("Second.md")
+        XCTAssertTrue(app.open(file, replacing: reader) === reader)
+        XCTAssertTrue(reader.window === host)
+        XCTAssertEqual(reader.documentURL, file)
+        XCTAssertEqual(reader.treeRoot, third)
+        XCTAssertNil(reader.openedProjectRoot)
+        XCTAssertEqual(host.frame, frame)
+        XCTAssertEqual(host.tabGroup?.windows.count, 1)
+        try await waitForAppKit { host.tab.accessoryView?.window === host }
+        try XCTUnwrap(host.tab.accessoryView as? NSButton).performClick(nil)
+        let empty = try visibleTab(in: third)
+        let welcome = try XCTUnwrap(empty.window)
+        let landing = first.appendingPathComponent("README.md")
+        try Data("# Start".utf8).write(to: landing)
+        XCTAssertTrue(app.openFolder(first, replacing: empty) === empty)
+        XCTAssertTrue(empty.window === welcome)
+        XCTAssertEqual(empty.documentURL, landing)
+        XCTAssertEqual(empty.openedProjectRoot, first)
+        XCTAssertEqual(welcome.tabGroup?.windows.count, 1)
+        let sibling = try XCTUnwrap(app.openFolder(second, replacing: empty))
+        XCTAssertTrue(welcome.tabGroup?.selectedWindow === sibling.window)
+        XCTAssertEqual(welcome.tabGroup?.windows.count, 2)
+        XCTAssertEqual(sibling.openedProjectRoot, second)
+        XCTAssertEqual(empty.documentURL, landing)
     }
 
     func testMatchingFilenamesKeepTheirFolderWhenReturningToADraft() async throws {

@@ -1,6 +1,5 @@
 "Outline" = "Gliederung";
 "Notes" = "Notizen";
-"Sidebar view" = "Seitenleistenansicht";
 "Show files" = "Dateien anzeigen";
 "All files" = "Alle Dateien";
 "Changed files" = "Geänderte Dateien";
@@ -8,7 +7,6 @@
 "No notes yet." = "Noch keine Notizen.";
 "Highlight" = "Private Markierung";
 "Heading level %d" = "Überschriftenebene %d";
-"Return to reading to edit notes." = "Kehre zur Leseansicht zurück, um Notizen zu bearbeiten.";
 "Favorites" = "Favoriten";
 "Favorite" = "Favorit";
 "Recents" = "Zuletzt geöffnet";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "Dateien seit der Übergabe geändert";
 "Preview feedback…" = "Feedback prüfen…";
 "Resolved" = "Erledigt";
-"Select text and press ⇧⌘M to add a note or request a change." = "Wähle Text aus und drücke ⇧⌘M für eine Notiz oder einen Änderungswunsch.";
 "Finish without requests?" = "Ohne Anmerkungen abschließen?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Nur eine kurze Bestätigung senden. Notizen und Dokumentinhalte bleiben auf diesem Mac.";
 "Finish Review" = "Review abschließen";

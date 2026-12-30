@@ -153,6 +153,7 @@ final class AssistantChangeSummaryTests: XCTestCase {
         try await settle(chat)
         var prompts = [String]()
         chat.services.localAnswer = { text in
+            if text.contains("Excluded limit") { throw AppleAssistant.Failure.context }
             prompts.append(text)
             return "30 s → 60 s [[cite:+Timeout 60 s]]"
         }

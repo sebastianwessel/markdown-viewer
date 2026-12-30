@@ -22,7 +22,7 @@ final class ReviewSourcesTests: XCTestCase {
         policy = root.appendingPathComponent("contrat.md")
         try Data("Le responsable confirme les tarifs avant livraison.\n\nPeser le colis.\n".utf8).write(to: manual)
         try Data("Le responsable valide la commande.\n".utf8).write(to: policy)
-        store = ReviewCheckpointStore(root: root, directory: archive, projectGrant: root)
+        store = ReviewCheckpointStore(root: root, projectGrant: root)
     }
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
@@ -97,7 +97,7 @@ final class ReviewSourcesTests: XCTestCase {
         try Data("private".utf8).write(to: outside)
         let alias = root.appendingPathComponent("unsafe.md")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: outside)
-        let denied = ReviewCheckpointStore(root: root, directory: archive)
+        let denied = ReviewCheckpointStore(root: root)
         for file in [outside, alias, manual!] {
             XCTAssertThrowsError(try store.track(.add([file]), for: request.id, in: original))
         }
@@ -157,25 +157,18 @@ final class ReviewSourcesTests: XCTestCase {
         XCTAssertEqual(changed.earlierDecision, .accepted)
     }
 
-    func testPreTrackingHistoryRetainsOriginalFingerprintAndReviewOnReopen() throws {
+    func testTrackingChangesInvalidateDecisionsAndRejectOlderWindowsWithinSession() throws {
         let request = try draft("tarifs")
         var saved = try store.capture([request])
         let first = store.verify(saved)[0]
         saved.decisions[request.id] = .accepted
         try store.save(&saved, deciding: first)
-        let urls = try XCTUnwrap(FileManager.default.enumerator(at: archive, includingPropertiesForKeys: nil))
-        let files = try XCTUnwrap(urls.allObjects as? [URL])
-        XCTAssertFalse(files.contains { $0.pathExtension == "sources" })
-        let state = try XCTUnwrap(files.first { $0.pathExtension == "state" })
-        let legacy = try Data(contentsOf: state)
-        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: legacy) as? [String: Any])
-        XCTAssertEqual(Set(fields.keys), ["revision", "decisions", "responses", "fingerprints"])
         let reopened = try XCTUnwrap(store.latest())
         XCTAssertFalse(store.needsReview(reopened))
         XCTAssertEqual(store.verify(reopened)[0].fingerprint, first.fingerprint)
         try store.track(.add([policy]), for: request.id, in: reopened)
-        // Simulate a version that only knows the old .state file.
-        try legacy.write(to: state, options: .atomic)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
+        XCTAssertThrowsError(try store.save(&saved))
         var rechecked = try XCTUnwrap(store.latest())
         let row = store.verify(&rechecked)[0]
         XCTAssertEqual(row.sources.sources.first?.path, "contrat.md")

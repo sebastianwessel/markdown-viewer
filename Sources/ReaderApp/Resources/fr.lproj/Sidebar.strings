@@ -1,6 +1,5 @@
 "Outline" = "Plan";
 "Notes" = "Notes";
-"Sidebar view" = "Vue de la barre latérale";
 "Show files" = "Afficher les fichiers";
 "All files" = "Tous les fichiers";
 "Changed files" = "Fichiers modifiés";
@@ -8,7 +7,6 @@
 "No notes yet." = "Aucune note pour l’instant.";
 "Highlight" = "Surlignage privé";
 "Heading level %d" = "Titre de niveau %d";
-"Return to reading to edit notes." = "Revenez en mode Lecture pour modifier les notes.";
 "Favorites" = "Favoris";
 "Favorite" = "Favori";
 "Recents" = "Récents";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "Fichiers modifiés depuis la remise";
 "Preview feedback…" = "Aperçu des retours…";
 "Resolved" = "Résolu";
-"Select text and press ⇧⌘M to add a note or request a change." = "Sélectionnez du texte et appuyez sur ⇧⌘M pour ajouter une note ou demander une modification.";
 "Finish without requests?" = "Terminer sans demande ?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Renvoyer un bref accusé de réception. Aucune note ni aucun contenu du document ne seront envoyés.";
 "Finish Review" = "Terminer la révision";

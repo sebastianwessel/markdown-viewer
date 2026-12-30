@@ -38,6 +38,8 @@
 "bullet" = "项目符号列表";
 "numbered" = "编号列表";
 "task" = "任务列表";
+"completeTasks" = "完成所选任务";
+"reopenTasks" = "重新打开所选任务";
 "completeTask" = "将任务标记为完成";
 "reopenTask" = "将任务标记为未完成";
 "quote" = "块引用";

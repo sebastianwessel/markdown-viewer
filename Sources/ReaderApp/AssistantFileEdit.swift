@@ -54,7 +54,7 @@ struct AssistantFileEdit {
         for (quote, value) in edits {
             guard quote.sourceRange.location >= position, let range = Range(quote.sourceRange, in: source),
                 !quote.quote.isEmpty, source[range].utf8.elementsEqual(quote.quote.utf8),
-                !value.contains("\0"), value.utf8.count <= 8192
+                !value.contains("\0")
             else { return nil }
             revised += text.substring(with: NSRange(position..<quote.sourceRange.location)) + value
             position = NSMaxRange(quote.sourceRange)

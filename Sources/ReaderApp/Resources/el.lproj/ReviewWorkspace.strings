@@ -56,12 +56,12 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Κλείστε αυτό το παράθυρο και προσθέστε ερώτηση ή αίτημα αλλαγής ή διατήρησης από τον Έλεγχο.";
 "Review preview" = "Προεπισκόπηση ελέγχου";
 "Select a request to preview the Markdown." = "Επιλέξτε ένα αίτημα για προεπισκόπηση του Markdown.";
-"handoffPrivacy" = "Οι ιδιωτικές σημειώσεις και οι επισημάνσεις παραμένουν ιδιωτικές. Κατά την παράδοση αποθηκεύεται ένα τοπικό αντίγραφο.";
+"handoffPrivacy" = "Οι ιδιωτικές σημειώσεις εξαιρούνται. Η σύγκριση διατίθεται μέχρι την έξοδο.";
 "Copied to the clipboard." = "Αντιγράφηκε στο πρόχειρο.";
 "Markdown saved." = "Το Markdown αποθηκεύτηκε.";
 "Feedback returned." = "Τα σχόλια επιστράφηκαν.";
 "GitHub review sent." = "Ο έλεγχος στάλθηκε στο GitHub. Η επιλογή των απεσταλμένων αιτημάτων καταργήθηκε. Οι σημειώσεις σας παραμένουν ανοιχτές.";
-"Saving local snapshot…" = "Αποθήκευση τοπικού στιγμιότυπου…";
+"Saving local snapshot…" = "Προετοιμασία σύγκρισης…";
 "Choose Check Changes to compare with this snapshot." = "Επιλέξτε «Έλεγχος αλλαγών» για σύγκριση με αυτό το στιγμιότυπο.";
 "Since handoff" = "Από την παράδοση";
 "Checking files…" = "Έλεγχος αρχείων…";
@@ -81,7 +81,6 @@
 "Original selection" = "Αρχική επιλογή";
 "Changed or unavailable requests were excluded. Reopen them in Notes." = "Εξαιρέθηκαν αιτήματα που άλλαξαν ή δεν είναι διαθέσιμα. Ανοίξτε τα ξανά στις Σημειώσεις.";
 "Choose a different file to avoid replacing a reviewed document." = "Επιλέξτε άλλο αρχείο για να μην αντικατασταθεί ένα ελεγμένο έγγραφο.";
-"Some reviews could not be loaded." = "Δεν ήταν δυνατή η φόρτωση ορισμένων ελέγχων.";
 "Overview" = "Επισκόπηση";
 "1 request" = "1 αίτημα";
 "%d requests" = "%d αιτήματα";

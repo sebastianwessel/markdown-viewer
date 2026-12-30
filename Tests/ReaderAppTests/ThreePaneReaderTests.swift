@@ -171,6 +171,167 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertFalse(session.isActive)
     }
 
+    private func fileList(of reader: ReaderWindow) throws -> NSOutlineView {
+        let split = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        return sidebar.fileList
+    }
+
+    private func names(in list: NSOutlineView) -> [String] {
+        (0..<list.numberOfRows).compactMap { row in
+            list.item(atRow: row).flatMap {
+                list.delegate?.outlineView?(list, typeSelectStringFor: nil, item: $0)
+            }
+        }
+    }
+
+    private func settle(_ ready: () -> Bool) async throws {
+        for _ in 0..<200 where !ready() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testPlainFolderShowsOutsideChangesOnReturnWithoutLosingItsPlace() async throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let guides = root.appendingPathComponent("Guides", isDirectory: true)
+        try FileManager.default.createDirectory(at: guides, withIntermediateDirectories: false)
+        let current = guides.appendingPathComponent("Welcome.md")
+        let removed = guides.appendingPathComponent("Archive.md")
+        let old = root.appendingPathComponent("Rota.md")
+        for file in [current, removed, old] { try Data("# Page".utf8).write(to: file) }
+        for index in 10..<60 { try Data().write(to: root.appendingPathComponent("Page \(index).md")) }
+        let reader = try ReaderWindow(root: root, document: current)
+        defer { reader.close() }
+        reader.window?.setContentSize(NSSize(width: 1000, height: 500))
+        let list = try fileList(of: reader)
+        try await settle { names(in: list).contains("Rota.md") && list.selectedRow >= 0 }
+        reader.window?.contentView?.layoutSubtreeIfNeeded()
+        let folder = try XCTUnwrap(list.parent(forItem: list.item(atRow: list.selectedRow)) as? NSObject)
+        let selection = try XCTUnwrap(list.item(atRow: list.selectedRow) as? NSObject)
+        let clip = try XCTUnwrap(list.enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 300))
+        let place = clip.bounds.origin
+        XCTAssertGreaterThan(place.y, 200)
+
+        try Data("# New".utf8).write(to: guides.appendingPathComponent("Arrivals.md"))
+        try FileManager.default.removeItem(at: removed)
+        try FileManager.default.moveItem(at: old, to: root.appendingPathComponent("Schedule.md"))
+        reader.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window))
+        try await settle { names(in: list).contains("Arrivals.md") }
+        let visible = names(in: list)
+        XCTAssertTrue(visible.contains("Arrivals.md"))
+        XCTAssertTrue(visible.contains("Schedule.md"))
+        XCTAssertFalse(visible.contains("Archive.md"))
+        XCTAssertFalse(visible.contains("Rota.md"))
+        XCTAssertIdentical(list.item(atRow: list.selectedRow) as? NSObject, selection)
+        XCTAssertIdentical(list.parent(forItem: selection) as? NSObject, folder)
+        XCTAssertTrue(list.isItemExpanded(folder))
+        XCTAssertEqual(clip.bounds.origin, place)
+        let refresh = NSMenuItem(title: "", action: #selector(ReaderWindow.refreshChanges(_:)), keyEquivalent: "")
+        XCTAssertTrue(reader.validateMenuItem(refresh))
+    }
+
+    func testSavingAListedFileKeepsTheTreeAndANewFileJoinsIt() async throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let current = root.appendingPathComponent("Welcome.md")
+        let other = root.appendingPathComponent("Rota.md")
+        for file in [current, other] { try Data("# Page".utf8).write(to: file) }
+        let reader = try ReaderWindow(root: root, document: current)
+        defer { reader.close() }
+        let list = try fileList(of: reader)
+        try await settle { list.selectedRow >= 0 }
+        func rows() -> [NSObject] { (0..<list.numberOfRows).compactMap { list.item(atRow: $0) as? NSObject } }
+        let original = rows()
+        let selected = list.selectedRow
+        XCTAssertEqual(original.count, 3)
+
+        try Data("# Changed".utf8).write(to: other)
+        reader.markdownSaved(at: other)
+        XCTAssertEqual(rows().map(ObjectIdentifier.init), original.map(ObjectIdentifier.init))
+        XCTAssertEqual(list.selectedRow, selected)
+        try Data("# Changed".utf8).write(to: current)
+        reader.markdownSaved(at: current)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(rows().map(ObjectIdentifier.init), original.map(ObjectIdentifier.init))
+        XCTAssertEqual(list.selectedRow, selected)
+
+        let added = root.appendingPathComponent("Agenda.md")
+        try Data("# Agenda".utf8).write(to: added)
+        reader.markdownSaved(at: added)
+        try await settle { list.numberOfRows == 4 }
+        XCTAssertTrue(names(in: list).contains("Agenda.md"))
+        XCTAssertTrue(original.allSatisfy { old in rows().contains { $0 === old } })
+        XCTAssertIdentical(list.item(atRow: list.selectedRow) as? NSObject, original[selected])
+    }
+
+    func testReturningKeepsAFolderTheReaderCollapsed() async throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let guides = root.appendingPathComponent("Guides", isDirectory: true)
+        try FileManager.default.createDirectory(at: guides, withIntermediateDirectories: false)
+        let current = guides.appendingPathComponent("Welcome.md")
+        try Data("# Page".utf8).write(to: current)
+        let reader = try ReaderWindow(root: root, document: current)
+        defer { reader.close() }
+        let list = try fileList(of: reader)
+        try await settle { list.selectedRow >= 0 }
+        let folder = try XCTUnwrap(list.parent(forItem: list.item(atRow: list.selectedRow)))
+        list.collapseItem(folder)
+        try Data("# Rota".utf8).write(to: root.appendingPathComponent("Rota.md"))
+        reader.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window))
+        try await settle { names(in: list).contains("Rota.md") }
+        XCTAssertTrue(names(in: list).contains("Rota.md"))
+        XCTAssertFalse(list.isItemExpanded(folder))
+    }
+
+    func testToolbarInspectorChoiceSurvivesLeavingAnotherSurface() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let reader = try ReaderWindow(root: root, document: file)
+        defer { reader.close() }
+        let split = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+        let outline = try XCTUnwrap(split.splitViewItems.last)
+        outline.isCollapsed = false
+        reader.coverDocumentInspector(true)
+        XCTAssertTrue(outline.isCollapsed)
+        // The system toolbar item addresses the split view, not the window.
+        for _ in 0..<2 { split.toggleInspector(nil) }
+        XCTAssertTrue(outline.isCollapsed)
+        reader.coverDocumentInspector(false)
+        XCTAssertTrue(outline.isCollapsed)
+    }
+
+    func testExternalLinesAboveTheViewportKeepThePassageInPlace() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let reader = try ReaderWindow(root: root, document: file)
+        defer { reader.close() }
+        reader.showWindow(nil)
+        reader.window?.contentView?.layoutSubtreeIfNeeded()
+        let surface = reader.reader
+        let heading = try XCTUnwrap(surface.headings.dropFirst().first)
+        let start = try XCTUnwrap(surface.verticalPosition(forHeading: heading.id))
+        surface.restoreScrollPosition(NSPoint(x: 0, y: start - 40))
+        func offset() throws -> CGFloat {
+            try XCTUnwrap(surface.verticalPosition(forHeading: heading.id)) - surface.contentView.bounds.minY
+        }
+        let before = try offset()
+        XCTAssertEqual(before, 40, accuracy: 1)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let added = (1...20).map { "Inserted paragraph \($0).\n\n" }.joined()
+        try Data((added + text).utf8).write(to: file)
+        reader.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window))
+        XCTAssertTrue(surface.textView.string.contains("Inserted paragraph 20"))
+        XCTAssertEqual(try offset(), before, accuracy: 2)
+    }
+
     #if !APP_STORE
         func testFolderOnlyWindowTracksCheckoutChangesWhenRefocused() throws {
             _ = NSApplication.shared

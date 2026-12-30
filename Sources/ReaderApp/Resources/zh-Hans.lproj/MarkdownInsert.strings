@@ -50,3 +50,9 @@
 "Header %ld" = "表头 %ld";
 "Row %ld, column %ld" = "第 %ld 行，第 %ld 列";
 "Title (optional)" = "标题（可选）";
+"Code Block" = "代码块";
+"Language" = "语言";
+"Code" = "代码";
+"Check the language name." = "请检查语言名称。";
+"Edit Code Block…" = "编辑代码块…";
+"Edit Diagram…" = "编辑图表…";

@@ -9,5 +9,5 @@
 "recheck" = "Guardado. Vuelve a comprobar la definición enlazada.";
 "saved" = "Guardado. Revisa los cambios antes de actualizar la solicitud de incorporación.";
 "dismiss" = "Ocultar aviso";
-"preparing" = "Preparando el resumen en este Mac…";
 "checking" = "Comprobando los pasajes originales…";
+"summarizeComments" = "Revisar con los comentarios privados abiertos";

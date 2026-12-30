@@ -61,11 +61,13 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
 
     static func present(
         on parent: NSWindow, root: URL, drafts: [ReviewDraft], preferredPull: GitHubReviewClient.Pull? = nil,
-        completion: @escaping ([ReviewDraft]) -> Void
+        completion: @escaping ([ReviewDraft], Bool) -> Void
     ) {
         let sheet = GitHubReviewSheet(client: GitHubReviewClient(root: root), drafts: drafts)
         sheet.preferredPull = preferredPull
-        sheet.begin(on: parent) { if let created = sheet.created { completion(created) } }
+        sheet.begin(on: parent) {
+            if let created = sheet.created { completion(created, sheet.pending.state == .on) }
+        }
     }
 
     init(client: GitHubReviewClient, drafts: [ReviewDraft], items: [CommentItem]? = nil) {
@@ -329,18 +331,19 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
                 result.restore(draftsByPull[pull.number]?.suggestions ?? [])
                 preview = result
                 copies = batch
-                picker.isEnabled = session.pulls.count > 1
-                summary.isEnabled = !result.unmatched.isEmpty
                 summary.title = String(format: gitHubReviewString("includeSummary"), result.unmatched.count)
-                introduction.isEnabled = true
-                pending.isEnabled = true
-                format.isEnabled = true
-                suggest.isEnabled = true
-                revise.isEnabled = true
                 updateSuggestions()
-                changeSummary()
+                editPreview(result)
             } catch { failure(error) }
         }
+    }
+
+    private func editPreview(_ preview: GitHubReviewPreview) {
+        picker.isEnabled = (session?.pulls.count ?? 0) > 1
+        summary.isEnabled = !preview.unmatched.isEmpty
+        for control in [pending, format, suggest, revise] { control.isEnabled = true }
+        introduction.isEnabled = true
+        changeSummary()
     }
 
     private func updateSuggestions() {
@@ -513,7 +516,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
             ?? drafts.map {
                 CommentItem(url: $0.url, note: $0.note, path: $0.path(in: client.root))
             }
-        GitHubReviewReceipt.record(
+        GitHubReviewReceipt.Session.shared.record(
             items: originals, sent: drafts, root: client.root, repository: session.repository, number: selected.number,
             state: state, review: review)
     }
@@ -538,6 +541,12 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation 
         let retry = GitHubReviewError.retryableReadMessage(error) != nil
         if !retry, composer != nil, selected != nil, reason != .uncertain, reason != .stale, reason != .pending {
             editCopies()
+            status.report(message)
+            return
+        }
+        if reason == .rejected, let preview {
+            // GitHub answered, so nothing was sent. Keep the review and its introduction editable.
+            editPreview(preview)
             status.report(message)
             return
         }

@@ -147,6 +147,47 @@ final class ReviewCaptureTests: XCTestCase {
         XCTAssertEqual(edited.label(forSegment: edited.selectedSegment), ReviewIntent.preserve.reviewTitle)
     }
 
+    func testEarlierPrivateNotesAreImportedExplicitlyAndSiblingChangesAppearOnFocus() throws {
+        struct Legacy: Encodable {
+            let path: String
+            let notes: [ReviewNote]
+        }
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Chapter.md")
+        try Data("# Chapter".utf8).write(to: file)
+        let store = ReviewStore(document: file)
+        let note = ReviewNote(anchor: .document, comment: "Private", isDocument: true)
+        let bytes = try JSONEncoder().encode(Legacy(path: file.path, notes: [note]))
+        try FileManager.default.createDirectory(at: ReviewStore.directory, withIntermediateDirectories: true)
+        try bytes.write(to: store.url, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: store.url) }
+        let owner = try ReaderWindow(url: file)
+        defer { owner.close() }
+        let review = try XCTUnwrap(owner.review)
+        XCTAssertTrue(review.notes.isEmpty)
+        let menu = NSMenu()
+        review.populateMenu(menu)
+        let item = try XCTUnwrap(menu.item(withTitle: reviewString("Import Earlier Private Notes")))
+        XCTAssertFalse(item.isHidden)
+        XCTAssertTrue(review.validateMenuItem(item))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        XCTAssertEqual(review.notes, [note])
+        let focus = Notification(name: NSWindow.didBecomeKeyNotification, object: owner.window)
+        try ReviewStore(document: file).update { $0[0].comment = "Changed" }
+        owner.windowDidBecomeKey(focus)
+        XCTAssertEqual(review.notes.first?.comment, "Changed")
+        XCTAssertFalse(review.refreshSessionComments())
+        try store.update { $0.removeAll() }
+        owner.windowDidBecomeKey(focus)
+        XCTAssertTrue(review.notes.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: store.url), bytes)
+    }
+
     func testExplicitImportResolveReopenAndDeleteOperateOnPrivateCopy() throws {
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

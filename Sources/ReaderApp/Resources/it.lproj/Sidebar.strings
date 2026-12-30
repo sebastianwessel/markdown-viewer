@@ -1,6 +1,5 @@
 "Outline" = "Struttura";
 "Notes" = "Note";
-"Sidebar view" = "Vista barra laterale";
 "Show files" = "Mostra file";
 "All files" = "Tutti i file";
 "Changed files" = "File modificati";
@@ -8,7 +7,6 @@
 "No notes yet." = "Ancora nessuna nota.";
 "Highlight" = "Evidenziazione privata";
 "Heading level %d" = "Titolo di livello %d";
-"Return to reading to edit notes." = "Torna a Lettura per modificare le note.";
 "Favorites" = "Preferiti";
 "Favorite" = "Preferito";
 "Recents" = "Recenti";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "File modificati dalla consegna";
 "Preview feedback…" = "Anteprima feedback…";
 "Resolved" = "Risolto";
-"Select text and press ⇧⌘M to add a note or request a change." = "Seleziona il testo e premi ⇧⌘M per aggiungere una nota o chiedere una modifica.";
 "Finish without requests?" = "Terminare senza richieste?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Invia una breve conferma. Non verranno inviati note o contenuti del documento.";
 "Finish Review" = "Termina revisione";

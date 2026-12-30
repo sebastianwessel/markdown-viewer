@@ -4,6 +4,8 @@
 
 Preview Markdown with a tap of the space bar. Edit a page in Live or Source. When instructions change, see which other pages need attention and review the fixes with your team.
 
+Private comments last until you quit. Send feedback on a GitHub pull request to keep the conversation, and commit reviewed edits to keep decisions in your documents. [Read the review guide](docs/reader-guide.md).
+
 **Free and open source** · Apple silicon · macOS 26 or later
 
 [Download for Mac](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Watch the film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4) · [Explore the guide](docs/reader-guide.md) · [Visit the website](https://sebastianwessel.github.io/markdown-viewer/)
@@ -64,7 +66,9 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 ### Ask about a passage
 
-Select text and choose **Explore** to see related passages on a [map of the documents](docs/reader-guide.md#follow-a-decision-across-files). The local search works without an account. With [Codex or Claude Code connected](docs/reader-guide.md#control-sharing-across-documents), ask a follow-up and check the citations before acting. For document questions, **On This Mac** uses Apple Intelligence where available.
+Select a passage and choose **Explore** for an explanation. With a folder open, use the toolbar compass to [compare related passages](docs/reader-guide.md#follow-a-decision-across-files) before asking. Search works locally without an account. Check the original wording behind each citation.
+
+**On This Mac** is the first choice for new chats when Apple Intelligence is ready. Markdown Viewer remembers your choice. The direct download also offers [Codex, Claude Code and OpenCode Console](docs/reader-guide.md#manage-providers-and-sharing). External requests share text and may cost money.
 
 [Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Choose a model](docs/reader-guide.md#choose-a-model) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
 

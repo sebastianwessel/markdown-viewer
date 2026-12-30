@@ -3,7 +3,6 @@
 "defaultAssistant" = "Standardassistent";
 "lastUsed" = "Zuletzt verwendet";
 "notFound" = "Nicht verfügbar";
-"sharingHelp" = "Mit „In allen Chats erlauben“ erhält der Anbieter beim Senden deine Frage, letzte Nachrichten und die ausgewählten gespeicherten Texte, auch aus „Erkunden“. Entwürfe, Notizen und zusätzliche Dateien musst du weiterhin freigeben. Es können Kosten anfallen.";
 "reading" = "Lesen";
 "updates" = "Updates";
 "sampleTitle" = "Textvorschau";
@@ -34,7 +33,7 @@
 "state.unavailable" = "Prüfung fehlgeschlagen. Mit Internetverbindung erneut versuchen.";
 "gitUnavailable" = "Git konnte auf diesem Mac nicht geprüft werden. Prüfe Apples Command Line Tools und suche erneut.";
 "newChat" = "Neuer Chat";
-"noAssistants" = "Kein Assistent verfügbar. Einrichtung unter „Tools“ prüfen.";
+"noAssistants" = "Kein Assistent verfügbar. Prüfe Apple Intelligence oder richte einen externen Assistenten ein.";
 "noDestination" = "„%@“ ist nicht verfügbar. Anderen Assistenten wählen.";
 "newChatDestination" = "Neue Chats starten mit „%@“.";
 "blockedDestination" = "Freigabe für „%@“ ist aus.";
@@ -43,6 +42,5 @@
 "standalone" = "Separat installiert";
 "bundled" = "In %@";
 "desktopOnly" = "Nur Desktop-App";
-"cliHelp" = "Die Desktop-App allein reicht nicht aus. Der Assistent benötigt ein verifiziertes Befehlszeilentool (CLI).";
-"prepareLocal" = "Zusammenfassungen beim Lesen vorbereiten";
-"prepareLocalHelp" = "„Auf diesem Mac“ fasst gespeicherte Dateien bis 8 KiB zusammen.";
+"cliHelp" = "Für Codex und Claude Code brauchst du das jeweilige verifizierte Befehlszeilentool (CLI). Fehlt es in der Desktop-App, installiere es separat.";
+"sharingHelp" = "„In allen Chats erlauben“ teilt bei einer Anfrage den gewählten Kontext, auch Entwürfe, Kommentare, hinzugefügte Dateien und letzte Nachrichten. Es können Kosten entstehen.";

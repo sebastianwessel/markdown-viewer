@@ -21,6 +21,11 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     lazy var scroll = editor.makeDraftScrollView()
     var presentation: DraftPresentation?
 
+    var propertiesExpanded: Bool {
+        if mode == .read, let presentation { return presentation.surface.propertiesExpanded }
+        return editor.style.expandHeader || (live && editor.style.canFoldHeader && editor.style.headerVisible)
+    }
+
     var largeDocument: Bool { editor.largeDocument }
     var live: Bool { editor.live }
     private var savedLength: Int
@@ -50,6 +55,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         readerOwner?.detachWritingNotes()
     }
 
+    var reviewEdits: ReviewedDraftEdits?
     var guidance: DraftGuidance?
     var assistantCheckpoint: String?
     var onSave: ((URL) -> Void)?
@@ -84,6 +90,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         self.directory = directory
         self.textSize = textSize
         super.init()
+        if draft.fileURL == owner.documentURL { editor.style.expandHeader = owner.reader.propertiesExpanded }
         configureEditor()
         let reader = owner.reader
         mount(scroll, above: reader)
@@ -103,7 +110,8 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         if let selection, selection.location != NSNotFound, NSMaxRange(selection) <= savedLength {
             editor.setSelectedRange(selection)
         } else {
-            editor.setSelectedRange(NSRange())
+            applyStyle()
+            editor.setSelectedRange(NSRange(location: editor.live ? editor.style.bodyStart : 0, length: 0))
         }
         applyStyle()
         updateMargins()
@@ -116,7 +124,9 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     private func configureEditor() {
         scroll.borderType = .noBorder
         editor.configureWriting()
+        editor.configureProperties()
         editor.documentURL = draft.fileURL
+        editor.mediaReader = readerOwner?.reader
         editor.onInsert = { [weak self] kind, trigger in self?.insert(kind, replacing: trigger) }
         editor.setAccessibilityLabel(writingString("document"))
         editor.emptyHint = writingString("hint")
@@ -127,7 +137,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     }
 
     @objc private func updateMargins() {
-        let inset = textSize.columnInsets(for: scroll.contentSize.width)
+        let inset = textSize.columnInsets(for: scroll.contentSize.width, minimumMargin: ReaderView.commentMarginWidth)
         if editor.textContainerInset != inset { editor.textContainerInset = inset }
         editor.resizeWritingTables()
     }
@@ -180,6 +190,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     }
 
     func adoptRevertedDraft(_ saved: MarkdownDraft) {
+        reviewEdits = nil
         draft = saved
         savedLength = saved.text.utf16.count
     }
@@ -192,9 +203,10 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             guidance?.dismiss()
             reviewComment = nil
             detachNotes()
+            editor.documentURL = saved.fileURL
+            applyStyle()
         }
         adoptRevertedDraft(saved)
-        editor.documentURL = saved.fileURL
         host?.representedURL = saved.fileURL
         host?.title = saved.fileURL?.lastPathComponent ?? writingString("untitled")
         hasChanges = !editor.string.utf8.elementsEqual(saved.text.utf8)

@@ -44,6 +44,7 @@ final class AssistantPanel: NSPanel {
     let providers = NSPopUpButton()
     #if !APP_STORE
         let modelPicker = AssistantModelPicker()
+        let useLocal = NSButton()
         let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
     #endif
     let sharing = ReaderActionButton()
@@ -68,7 +69,15 @@ final class AssistantPanel: NSPanel {
     let replyTitle = NSTextField(wrappingLabelWithString: "")
     let replyFiles = NSButton()
     let replyCancel = ReaderActionButton()
-    let progress = NSProgressIndicator.smallSpinner()
+    private let welcomeProgress = NSProgressIndicator.spinner(size: .regular)
+    private let noticeProgress = NSProgressIndicator.smallSpinner()
+
+    // Keep progress with the current work. The composer remains available
+    // for Stop without moving views between TextKit and AppKit stacks.
+    var progress: NSProgressIndicator {
+        if transcript.progress.superview != nil { return transcript.progress }
+        return welcome.isHidden ? noticeProgress : welcomeProgress
+    }
     let body = NSView()
     let modes = NSPopUpButton()
     let scopeMenu = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -148,7 +157,7 @@ final class AssistantPanel: NSPanel {
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
-        for view in [welcomeIcon, heading, detail] { welcome.addArrangedSubview(view) }
+        for view in [welcomeIcon, welcomeProgress, heading, detail] { welcome.addArrangedSubview(view) }
         #if !APP_STORE
             setup.bezelStyle = .rounded
             setup.isHidden = true
@@ -174,9 +183,19 @@ final class AssistantPanel: NSPanel {
         recovery.isHidden = true
         notice.alignment = .centerY
         notice.spacing = ReaderChrome.gap
-        notice.addArrangedSubview(progress)
+        notice.addArrangedSubview(noticeProgress)
         notice.addArrangedSubview(status)
-        notice.addArrangedSubview(recovery)
+        #if APP_STORE
+            notice.addArrangedSubview(recovery)
+        #else
+            useLocal.bezelStyle = .rounded
+            useLocal.isHidden = true
+            let remedies = NSStackView(views: [recovery, useLocal])
+            remedies.orientation = .vertical
+            remedies.alignment = .centerX
+            remedies.spacing = 4
+            notice.addArrangedSubview(remedies)
+        #endif
         notice.isHidden = true
         root.panel = self
         root.body = body
@@ -365,8 +384,14 @@ final class AssistantPanel: NSPanel {
     }
 
     func showProgress(_ activity: String?) {
-        guard progress.isHidden != (activity == nil) || progress.accessibilityLabel() != activity else { return }
-        progress.indicate(activity)
+        let target = progress
+        for spinner in [welcomeProgress, noticeProgress, transcript.progress] {
+            let label = spinner === target ? activity : nil
+            if spinner.isHidden != (label == nil) || spinner.accessibilityLabel() != label {
+                spinner.indicate(label)
+            }
+        }
+        welcomeIcon.isHidden = !welcomeProgress.isHidden
     }
 
     enum Issue: String {
@@ -438,7 +463,7 @@ final class AssistantPanel: NSPanel {
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         fitContext(in: composerRows.bounds.width)
         status.isHidden = status.stringValue.isEmpty
-        notice.isHidden = status.isHidden && recovery.isHidden && progress.isHidden
+        notice.isHidden = status.isHidden && recovery.isHidden && noticeProgress.isHidden
         // A reply to a finding can precede the first transcript message.
         // Reuse the empty area for recovery and leave the question, files
         // and editable answer together. Never cover history or a review.
@@ -527,9 +552,9 @@ extension AssistantPanel {
         case .setup:
             heading.stringValue = assistantString("Set up an assistant")
             #if APP_STORE
-                detail.stringValue = exploring ? assistantString("No assistant available.") : localHint
+                detail.stringValue = localHint
             #else
-                detail.stringValue = (exploring ? "" : localHint + "\n") + assistantString("setupHelp")
+                detail.stringValue = localHint + "\n" + assistantString("setupHelp")
             #endif
         case .choose:
             heading.stringValue = assistantString("Choose an assistant")

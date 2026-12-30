@@ -8,21 +8,26 @@ let package = Package(
     products: [
         .executable(name: "md-viewer", targets: ["ReviewCLI"]),
         .executable(name: "ReaderApp", targets: ["ReaderApp"]),
-        .executable(name: "ReaderPreview", targets: ["ReaderPreview"])
+        .executable(name: "ReaderPreview", targets: ["ReaderPreview"]),
     ],
     dependencies: [
         .package(url: "https://github.com/2389-research/MermaidKit.git", exact: "2.13.0")
     ],
     targets: [
-        .target(name: "CLibYAML", path: "Vendor/LibYAML", exclude: ["README.md"], publicHeadersPath: "include",
-                cSettings: [.define("YAML_DECLARE_STATIC"), .define("YAML_VERSION_MAJOR", to: "0"),
-                            .define("YAML_VERSION_MINOR", to: "2"), .define("YAML_VERSION_PATCH", to: "7"),
-                            .define("YAML_VERSION_STRING", to: "\"0.2.7\"")]),
-        .target(name: "ReaderRendering", dependencies: [
-            "CLibYAML",
-            .product(name: "MermaidLayout", package: "MermaidKit"),
-            .product(name: "MermaidRender", package: "MermaidKit")
-        ], resources: [.process("Resources")]),
+        .target(
+            name: "CLibYAML", path: "Vendor/LibYAML", exclude: ["README.md"], publicHeadersPath: "include",
+            cSettings: [
+                .define("YAML_DECLARE_STATIC"), .define("YAML_VERSION_MAJOR", to: "0"),
+                .define("YAML_VERSION_MINOR", to: "2"), .define("YAML_VERSION_PATCH", to: "7"),
+                .define("YAML_VERSION_STRING", to: "\"0.2.7\""),
+            ]),
+        .target(
+            name: "ReaderRendering",
+            dependencies: [
+                "CLibYAML",
+                .product(name: "MermaidLayout", package: "MermaidKit"),
+                .product(name: "MermaidRender", package: "MermaidKit"),
+            ], resources: [.process("Resources")]),
         .target(name: "ReviewTransport", path: "Sources/ReviewCLI/Transport"),
         .executableTarget(name: "ReviewCLI", dependencies: ["ReviewTransport"], exclude: ["Transport"]),
         .executableTarget(
@@ -44,7 +49,7 @@ let package = Package(
         .testTarget(
             name: "ReaderAppTests",
             dependencies: ["ReaderApp", "ReaderPreview", "ReaderRendering", "ReviewTransport"]
-        )
+        ),
     ],
     swiftLanguageModes: [.v5]
 )

@@ -1,6 +1,5 @@
 "Outline" = "المخطط";
 "Notes" = "الملاحظات";
-"Sidebar view" = "عرض الشريط الجانبي";
 "Show files" = "إظهار الملفات";
 "All files" = "كل الملفات";
 "Changed files" = "الملفات المتغيّرة";
@@ -8,7 +7,6 @@
 "No notes yet." = "لا توجد ملاحظات بعد.";
 "Highlight" = "تمييز خاص";
 "Heading level %d" = "عنوان من المستوى %d";
-"Return to reading to edit notes." = "عُد إلى القراءة لتحرير الملاحظات.";
 "Favorites" = "المفضلة";
 "Favorite" = "مفضّل";
 "Recents" = "الحديثة";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "ملفات تغيّرت منذ التسليم";
 "Preview feedback…" = "معاينة الملاحظات…";
 "Resolved" = "تم الحل";
-"Select text and press ⇧⌘M to add a note or request a change." = "حدّد نصًا واضغط على ⇧⌘M لإضافة ملاحظة أو طلب تغيير.";
 "Finish without requests?" = "إنهاء دون طلبات؟";
 "Return a short acknowledgment. No notes or document content will be sent." = "أرسِل تأكيدًا موجزًا. لن تُرسَل أي ملاحظات أو محتويات من المستند.";
 "Finish Review" = "إنهاء المراجعة";

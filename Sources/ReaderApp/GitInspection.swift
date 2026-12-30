@@ -35,6 +35,12 @@ struct GitSnapshot: Sendable {
     // from the common ancestor whose bytes appear on the left.
     var targetCommit: String?
     var otherChanges: [String: GitChange.Status] = [:]
+
+    /// Both pages and their revisions match, even if other files changed.
+    func showsSameContents(as other: Self) -> Bool {
+        change == other.change && old == other.old && new == other.new && baseCommit == other.baseCommit
+            && currentCommit == other.currentCommit && targetCommit == other.targetCommit
+    }
 }
 
 enum GitComparisonBaseline: Equatable, Sendable {
@@ -73,14 +79,16 @@ struct GitInspection: Sendable {
     private let executable: URL?
     private let timeout: Duration
     private let outputLimit: Int
+    private let user: GitUserSettings
 
     init(
         executable: URL? = nil, timeout: Duration = .seconds(30),
-        outputLimit: Int = ReaderFileData.markdownLimit
+        outputLimit: Int = ReaderFileData.markdownLimit, user: GitUserSettings = .init()
     ) {
         self.executable = executable
         self.timeout = timeout
         self.outputLimit = outputLimit
+        self.user = user
     }
 
     private struct Checkout {
@@ -305,7 +313,9 @@ struct GitInspection: Sendable {
             }
         }
         if head != nil { return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other) }
-        for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"]) {
+        // An unsupported personal policy must not hide every other change.
+        let ignores = (try? PullUpdateGit.userIgnoreFile(in: repo.root, user: user)) ?? []
+        for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"] + ignores) {
             record(path, .untracked)
         }
         if let commit = base ?? repo.commit {
@@ -396,7 +406,8 @@ struct GitInspection: Sendable {
             blobs.append((id, size))
         }
         guard !blobs.isEmpty else { return [:] }
-        let git = GitInspection(timeout: .seconds(8), outputLimit: byteLimit + sizes.count + blobs.count)
+        let git = GitInspection(
+            executable: executable, timeout: .seconds(8), outputLimit: byteLimit + sizes.count + blobs.count)
         let raw = try git.run(["cat-file", "--batch"], in: root, input: request(blobs.map(\.id)))
         var result = [String: String]()
         var index = 0
@@ -424,12 +435,12 @@ struct GitInspection: Sendable {
             var hash = SHA256()
             hash.update(data: header)
             hash.update(data: contents)
-            return hash.finalize().map { String(format: "%02x", $0) }.joined() == id
+            return hash.finalize().hex == id
         }
         var hash = Insecure.SHA1()
         hash.update(data: header)
         hash.update(data: contents)
-        return hash.finalize().map { String(format: "%02x", $0) }.joined() == id
+        return hash.finalize().hex == id
     }
 
     private func containingDirectory(for file: URL) -> URL {
@@ -471,7 +482,7 @@ struct GitInspection: Sendable {
         let targetCommit: String?
         switch baseline {
         case .workingTree:
-            if context != nil { try verifyCheckout(repo) }
+            // The final check below rejects a checkout that moved since the context.
             base = repo.commit
             head = nil
             targetCommit = nil
@@ -810,12 +821,46 @@ extension GitInspection {
     func branchValueChanges(_ change: GitChange, base: String, head: String) async throws -> [String] {
         try Task.checkCancellation()
         let (old, new) = try branchPair(change, base: base, head: head)
-        guard let old, let new, old != new else { return [] }
+        guard let old, let new else { return [] }
         try Task.checkCancellation()
-        let brief = ReviewBrief(
-            before: String(decoding: old, as: UTF8.self),
-            current: String(decoding: new, as: UTF8.self), path: change.path, oldPath: change.oldPath)
-        return brief.items.compactMap { $0.transition == nil ? nil : $0.changeTitle }
+        return Self.valueChanges(
+            change, before: String(decoding: old, as: UTF8.self), after: String(decoding: new, as: UTF8.self))
+    }
+
+    /// Read many pairs with a few processes. A pair the batch cannot supply
+    /// takes the stricter single-file path, and is absent if that fails too.
+    func branchValueChanges(_ changes: [GitChange], base: String, head: String) async throws -> [String: [String]] {
+        guard let root = changes.first?.root else { return [:] }
+        func ids(at commit: String, _ paths: [String]) -> [Data: String] {
+            guard Self.isCommitID(commit), let blobs = try? markdownBlobs(at: commit, in: root, paths: paths) else {
+                return [:]
+            }
+            return Dictionary(blobs.map { (Data($0.path.utf8), $0.id) }, uniquingKeysWith: { first, _ in first })
+        }
+        let before = ids(at: base, changes.map { $0.oldPath ?? $0.path })
+        let after = ids(at: head, changes.map(\.path))
+        let limit = ReaderFileData.markdownLimit
+        let text =
+            (try? readMarkdownBlobs(
+                Array(before.values) + Array(after.values), root: root, byteLimit: limit, fileLimit: limit)) ?? [:]
+        var result = [String: [String]]()
+        for change in changes {
+            try Task.checkCancellation()
+            if let old = before[Data((change.oldPath ?? change.path).utf8)].flatMap({ text[$0] }),
+                let new = after[Data(change.path.utf8)].flatMap({ text[$0] })
+            {
+                result[change.path] = Self.valueChanges(change, before: old, after: new)
+            } else {
+                result[change.path] = try? await branchValueChanges(change, base: base, head: head)
+            }
+        }
+        return result
+    }
+
+    private static func valueChanges(_ change: GitChange, before: String, after: String) -> [String] {
+        guard !before.utf8.elementsEqual(after.utf8) else { return [] }
+        return ReviewBrief(before: before, current: after, path: change.path, oldPath: change.oldPath)
+            .items.compactMap { $0.transition == nil ? nil : $0.changeTitle }
     }
 
     func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {

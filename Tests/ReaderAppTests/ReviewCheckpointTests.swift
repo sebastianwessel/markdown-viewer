@@ -15,7 +15,7 @@ final class ReviewCheckpointTests: XCTestCase {
         root = workspace.appendingPathComponent("project")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         file = root.appendingPathComponent("doc.md")
-        store = ReviewCheckpointStore(root: root, directory: workspace.appendingPathComponent("private"))
+        store = ReviewCheckpointStore(root: root)
     }
 
     override func tearDownWithError() throws {
@@ -145,9 +145,8 @@ final class ReviewCheckpointTests: XCTestCase {
         let b = try draft(source, "Second", intent: .preserve)
         let alias = workspace.appendingPathComponent("alias")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
-        let privateDirectory = workspace.appendingPathComponent("private")
-        let same = ReviewCheckpointStore(root: alias, directory: privateDirectory)
-        let other = ReviewCheckpointStore(root: workspace, directory: privateDirectory)
+        let same = ReviewCheckpointStore(root: alias)
+        let other = ReviewCheckpointStore(root: workspace)
         var checkpoint = try store.capture([a, b], instructions: "Review terminology")
         var stale = checkpoint
         let serialized = try JSONEncoder().encode([a.id.uuidString.lowercased(): "Answered"])
@@ -207,13 +206,19 @@ final class ReviewCheckpointTests: XCTestCase {
     func testRenameMustStayInsideRoot() throws {
         let source = "Original\n"
         try Data(source.utf8).write(to: file)
-        let checkpoint = try store.capture([draft(source, "Original")])
-        let target = root.appendingPathComponent("renamed.md")
-        try FileManager.default.moveItem(at: file, to: target)
+        let request = try draft(source, "Original")
+        let notes = ReviewStore(document: file)
+        try notes.update { $0 = [request.note] }
+        let checkpoint = try store.capture([request])
+        let target = root.resolvingSymlinksInPath().appendingPathComponent("renamed.md")
+        try notes.moveDocument(to: target) { try FileManager.default.moveItem(at: file, to: target) }
         let row = try XCTUnwrap(store.verify(checkpoint).first)
         XCTAssertEqual(row.previousPath, "doc.md")
         XCTAssertEqual(row.path, "renamed.md")
         XCTAssertEqual(row.status, .unchanged)
+        XCTAssertTrue(try store.staleRequests(in: checkpoint, evidence: [row]).isEmpty)
+        try ReviewStore(document: target).update { $0[0].intent = .note }
+        XCTAssertEqual(try store.staleRequests(in: checkpoint, evidence: [row]), [request.id])
         try FileManager.default.moveItem(at: target, to: workspace.appendingPathComponent("outside.md"))
         XCTAssertEqual(store.verify(checkpoint).first?.status, .missing)
         XCTAssertNil(store.verify(checkpoint).first?.current)
@@ -334,67 +339,57 @@ final class ReviewCheckpointTests: XCTestCase {
         XCTAssertTrue(loaded.followUp().contains(request.id.uuidString))
     }
 
-    func testHistoryWithoutEvidenceReopensForCheckingAndRetainsResponses() throws {
-        let source = "Read"
-        try Data(source.utf8).write(to: file)
-        let request = try draft(source, source)
-        var saved = try store.capture([request])
+    func testSessionHistoryIsSharedAcrossWindowsAndNeverWrittenToDisk() throws {
+        try Data("Read".utf8).write(to: file)
+        let request = try draft("Read", "Read")
+        let session = ReviewCheckpointStore.Session()
+        let first = ReviewCheckpointStore(root: root, session: session)
+        var saved = try first.capture([request])
         saved.responses[request.id] = "See guide"
         saved.decisions[request.id] = .accepted
-        let evidence = try XCTUnwrap(store.verify(saved).first)
-        try store.save(&saved, deciding: evidence)
-        let urls = try XCTUnwrap(FileManager.default.enumerator(at: workspace, includingPropertiesForKeys: nil))
-        let state = try XCTUnwrap((urls.allObjects as? [URL])?.first { $0.pathExtension == "state" })
-        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [String: Any])
-        fields.removeValue(forKey: "fingerprints")
-        try JSONSerialization.data(withJSONObject: fields).write(to: state)
-        var reopened = try XCTUnwrap(store.latest())
-        XCTAssertTrue(store.needsReview(reopened))
-        _ = store.verify(&reopened)
-        XCTAssertNil(reopened.decisions[request.id])
-        XCTAssertEqual(reopened.responses[request.id], "See guide")
+        let row = try XCTUnwrap(first.verify(saved).first)
+        try first.save(&saved, deciding: row)
+        let second = ReviewCheckpointStore(root: root, session: session)
+        XCTAssertEqual(try second.latest()?.responses[request.id], "See guide")
+        let fresh = ReviewCheckpointStore(root: root, session: .init())
+        XCTAssertTrue(try fresh.history().isEmpty)
+        XCTAssertThrowsError(try fresh.save(&saved))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: workspace.appendingPathComponent("private").path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [file.lastPathComponent])
     }
 
-    func testOversizedOrRedirectedDecisionsCannotReplaceEarlierReview() throws {
-        let source = "Read"
-        try Data(source.utf8).write(to: file)
-        let request = try draft(source, source)
-        var checkpoint = try store.capture([request])
-        checkpoint.decisions[request.id] = .accepted
-        try store.save(&checkpoint)
-        let urls = try XCTUnwrap(FileManager.default.enumerator(at: workspace, includingPropertiesForKeys: nil))
-        let state = try XCTUnwrap((urls.allObjects as? [URL])?.first { $0.pathExtension == "state" })
-        let saved = try Data(contentsOf: state)
-        checkpoint.responses[request.id] = String(repeating: "a", count: 4 * 1024 * 1024)
-        XCTAssertThrowsError(try store.save(&checkpoint))
-        XCTAssertEqual(try Data(contentsOf: state), saved)
+    func testReplacementFolderCannotInheritHandoff() throws {
+        try Data("Read".utf8).write(to: file)
+        var saved = try store.capture([draft("Read", "Read")])
+        try FileManager.default.moveItem(at: root, to: workspace.appendingPathComponent("moved"))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        try Data("Read".utf8).write(to: file)
+        XCTAssertThrowsError(try store.latest())
+        XCTAssertThrowsError(try store.save(&saved))
+        XCTAssertTrue(store.verify(saved).isEmpty)
+        XCTAssertTrue(try ReviewCheckpointStore(root: root).history().isEmpty)
+    }
+
+    func testCancelledDeliveryCanRemoveItsHandoff() async throws {
+        try Data("Read".utf8).write(to: file)
+        let saved = try store.capture([draft("Read", "Read")])
+        let target = try XCTUnwrap(store)
+        try await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try target.delete(saved)
+        }.value
+        XCTAssertNil(try store.latest())
+    }
+
+    func testOversizedResponseCannotReplaceAnEarlierDecision() throws {
+        try Data("Read".utf8).write(to: file)
+        let request = try draft("Read", "Read")
+        var saved = try store.capture([request])
+        saved.decisions[request.id] = .accepted
+        try store.save(&saved)
+        saved.responses[request.id] = String(repeating: "a", count: 4 * 1024 * 1024 + 1)
+        XCTAssertThrowsError(try store.save(&saved))
+        XCTAssertTrue(try XCTUnwrap(store.latest()).responses.isEmpty)
         XCTAssertEqual(try store.latest()?.decisions[request.id], .accepted)
-        let redirected = workspace.appendingPathComponent("moved")
-        try FileManager.default.moveItem(at: state, to: redirected)
-        try FileManager.default.createSymbolicLink(at: state, withDestinationURL: redirected)
-        XCTAssertThrowsError(try store.latest())
-        XCTAssertEqual(try Data(contentsOf: redirected), saved)
-    }
-
-    func testCorruptReviewDoesNotHideHealthyHistoryOrLoseDecisionsSilently() throws {
-        let source = "Read"
-        try Data(source.utf8).write(to: file)
-        let request = try draft(source, source)
-        let healthy = try store.capture([request])
-        var damaged = try store.capture([request])
-        try store.save(&damaged)
-        let urls = try XCTUnwrap(FileManager.default.enumerator(at: workspace, includingPropertiesForKeys: nil))
-        let state = try XCTUnwrap((urls.allObjects as? [URL])?.first { $0.pathExtension == "state" })
-        let corrupt = Data("invalid".utf8)
-        try corrupt.write(to: state)
-        var skipped = 0
-        let history = try store.history { skipped += 1 }
-        XCTAssertEqual(history.map(\.id), [healthy.id])
-        XCTAssertEqual(skipped, 1)
-        XCTAssertEqual(try store.latest()?.id, healthy.id)
-        try store.delete(healthy)
-        XCTAssertThrowsError(try store.history())
-        XCTAssertThrowsError(try store.latest())
-        XCTAssertEqual(try Data(contentsOf: state), corrupt)
     }
 }

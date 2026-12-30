@@ -37,7 +37,6 @@
 "reply" = "Reply…";
 "replyPrompt" = "Reply to this GitHub review thread";
 "replyAs" = "Replying as @%@";
-"cancelReply" = "Cancel";
 "sendReply" = "Send Reply";
 "sendingReply" = "Sending reply to GitHub…";
 "replySent" = "Reply sent to GitHub.";

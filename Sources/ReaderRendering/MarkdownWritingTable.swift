@@ -34,6 +34,10 @@ package final class MarkdownWritingTable: NSObject {
     private let columns: [PresentationIntent.TableColumn]
     private let rows: [NSRange]
     private let cells: [[NSRange]]
+    // Only a style pass changes the text or fonts of a cell, and it measures
+    // the table again. A new view width can reuse the previous sizes.
+    var hasImage = false
+    private var sizes: [[CGFloat]]?
 
     // Foundation emits no runs for a completely blank table. Replace the
     // optional leading pipe in the parse copy with a one-byte cell so the
@@ -98,9 +102,12 @@ package final class MarkdownWritingTable: NSObject {
         return true
     }
 
-    static func layout(in text: NSTextStorage, changed: NSRange, width: CGFloat, scale: CGFloat) {
+    static func layout(
+        in text: NSTextStorage, changed: NSRange, width: CGFloat, scale: CGFloat, resizing: Bool = false
+    ) {
         text.enumerateAttribute(key, in: changed) { value, range, _ in
             guard value != nil, let (table, span) = at(range.location, in: text) else { return }
+            if !resizing || table.hasImage { table.sizes = nil }
             table.align(in: text, span: span, width: width, scale: scale)
         }
     }
@@ -119,14 +126,14 @@ package final class MarkdownWritingTable: NSObject {
         let marker = absolute(cells[1].first ?? rows[1])
         let markerFont = text.attribute(.font, at: marker.location, effectiveRange: nil) as? NSFont
         let showAlignment = (markerFont?.pointSize ?? 0) > 1
-        let measured = cells.enumerated().map { row, values in
+        let measured =
+            sizes ?? cells.map { $0.map { text.attributedSubstring(from: absolute($0)).size().width } }
+        sizes = measured
+        for (row, values) in measured.enumerated() {
             if values.count > widths.count { fits = false }
-            return values.enumerated().map { index, cell in
-                let size = text.attributedSubstring(from: absolute(cell)).size().width
-                if row != 1 || showAlignment, widths.indices.contains(index) {
-                    widths[index] = max(widths[index], ceil(size))
-                }
-                return size
+            guard row != 1 || showAlignment else { continue }
+            for (index, size) in values.enumerated() where widths.indices.contains(index) {
+                widths[index] = max(widths[index], ceil(size))
             }
         }
         // Share spare room so empty cells remain easy to click as the table fills.

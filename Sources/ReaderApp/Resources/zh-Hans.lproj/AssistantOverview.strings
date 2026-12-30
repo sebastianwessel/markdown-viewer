@@ -35,7 +35,6 @@
 "loading" = "正在本地检查文本…";
 "reply" = "回复";
 "actions" = "更多操作";
-"fileEdits" = "审查 %ld 处编辑…";
 "position" = "%ld / %ld";
 "unreview" = "标记为未审查";
 "lessDetail" = "隐藏措辞";

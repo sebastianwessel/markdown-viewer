@@ -46,3 +46,6 @@
 "created" = "已在 GitHub 上用提交 %@ 创建拉取请求。";
 "openGitHub" = "在 GitHub 上打开";
 "onBranch" = "分支 %@  ·";
+"reloadReview" = "重新加载并检查";
+"editorChanged" = "文件已在编辑器外部被修改。请重新加载已保存的版本以供检查。拉取请求的文本会保留。";
+"reselect" = "部分所选更改已丢失或被修改。请重新检查所选内容。";

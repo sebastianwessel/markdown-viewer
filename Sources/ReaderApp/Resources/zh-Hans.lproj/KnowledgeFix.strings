@@ -9,5 +9,5 @@
 "recheck" = "已保存。请再次检查链接中的定义。";
 "saved" = "已保存。请在更新拉取请求前检查更改。";
 "dismiss" = "关闭提示";
-"preparing" = "正在这台 Mac 上准备摘要…";
 "checking" = "正在检查原文…";
+"summarizeComments" = "包含未解决的私人评论进行检查";

@@ -18,6 +18,22 @@ final class KnowledgeIndexTests: XCTestCase {
         return root
     }
 
+    func testGitHubSpellingOfAHeadingLinkIsNotReportedAsMissing() throws {
+        let root = try folder([
+            "guide.md": """
+            # Guide
+
+            [fees](rules.md#fees--refunds)
+            [gone](rules.md#fees--returns)
+            """,
+            "rules.md": "# Rules\n\n## Fees & Refunds\n\nRefunds take five days.",
+        ])
+        let index = try KnowledgeIndex.scan(root: root)
+        let missing = index.issues.filter { $0.kind == .missingHeading }
+        XCTAssertEqual(missing.count, 1)
+        XCTAssertEqual(missing.first?.source.quote.contains("fees--returns"), true)
+    }
+
     func testReconcileLinksAndFragmentsWithoutOpeningUntrustedPaths() throws {
         let root = try folder([
             "entrée.md": """
@@ -299,13 +315,16 @@ final class KnowledgeIndexTests: XCTestCase {
             .deletingLastPathComponent().appendingPathComponent("Examples/Atlas")
         let root = try folder().appendingPathComponent("Corpus", isDirectory: true)
         try FileManager.default.copyItem(at: atlas, to: root)
-        for size in [15, 500, 5000] {
-            if size > 15 {
-                for number in (size == 500 ? 15 : 500)..<size {
-                    let text = "# Entry \(number)\n\nFollow park route \(number) to the entrance hall."
-                    try Data(text.utf8).write(to: root.appendingPathComponent("item-\(number).md"))
-                }
+        // Review branches can add pages. Count the source documents independently of the scan.
+        let atlasSize = try FileManager.default.subpathsOfDirectory(atPath: atlas.path)
+            .filter { ProjectDocumentIndex.isDocument(atlas.appendingPathComponent($0)) }.count
+        var existing = atlasSize
+        for size in [atlasSize, 500, 5000] where size >= existing {
+            for number in existing..<size {
+                let text = "# Entry \(number)\n\nFollow park route \(number) to the entrance hall."
+                try Data(text.utf8).write(to: root.appendingPathComponent("item-\(number).md"))
             }
+            existing = size
             let start = ContinuousClock.now
             let snapshot = try KnowledgeIndex.scan(root: root)
             let mid = ContinuousClock.now
@@ -317,7 +336,7 @@ final class KnowledgeIndexTests: XCTestCase {
             XCTAssertEqual(checked.coverage.checked, min(512, size))
             XCTAssertEqual(checked.coverage.limited, size > 512)
             XCTAssertEqual(snapshot.issues.map(\.id), checked.issues.map(\.id))
-            if size == 15 {
+            if size == atlasSize {
                 XCTAssertFalse(checked.coverage.partial)
                 XCTAssertFalse(checked.issues.contains { $0.kind == .missingHeading || $0.kind == .missingLink })
                 XCTAssertTrue(checked.issues.contains { $0.kind == .task && $0.title.contains("evening") })

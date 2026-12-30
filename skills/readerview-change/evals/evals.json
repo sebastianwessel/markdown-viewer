@@ -117,9 +117,24 @@
       "expected_output": "Exercise both the toolbar and shortcut with a document. Inspect focus after AppKit completes layout, verify the next keystroke goes to the intended control, check the idle placeholder, then reopen Find and verify the query. Record any limits on active-window testing."
     },
     {
+      "id": "assistant-follow-up-permissions",
+      "prompt": "The first analysis goes straight through. Answering a finding or checking a related file brings up a sharing sheet. Can you fix that?",
+      "expected_output": "Trace the saved provider choice through each entry point. Use a mounted chat with controlled replies to verify the prompt count and actual payload for a clarification and extra file. Check connected, restricted and blocked access separately. Make a link ineligible during approval and verify its text never reaches the provider."
+    },
+    {
       "id": "assistant-evidence",
       "prompt": "The answer has all the right numbers. Is it safe to offer the correction and submit feedback?",
       "expected_output": "Score supported facts separately from verifiable references. Check the right scope and revision, the unsent question, enabled Save, async edit and Undo. Keep publishing under user control."
+    },
+    {
+      "id": "assistant-cli-environment",
+      "prompt": "Claude Code answers in Terminal, but the reader says to sign in again. Is the account broken?",
+      "expected_output": "Run the tool's status command under the reader's own minimal environment before blaming the account. Compare which variables the tool needs to find its Keychain sign-in, pass only those, and assert the child's exact environment in a test. Never copy a session's credentials into the launch."
+    },
+    {
+      "id": "session-or-project",
+      "prompt": "The comment is still visible after I close the file. Did the app save it? Can I keep just one question with the project?",
+      "expected_output": "Distinguish closing a window from quitting. Use a disposable project to check a second window, cancellation, private save and a second process. Inspect the Git diff for private text. Verify a fresh process has no private comments and reloads shared feedback from GitHub. Reject stale actions if the source changed."
     }
   ]
 }

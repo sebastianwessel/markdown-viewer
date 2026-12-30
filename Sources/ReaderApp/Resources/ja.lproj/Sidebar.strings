@@ -1,6 +1,5 @@
 "Outline" = "アウトライン";
 "Notes" = "メモ";
-"Sidebar view" = "サイドバー表示";
 "Show files" = "ファイルを表示";
 "All files" = "すべてのファイル";
 "Changed files" = "変更されたファイル";
@@ -8,7 +7,6 @@
 "No notes yet." = "メモはまだありません。";
 "Highlight" = "自分用のハイライト";
 "Heading level %d" = "見出しレベル%d";
-"Return to reading to edit notes." = "メモを編集するには「閲覧」に戻ってください。";
 "Favorites" = "よく使う項目";
 "Favorite" = "よく使う項目";
 "Recents" = "最近使った項目";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "引き渡し後に変更されたファイル";
 "Preview feedback…" = "フィードバックをプレビュー…";
 "Resolved" = "解決済み";
-"Select text and press ⇧⌘M to add a note or request a change." = "テキストを選択し、⇧⌘Mでメモを追加するか変更を依頼します。";
 "Finish without requests?" = "依頼なしで完了しますか？";
 "Return a short acknowledgment. No notes or document content will be sent." = "短い確認メッセージだけを返します。メモや書類の内容は送信されません。";
 "Finish Review" = "レビューを完了";

@@ -119,6 +119,23 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(snapshot.otherChanges, [code.path: .modified])
     }
 
+    func testPersonalIgnoreRulesApplyToChangesAndUnsupportedRulesDoNotHideThem() async throws {
+        let home = root.appendingPathComponent(".home")
+        let settings = home.appendingPathComponent(".config/git")
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        try Data("*.private.md\n".utf8).write(to: settings.appendingPathComponent("ignore"))
+        for name in ["Diary.private.md", "Guide.md"] {
+            try Data("# Note".utf8).write(to: root.appendingPathComponent(name))
+        }
+        let git = GitInspection(user: .init(home: home, xdg: nil))
+        let visible = try await git.projectChanges(in: root)
+        XCTAssertEqual(visible.markdown.map(\.path), ["Guide.md"])
+        try Data("[core]\nexcludesFile = relative/ignore\n".utf8).write(
+            to: home.appendingPathComponent(".gitconfig"))
+        let fallback = try await git.projectChanges(in: root)
+        XCTAssertEqual(fallback.markdown.map(\.path), ["Diary.private.md", "Guide.md"])
+    }
+
     func testNetEditsIgnoreIndexOnlyDifferences() async throws {
         let file = root.appendingPathComponent("-README [one].md")
         try Data("base\n".utf8).write(to: file)
@@ -519,6 +536,17 @@ final class GitInspectionTests: XCTestCase {
             descendants(of: header).first { $0 is NSGlassEffectView && modeControl.isDescendant(of: $0) })
         XCTAssertEqual(group.convert(group.bounds, to: header).midX, header.bounds.midX, accuracy: 1)
 
+        let modes = controller.fileBar.modes
+        XCTAssertTrue(modes.isDescendant(of: accessory))
+        XCTAssertEqual(modes.selectedSegment, 2)
+        XCTAssertFalse(modes.visibleRect.isEmpty)
+        let fileControls = modes.convert(modes.bounds, to: header)
+        for choice in descendants(of: header).compactMap({ $0 as? NSSegmentedControl })
+        where choice !== modes && !choice.isHiddenOrHasHiddenAncestor {
+            XCTAssertFalse(fileControls.intersects(choice.convert(choice.bounds, to: header)))
+        }
+        try await captureExploreWindow(window, named: "file-bar-comparison")
+
         func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
             let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)
             let control = try XCTUnwrap(
@@ -745,7 +773,7 @@ extension GitInspectionTests {
             XCTAssertTrue(window.lastFocusedReader === right.enclosingScrollView)
             sidebar.revealNote(note.id)
             XCTAssertTrue(window.firstResponder === right)
-            let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            let item = try assistantCommand(controller)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let panel = try XCTUnwrap(controller.activeAssistant?.panel)
             let preview = try XCTUnwrap(controller.activeAssistant?.sharedContent)

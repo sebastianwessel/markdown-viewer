@@ -73,11 +73,9 @@ final class IntegratedEditingTests: XCTestCase {
         return try XCTUnwrap(reader.writer)
     }
 
-    private func modes(in reader: ReaderWindow) throws -> NSToolbarItemGroup {
-        try XCTUnwrap(
-            reader.window?.toolbar?.items.first {
-                $0.itemIdentifier.rawValue == "compareDocument"
-            } as? NSToolbarItemGroup)
+    private func modes(in reader: ReaderWindow) throws -> NSSegmentedControl {
+        XCTAssertFalse(reader.fileBar.modes.isHiddenOrHasHiddenAncestor)
+        return reader.fileBar.modes
     }
 
     func testModeSwitchFormatUndoSaveAndReturnToSelectedPassage() async throws {
@@ -88,13 +86,13 @@ final class IntegratedEditingTests: XCTestCase {
         let initialItems = toolbar.items.map(\.itemIdentifier)
         var modes = try modes(in: reader)
         let action = try XCTUnwrap(modes.action)
-        XCTAssertEqual(modes.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
-        XCTAssertEqual(modes.selectedIndex, 0)
-        XCTAssertTrue(modes.subitems[1].isEnabled)
+        XCTAssertEqual(modes.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.selectedSegment, 0)
+        XCTAssertTrue(modes.isEnabled(forSegment: 1))
         let text = reader.reader.textView
         let range = (text.string as NSString).range(of: "east")
         text.setSelectedRange(range)
-        modes.selectedIndex = 1
+        modes.selectedSegment = 1
         XCTAssertTrue(NSApp.sendAction(action, to: modes.target, from: modes))
         let writer = try await waitForWriter(reader)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -111,16 +109,16 @@ final class IntegratedEditingTests: XCTestCase {
         let visible = window.convertToScreen(viewport.convert(viewport.bounds, to: nil))
         XCTAssertTrue(visible.intersects(selection))
         modes = try self.modes(in: reader)
-        XCTAssertEqual(modes.selectedIndex, 1)
+        XCTAssertEqual(modes.selectedSegment, 1)
         XCTAssertEqual(writer.editor.selectedRange(), (writer.draft.text as NSString).range(of: "east"))
-        let format = try XCTUnwrap(
-            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "formatMarkdown" } as? NSMenuToolbarItem)
-        let bold = try XCTUnwrap(format.menu.items.first { $0.keyEquivalent == "b" })
+        let format = try XCTUnwrap(reader.fileBar.menu(for: reader.fileBar.format))
+        let bold = try XCTUnwrap(format.items.first { $0.keyEquivalent == "b" })
         XCTAssertTrue(writer.validateMenuItem(bold))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(bold.action), to: bold.target, from: bold))
         let expected = original.replacingOccurrences(of: "east", with: "**east**")
         XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(expected))
         XCTAssertTrue(window.isDocumentEdited)
+        try await captureExploreWindow(window, named: "file-bar-editor")
         let undo = try XCTUnwrap(writer.editor.undoManager)
         undo.undo()
         XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(original))
@@ -134,7 +132,7 @@ final class IntegratedEditingTests: XCTestCase {
         XCTAssertTrue(saved)
         XCTAssertFalse(window.isDocumentEdited)
         XCTAssertEqual(try Data(contentsOf: file), Data(expected.utf8))
-        modes.selectedIndex = 0
+        modes.selectedSegment = 0
         XCTAssertTrue(NSApp.sendAction(action, to: modes.target, from: modes))
         XCTAssertNil(reader.writer)
         XCTAssertNil(sessions.existing(for: file))
@@ -143,7 +141,7 @@ final class IntegratedEditingTests: XCTestCase {
         XCTAssertFalse(reader.reader.isHiddenOrHasHiddenAncestor)
         XCTAssertEqual(reader.reader.rawMarkdown, expected)
         XCTAssertEqual(text.selectedRange(), range)
-        XCTAssertEqual(try self.modes(in: reader).selectedIndex, 0)
+        XCTAssertEqual(try self.modes(in: reader).selectedSegment, 0)
         XCTAssertIdentical(window.toolbar, toolbar)
         XCTAssertEqual(toolbar.items.map(\.itemIdentifier), initialItems)
     }
@@ -163,15 +161,15 @@ final class IntegratedEditingTests: XCTestCase {
         for _ in 0..<2 {
             reader.editMarkdown(nil)
             let writer = try await waitForWriter(reader)
-            XCTAssertEqual(try modes(in: reader).selectedIndex, 1)
+            XCTAssertEqual(try modes(in: reader).selectedSegment, 1)
             XCTAssertEqual(other.window?.toolbar?.items.map(\.itemIdentifier), initialItems)
-            let save = window.toolbar?.items.first { $0.itemIdentifier.rawValue == "saveMarkdown" }
-            XCTAssertIdentical(save?.target, writer)
+            let save = reader.fileBar.save
+            XCTAssertTrue(save.target === writer)
             writer.toggleSource(nil)
             writer.toggleSource(nil)
             reader.editMarkdown(nil)
             XCTAssertIdentical(window.toolbar, toolbar)
-            XCTAssertEqual(try modes(in: reader).selectedIndex, 0)
+            XCTAssertEqual(try modes(in: reader).selectedSegment, 0)
             XCTAssertEqual(field.stringValue, "east")
             XCTAssertEqual(toolbar.items.map(\.itemIdentifier), initialItems)
         }
@@ -213,13 +211,13 @@ final class IntegratedEditingTests: XCTestCase {
         XCTAssertTrue(reader.writer === writer)
         XCTAssertTrue(sessions.existing(for: file) === writer)
         XCTAssertFalse(outline.isCollapsed)
-        XCTAssertEqual(try modes(in: reader).selectedIndex, 1)
+        XCTAssertEqual(try modes(in: reader).selectedSegment, 1)
         let sibling = try ReaderWindow(url: other)
         defer { sibling.close() }
         try FileManager.default.removeItem(at: other)
         sibling.refreshChanges(nil)
         XCTAssertFalse(sibling.canBeginEditing(other))
-        XCTAssertFalse(try modes(in: sibling).subitems[1].isEnabled)
+        XCTAssertFalse(try modes(in: sibling).isEnabled(forSegment: 1))
         sibling.onEditMarkdown = { _, _, _ in XCTFail("Missing files cannot start an edit") }
         sibling.editMarkdown(nil)
         XCTAssertNil(sibling.writer)

@@ -6,14 +6,22 @@ import AppKit
 package enum AssistantMarkdown {
     private typealias Attributes = [NSAttributedString.Key: Any]
     private static let syntax = CharacterSet(charactersIn: "*_`#->~|+[.)")
+    /// Only these can open nested or repeated spans. Ordinary punctuation and
+    /// list items cost little to format, up to the total size and line limits.
+    private static let spans = CharacterSet(charactersIn: "*_>[`")
+    private static let maximumLines = 4096
+    /// Parsing time grows with the square of a table's width.
+    private static let maximumCells = 4096
+
     package static func render(_ original: NSAttributedString, size: CGFloat = 14) -> NSAttributedString {
         let source = original.string
         // Bound work on the main thread, including pathological nesting. Plain
         // text keeps the whole reply selectable and its verified markers intact.
         guard source.utf8.count <= 64 * 1024,
             source.rangeOfCharacter(from: syntax) != nil,
-            source.unicodeScalars.lazy.filter({ syntax.contains($0) || $0 == "\n" || $0 == "\r" }).prefix(1024).count
-                < 1024,
+            source.unicodeScalars.lazy.filter({ spans.contains($0) }).prefix(1024).count < 1024,
+            source.utf8.lazy.filter({ $0 == 10 || $0 == 13 }).prefix(maximumLines).count < maximumLines,
+            source.utf8.lazy.filter({ $0 == UInt8(ascii: "|") }).prefix(maximumCells).count < maximumCells,
             let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true)),
             !parsed.characters.isEmpty
         else { return original }
@@ -22,7 +30,7 @@ package enum AssistantMarkdown {
         original.enumerateAttribute(.link, in: NSRange(location: 0, length: original.length)) { link, range, _ in
             if link != nil { markers.insert(range) }
         }
-        let lines = markers.isEmpty ? nil : MarkdownSourceLines(source)
+        let lines = MarkdownSourceLines(source)
         let result = NSMutableAttributedString()
         let body = NSFont.systemFont(ofSize: size)
         var lastLine = 0
@@ -30,7 +38,10 @@ package enum AssistantMarkdown {
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
             let runs = parsed[range].runs
-            let style = paragraphStyle(for: block, widths: &itemWidths, body: body)
+            let task =
+                block.isListParagraph
+                ? runs.first.flatMap { lines.taskMarker(in: $0, parsed: parsed, source: source) } : nil
+            let style = paragraphStyle(for: block, task: task?.symbol, widths: &itemWidths, body: body)
             let attributes: Attributes = [
                 .paragraphStyle: style.paragraph, .font: body,
                 .foregroundColor: block.quoteDepth > 0 ? NSColor.secondaryLabelColor : NSColor.textColor,
@@ -48,10 +59,22 @@ package enum AssistantMarkdown {
             }
 
             if let marker = style.marker { result.append(NSAttributedString(string: marker, attributes: attributes)) }
+            let blockStart = result.length
+            var prefix = task?.prefixLength ?? 0
+            var isShortcut = task?.separateSpace == true
             for run in runs {
                 let position = run.markdownSourcePosition
-                lastLine = position?.endLine ?? lastLine
-                let text = literal(for: run, in: parsed, code: block.code)
+                if let line = position?.endLine, line > 0 { lastLine = line }
+                var text = literal(for: run, in: parsed, code: block.code)
+                if isShortcut {
+                    // A [x]: definition turned the marker into a link of its own.
+                    isShortcut = false
+                    continue
+                }
+                if task?.separateSpace == true, prefix == 1 { prefix = text.first?.isWhitespace == true ? 1 : 0 }
+                let skipped = String(text.prefix(prefix))
+                text.removeFirst(skipped.count)
+                prefix = 0
                 let start = result.length
                 // Repeated reference links can expand a short answer many times.
                 guard start + text.utf16.count <= 64 * 1024 else { return original }
@@ -60,11 +83,12 @@ package enum AssistantMarkdown {
 
                 // Match original UTF-16 offsets, never a repeated "[1]" in the
                 // rendered reply. Ambiguous source maps keep the plain answer.
-                guard !markers.isEmpty, text.contains("["), let position, let lines,
+                guard !markers.isEmpty, text.contains("["), let position,
                     let raw = MarkdownSourceLines.range(position, in: lines.rows),
-                    source.utf8[raw].elementsEqual(text.utf8)
+                    source.utf8[raw].elementsEqual((skipped + text).utf8)
                 else { continue }
-                let span = NSRange(raw, in: source)
+                var span = NSRange(raw, in: source)
+                span = NSRange((span.location + skipped.utf16.count)..<span.upperBound)
                 for marker in markers where NSIntersectionRange(marker, span) == marker {
                     let target = NSRange(location: start + marker.location - span.location, length: marker.length)
                     for key in [NSAttributedString.Key.link, .toolTip, .font] {
@@ -75,11 +99,16 @@ package enum AssistantMarkdown {
                     markers.remove(marker)
                 }
             }
+            if let language = block.language {
+                CodeHighlighter.highlight(result, range: NSRange(blockStart..<result.length), language: language)
+            }
         }
         return markers.isEmpty && result.length > 0 ? result : original
     }
 
-    private static func paragraphStyle(for block: MarkdownBlock, widths: inout [Int: CGFloat], body: NSFont) -> (
+    private static func paragraphStyle(
+        for block: MarkdownBlock, task: String?, widths: inout [Int: CGFloat], body: NSFont
+    ) -> (
         paragraph: NSParagraphStyle, marker: String?
     ) {
         let paragraph = NSMutableParagraphStyle()
@@ -94,7 +123,8 @@ package enum AssistantMarkdown {
             paragraph.firstLineHeadIndent = paragraph.headIndent
             return (paragraph, nil)
         }
-        let prefix = block.ordered ? "\(item.ordinal). " : block.listDepth > 1 ? "◦ " : "• "
+        let bullet = task ?? (block.listDepth > 1 ? "◦" : "•")
+        let prefix = block.ordered ? "\(item.ordinal). " + (task.map { $0 + " " } ?? "") : bullet + " "
         let width = ceil((prefix as NSString).size(withAttributes: [.font: body]).width)
         widths[item.identity] = width
         paragraph.headIndent += width

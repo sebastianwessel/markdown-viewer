@@ -544,7 +544,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func recentsCleared() {
         repositoryNavigation.clearRecentPull()
         recentOrder = nil
-        if isViewLoaded, scope == .recent { updateFiles(forceReload: true) }
+        if isViewLoaded, scope == .recent { updateFiles(reloadShortcuts: true) }
     }
 
     @objc private func workspaceDidChange(_ notification: Notification) {
@@ -606,7 +606,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         // A directory listing can retain resource values past a move.
         var url = url
         url.removeAllCachedResourceValues()
-        guard let root = repositoryRoot, url.isFileURL, url.pathComponents.starts(with: root.pathComponents),
+        guard let root = repositoryRoot, url.isFileURL, url.isWithin(root),
             url.resolvingSymlinksInPath().path == url.path,
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         else { return false }
@@ -631,7 +631,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private func hasProjectFile(_ url: URL) -> Bool {
         guard url.isFileURL, let root = repositoryRoot,
-            url.pathComponents.starts(with: root.pathComponents)
+            url.isWithin(root)
         else { return false }
         return ReaderWindow.isReadableOriginal(url)
     }
@@ -782,7 +782,19 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     func refreshFiles() {
-        updateFiles(forceReload: true, preservingCollapse: true)
+        updateFiles(reloadShortcuts: true, preservingCollapse: true)
+        files.relist(revealing: revealedFolder == nil ? activeFile : nil, inspecting: true)
+    }
+
+    /// Folders can change while another app is in front.
+    func relistFiles() {
+        guard isViewLoaded else { return }
+        files.relist(revealing: revealedFolder == nil ? activeFile : nil)
+    }
+
+    /// Saving over a listed file leaves the list as it is.
+    func fileSaved(at url: URL) {
+        if !files.isListed(url) { refreshFiles() }
     }
 
     func fileMoved(from source: URL, to destination: URL?) {
@@ -798,11 +810,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             }
         }
         updateFavorites()
-        updateFiles(forceReload: true, preservingCollapse: true)
+        refreshFiles()
     }
 
     @discardableResult
-    private func updateFiles(forceReload: Bool = false, preservingCollapse: Bool = false) -> Bool {
+    private func updateFiles(reloadShortcuts: Bool = false, preservingCollapse: Bool = false) -> Bool {
         let changedOnly = isShowingChangedFiles
         guard let root = (changedOnly ? changeRoot : nil) ?? repositoryRoot else { return false }
         if let workspace, scope == .recent || scope == .favorites {
@@ -812,13 +824,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 recent ? recentOrder ?? [] : workspace.favorites, in: root,
                 changes: changes ?? [:], title: sidebarString(recent ? "Recents" : "Favorites"),
                 emptyText: sidebarString(recent ? "No recent files." : "Star a document to keep it here."),
-                forceReload: forceReload)
+                forceReload: reloadShortcuts)
             revealSelection(preservingCollapse: preservingCollapse)
             return true
         }
         if files.setRoot(
             root, changes: changedOnly ? (changes ?? [:]) : allChanges, changedOnly: changedOnly,
-            status: changeStatus, forceReload: forceReload)
+            status: changeStatus)
         {
             revealSelection(preservingCollapse: preservingCollapse)
             return true

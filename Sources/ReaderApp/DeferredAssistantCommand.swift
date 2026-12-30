@@ -7,6 +7,7 @@ struct DeferredAssistantCommand<Action> {
     private struct Settings: Equatable {
         #if !APP_STORE
             let preferred: String?
+            let sessionID: UUID?
             let permissions: [AssistantPermission.Mode]
             let options: [AssistantModelOptions]
         #endif
@@ -14,6 +15,7 @@ struct DeferredAssistantCommand<Action> {
         @MainActor init(_ defaults: UserDefaults) {
             #if !APP_STORE
                 preferred = AssistantModel.preferred(in: defaults)
+                sessionID = OpenCodeSession.shared.installation?.sessionID
                 // No provider has been chosen yet. Freeze every possible recipient.
                 permissions = AssistantProvider.allCases.map {
                     AssistantPermission(provider: $0, defaults: defaults).mode

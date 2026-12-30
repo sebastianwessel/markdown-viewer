@@ -108,6 +108,9 @@ extension AssistantOverview {
             }
             self.attachKnowledgeFixes(available)
             token = self.revision
+            let draftOpened: (Int) -> Void = { [weak self] index in
+                self?.markDraftOpened([index], revision: token)
+            }
             var actions = [Int: EvidenceAction]()
             for (position, item) in self.findings.items.enumerated() where self.knowledgeFixes[position] == nil {
                 guard let citation = item.evidence.first, let edit = result.1[citation.sourceRange],
@@ -120,17 +123,37 @@ extension AssistantOverview {
                 else { continue }
                 actions[position] = destination.action { [weak self, weak owner] in
                     guard valid(), self?.status[position] == nil, self?.briefBusy == false else { return }
-                    owner?.inspectChange(edit) { [weak self] in valid() && self?.status[position] == nil }
+                    owner?.inspectChange(edit, onDraftOpened: { draftOpened(position) }) { [weak self] in
+                        valid() && self?.status[position] == nil
+                    }
                 }
             }
             self.comparisonActions = actions
             guard !available.isEmpty else { return }
+            if !destination.isReview, let owner {
+                for (index, fix) in self.knowledgeFixes {
+                    let decision = SuggestionDecision(fix, destination: destination, owner: owner) { [weak self] in
+                        valid() && self?.status[index] == nil && self?.knowledgeFixes[index]?.matches(fix) == true
+                    }
+                    decision.onDispositionChange = { [weak self, weak decision] in
+                        guard let self, decision?.savedTopic != nil else { return }
+                        self.mark(index, .reviewed, revision: token)
+                    }
+                    decision.onDraftOpened = { draftOpened(index) }
+                    self.suggestionDecisions[index] = decision
+                }
+            }
             self.fixActionTitle = destination.isReview ? knowledgeFixString("comment") : nil
             let open = { [weak self, weak owner] (fix: KnowledgeFix, passage: RelatedPassage?, approved: Bool) in
                 guard valid(), let index = self?.knowledgeFixes.first(where: { fix.matches($0.value) })?.key else {
                     return
                 }
-                owner?.inspectKnowledgeFix(fix, passage: passage, previewed: approved) { [weak self] in
+                owner?.inspectKnowledgeFix(
+                    fix, passage: passage, previewed: approved,
+                    onDraftOpened: {
+                        draftOpened(index)
+                    }
+                ) { [weak self] in
                     valid() && self?.status[index] == nil && self?.knowledgeFixes[index]?.matches(fix) == true
                 }
             }

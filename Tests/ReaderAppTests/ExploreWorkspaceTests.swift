@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -10,7 +11,7 @@ final class ExploreWorkspaceTests: XCTestCase {
     private let evidence = "The monthly choir rehearsal takes place in Studio Birch."
     private let draft = "Does the caretaker need to unlock Studio Birch?"
 
-    private func reader() throws -> ReaderWindow {
+    private func reader(link: String = "[Studio bookings](bookings.md)") throws -> ReaderWindow {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a macOS desktop")
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -26,7 +27,7 @@ final class ExploreWorkspaceTests: XCTestCase {
 
             Arrange the music stands before the singers arrive.
 
-            [Studio bookings](bookings.md)
+            \(link)
             """.utf8
         ).write(to: document)
         try Data(
@@ -39,11 +40,18 @@ final class ExploreWorkspaceTests: XCTestCase {
             """.utf8
         ).write(to: folder.appendingPathComponent("bookings.md"))
         let owner = try ReaderWindow(root: folder, document: document)
-        #if !APP_STORE
+        #if APP_STORE
+            let suite = UUID().uuidString
+            owner.relatedPassages.chatServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+            owner.relatedPassages.chatServices.availability = { .available }
+            owner.relatedPassages.chatServices.localAnswer = { _ in
+                XCTFail("Opening Explore must not initiate an answer")
+                return ""
+            }
+        #else
             try prepareExploreProvider(owner)
         #endif
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
         // AppKit can constrain this frame to the screen on first presentation.
@@ -103,10 +111,8 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertTrue(list.view.window === owner.window)
         XCTAssertTrue(owner.relatedPassages.isPinned)
         XCTAssertEqual(list.rows.first?.quote, phrase)
-        #if !APP_STORE
-            try await waitFor { owner.relatedPassages.chat?.assistant.panel.ready == true }
-            XCTAssertFalse(owner.relatedPassages.chat?.hasConversation == true)
-        #endif
+        try await waitFor { owner.relatedPassages.chat?.assistant.panel.ready == true }
+        XCTAssertFalse(owner.relatedPassages.chat?.hasConversation == true)
         XCTAssertNil(owner.activeAssistant)
         return list
     }
@@ -123,6 +129,61 @@ final class ExploreWorkspaceTests: XCTestCase {
         view.cacheDisplay(in: view.bounds, to: image)
         let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
         try png.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
+    }
+
+    func testLocalSelectionChecksOnlyDisplayedEvidenceAndRestoresWithoutAnotherRequest() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let controller = owner.relatedPassages
+        #if !APP_STORE
+            controller.chatServices.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
+        #endif
+        var requests = 0
+        controller.chatServices.localAnswer = { [phrase, evidence] prompt in
+            requests += 1
+            XCTAssertTrue(prompt.contains(phrase))
+            XCTAssertTrue(prompt.contains(evidence))
+            XCTAssertFalse(prompt.contains("Instrument repairs"))
+            return "Use Studio Birch. [[cite:\(evidence)]]"
+        }
+        let list = try await explore(owner)
+        let assistant = try XCTUnwrap(controller.chat?.assistant)
+        XCTAssertEqual(assistant.explorationProvider, .onDevice)
+        XCTAssertEqual(requests, 0)
+        XCTAssertTrue(list.selected.contains(try XCTUnwrap(list.rows.firstIndex { $0.quote == evidence })))
+        list.onExplain?()
+        try await waitFor { assistant.lastExplorationTurn != nil }
+        XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, evidence)
+        XCTAssertEqual(requests, 1)
+        list.dismiss?()
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true && assistant.panel.ready }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(assistant.lastExplorationTurn?.evidence.first?.quote, evidence)
+    }
+
+    func testResumeReusesSavedPagesButNeverTheOriginAndDropsThemWithTheGrant() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let controller = owner.relatedPassages
+        let list = try await explore(owner)
+        let file = try XCTUnwrap(list.rows.first { $0.quote == evidence }?.url)
+        func words() -> PassageQuery.Prepared? { controller.savedPages?.pages[file]?.lines.first?.prepared }
+        let parsed = try XCTUnwrap(words())
+        XCTAssertNil(controller.savedPages?.pages[try XCTUnwrap(owner.documentURL)])
+        controller.cancel()
+        XCTAssertTrue(words() === parsed)
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true }
+        XCTAssertTrue(words() === parsed, "Resuming must not read an unchanged file again.")
+        controller.cancel()
+        try Data("The monthly choir rehearsal moved to Studio Maple.".utf8).write(to: file)
+        controller.resumeWorkspace()
+        try await waitFor { controller.list?.sourcesReady == true }
+        XCTAssertTrue(controller.list?.rows.contains { $0.quote.contains("Studio Maple") } == true)
+        XCTAssertFalse(controller.list?.rows.contains { $0.quote == evidence } == true)
+        owner.openedProjectRoot = nil
+        XCTAssertNil(controller.savedPages)
     }
 
     func testExpandFollowsAvailableSpaceWhenFilesAreHiddenAndShown() async throws {
@@ -203,10 +264,8 @@ final class ExploreWorkspaceTests: XCTestCase {
         try await waitFor { !resumed.rows.isEmpty }
         XCTAssertEqual(resumed.bookmark().rows, original.rows)
         XCTAssertEqual(text.selectedRange(), other)
-        #if !APP_STORE
-            try await waitFor { controller.chat?.assistant.panel.ready == true }
-            try sources(in: resumed).performClick(nil)
-        #endif
+        try await waitFor { controller.chat?.assistant.panel.ready == true }
+        try sources(in: resumed).performClick(nil)
         resumed.view.layoutSubtreeIfNeeded()
         try click("pin", in: resumed)
         XCTAssertEqual(text.selectedRange(), range)
@@ -497,6 +556,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             let controller = owner.relatedPassages
             let installed = controller.chatServices.discover
             controller.chatServices.discover = { [] }
+            controller.chatServices.availability = { .disabled }
             let list = try await explore(owner)
             let chat = try XCTUnwrap(controller.chat)
             XCTAssertFalse(list.canDiscuss)
@@ -540,8 +600,6 @@ final class ExploreWorkspaceTests: XCTestCase {
                 }
                 target = sibling
                 try? self?.prepareExploreProvider(sibling)
-                sibling.localReview.cancel()
-                sibling.localReview.ready = { false }
                 tab.setFrameAutosaveName("")
                 host.addTabbedWindow(tab, ordered: .above)
                 sibling.showWindow(nil)
@@ -619,6 +677,262 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertNil(chat.view.window)
         }
 
+        func testWideDefaultCanNarrowRestoreAndExcludeBeforeApproval() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let controller = owner.relatedPassages
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            for number in 1...14 {
+                try Data("The monthly choir rehearsal requires key number \(number).".utf8)
+                    .write(to: root.appendingPathComponent("keys-\(number).md"))
+            }
+            var approvals = 0
+            var shared = ""
+            controller.chatServices.confirm = { [weak controller] _, _ in
+                approvals += 1
+                shared = controller?.chat?.assistant.sharedContent ?? ""
+                return .cancel
+            }
+            controller.chatServices.answer = { _, _ in
+                XCTFail("Checking passages or cancelling must never send a request")
+                throw CancellationError()
+            }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            list.view.layoutSubtreeIfNeeded()
+            let scope = try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreNarrowScope" } as? NSButton)
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(scope.title, passageString("selectionOnly"))
+            let initial = list.selected
+            XCTAssertEqual(
+                Set(initial.map { list.rows[$0].quote }),
+                Set((1...14).map { "The monthly choir rehearsal requires key number \($0)." } + [evidence]))
+            XCTAssertFalse(initial.contains(0))
+            XCTAssertEqual(controller.chat?.assistant.project?.files.count, initial.count + 1)
+            let window = try XCTUnwrap(owner.window)
+            try await captureExploreWindow(window, named: "explore-wide-default")
+            let excluded = try XCTUnwrap(initial.min())
+            let quote = list.rows[excluded].quote
+            table.selectRowIndexes(IndexSet(integer: excluded), byExtendingSelection: false)
+            table.toggleSelection?()
+            let chosen = initial.subtracting([excluded])
+            XCTAssertEqual(list.selected, chosen)
+            scope.performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertEqual(controller.chat?.assistant.project?.files.count, 1)
+            XCTAssertEqual(scope.title, passageString("restoreSources"))
+            window.setContentSize(NSSize(width: 1024, height: 700))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(scope.visibleRect.contains(scope.bounds))
+            try await captureExploreWindow(window, named: "explore-restore-narrow")
+            scope.performClick(nil)
+            XCTAssertEqual(list.selected, chosen)
+            try click("refresh", in: list)
+            try await waitFor { list.sourcesReady && list.explainTitle != nil }
+            XCTAssertEqual(list.selected, chosen)
+            XCTAssertEqual(approvals, 0)
+            let chat = try XCTUnwrap(controller.chat)
+            let project = try XCTUnwrap(chat.assistant.project)
+            XCTAssertEqual(project.files.count, chosen.count + 1)
+            XCTAssertFalse(project.source.contains(quote))
+            XCTAssertTrue(chosen.allSatisfy { project.source.contains(list.rows[$0].quote) })
+            try click("backToChat", in: list)
+            let explain = try XCTUnwrap(chat.assistant.panel.suggestions.arrangedSubviews.first as? NSButton)
+            explain.performClick(nil)
+            try await waitFor { approvals == 1 && chat.assistant.panel.ready }
+            XCTAssertTrue(shared.hasSuffix(project.source))
+            XCTAssertFalse(chat.hasConversation)
+        }
+
+        private func scopeButton(in list: RelatedPassageList) throws -> NSButton {
+            try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreNarrowScope" } as? NSButton)
+        }
+
+        private func shows(_ text: String, in list: RelatedPassageList) -> Bool {
+            descendants(list.view).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor
+            }
+        }
+
+        private func toggle(_ row: Int, in list: RelatedPassageList) throws {
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.toggleSelection?()
+        }
+
+        func testNarrowingStaysAvailableWhenTheChecksExceedTheCapacity() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            let filler = String(repeating: "Unrelated background wording. ", count: 10_000)
+            for name in ["keys", "lights"] {
+                try Data(("The monthly choir rehearsal requires \(name).\n\n" + filler).utf8)
+                    .write(to: root.appendingPathComponent(name + ".md"))
+            }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let row = try XCTUnwrap(
+                list.rows.indices.first {
+                    ["keys.md", "lights.md"].contains(list.rows[$0].url.lastPathComponent)
+                        && !list.selected.contains($0)
+                })
+            try toggle(row, in: list)
+            XCTAssertTrue(shows(passageString("capacity"), in: list))
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            XCTAssertNil(chat.view.window, "An oversized scope must not leave a send button in place.")
+            let scope = try scopeButton(in: list)
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            scope.performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertTrue(chat.view.window === owner.window)
+            XCTAssertEqual(chat.assistant.project?.files.count, 1)
+        }
+
+        func testRefreshThatDropsASourceKeepsAnUnusedComposerOnTheRemainingChecks() async throws {
+            let owner = try reader(link: "[[bookings]]")
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            let list = try await explore(owner)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            XCTAssertEqual(list.selected.count, 2)
+            // A second page with the same name makes the wiki link ambiguous
+            // without changing the bytes of a checked file.
+            let folder = root.appendingPathComponent("archive", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("Unrelated.".utf8).write(to: folder.appendingPathComponent("bookings.md"))
+            list.reload?()
+            try await waitFor { list.sourcesReady }
+            XCTAssertEqual(list.selected.map { list.rows[$0].url.lastPathComponent }, ["keys.md"])
+            try await waitFor { chat.assistant.panel.ready }
+            XCTAssertTrue(chat.view.window === owner.window)
+            XCTAssertNotNil(list.explainTitle)
+            XCTAssertEqual(
+                chat.assistant.project?.files.map(\.url.lastPathComponent), ["rehearsal.md", "keys.md"])
+            XCTAssertFalse(chat.hasConversation)
+        }
+
+        func testRestoreSourcesSurvivesRefreshAndResumeOnlyForTheSameEvidence() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let controller = owner.relatedPassages
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let initial = list.selected
+            XCTAssertFalse(initial.isEmpty)
+            try scopeButton(in: list).performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            list.reload?()
+            try await waitFor { list.sourcesReady && list.explainTitle != nil }
+            XCTAssertFalse(try scopeButton(in: list).isHiddenOrHasHiddenAncestor)
+            controller.cancel()
+            controller.resumeWorkspace()
+            let resumed = try XCTUnwrap(controller.list)
+            try await waitFor { resumed.sourcesReady && resumed.explainTitle != nil }
+            let scope = try scopeButton(in: resumed)
+            XCTAssertEqual(scope.title, passageString("restoreSources"))
+            scope.performClick(nil)
+            XCTAssertEqual(resumed.selected, initial)
+            scope.performClick(nil)
+            XCTAssertTrue(resumed.selected.isEmpty)
+
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            resumed.reload?()
+            try await waitFor { resumed.rows.contains { $0.url.lastPathComponent == "keys.md" } }
+            XCTAssertTrue(try scopeButton(in: resumed).isHidden)
+        }
+
+        func testClearingEveryCheckReadsTheSameByHandAndByButton() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            try scopeButton(in: list).performClick(nil)
+            XCTAssertTrue(shows(passageString("selection"), in: list))
+            try scopeButton(in: list).performClick(nil)
+            for row in list.selected { try toggle(row, in: list) }
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertTrue(shows(passageString("selection"), in: list))
+            XCTAssertFalse(shows(passageString("local"), in: list))
+        }
+
+        func testChangingAnUnusedScopeKeepsTheComposerInPlace() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try click("expand", in: list)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            try await waitFor { chat.view.window === owner.window }
+            let window = try XCTUnwrap(owner.window)
+            let question = chat.assistant.panel.question
+            XCTAssertTrue(window.makeFirstResponder(question))
+            let row = try XCTUnwrap(list.selected.first)
+            try toggle(row, in: list)
+            XCTAssertTrue(window.firstResponder === question, "Changing a check must not take focus from the draft.")
+            XCTAssertFalse(chat.view.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(chat.assistant.project?.files.count, 1)
+            try toggle(row, in: list)
+            XCTAssertTrue(window.firstResponder === question)
+            XCTAssertEqual(chat.assistant.project?.files.count, 2)
+            XCTAssertFalse(chat.hasConversation)
+        }
+
+        func testCompareFocusesTheCurrentMatchAndShowsALonePairTogether() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            let host = try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreEvidence" }
+                    as? NSHostingView<EvidencePages?>)
+            XCTAssertEqual(list.rows.count, 2)
+            XCTAssertEqual(table.selectedRow, 1)
+            XCTAssertNil(host.rootView?.initialIndex)
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            list.reload?()
+            try await waitFor { list.sourcesReady && list.rows.count == 3 }
+            for (row, focus) in [(0, nil), (1, 0), (2, 1)] as [(Int, Int?)] {
+                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                XCTAssertEqual(host.rootView?.initialIndex, focus)
+            }
+        }
+
+        func testDiscussUsesChecksChangedWhileTheSourcesAreRevalidated() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            try Data("The monthly choir rehearsal requires a key.".utf8)
+                .write(to: root.appendingPathComponent("keys.md"))
+            let list = try await explore(owner)
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+            defer { chat.assistant.panel.question.string = "" }
+            XCTAssertTrue(chat.assistant.prepareDraft(draft))
+            let checked = list.selected.sorted()
+            XCTAssertEqual(checked.count, 2)
+            try sources(in: list).performClick(nil)
+            try toggle(checked[0], in: list)
+            XCTAssertNil(chat.view.window)
+            list.include?([list.rows[checked[1]]])
+            try toggle(checked[1], in: list)
+            // The unsent question belongs to the earlier checks, so opening the
+            // requested chat has to ask before replacing it.
+            try await waitFor { owner.window?.attachedSheet != nil }
+            let sheet = try XCTUnwrap(owner.window?.attachedSheet)
+            owner.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            XCTAssertTrue(owner.relatedPassages.chat === chat)
+            XCTAssertEqual(chat.assistant.panel.question.string, draft)
+        }
+
         func testCompactExplanationSuggestsEvidenceAndWaitsForConsent() async throws {
             let owner = try reader()
             defer { owner.close() }
@@ -649,7 +963,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertEqual(action.title, passageString("explainPassages"))
             XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
             XCTAssertFalse(panel.question.isHiddenOrHasHiddenAncestor)
-            XCTAssertEqual(chat.assistant.explorationProvider, .codex)
+            XCTAssertEqual(chat.assistant.explorationProvider, .external(.codex))
             list.view.layoutSubtreeIfNeeded()
             XCTAssertEqual(chat.view.bounds.width, list.view.bounds.width, accuracy: 1)
             let scope = try sources(in: list)
@@ -678,6 +992,51 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertEqual(chat.assistant.lastExplorationTurn?.evidence.first?.quote, quote)
         }
 
+        func testReviewRegressionExploreRejectsNewlyIgnoredCitation() async throws {
+            let owner = try reader()
+            let folder = try XCTUnwrap(owner.openedProjectRoot)
+            defer {
+                owner.onOpenSourceTab = nil
+                owner.close()
+            }
+            owner.onOpenSourceTab = { _ in
+                XCTFail("A newly ignored source must not open from the previous chat")
+                return nil
+            }
+
+            let git = Process()
+            git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            git.currentDirectoryURL = folder
+            git.arguments = ["init", "-q"]
+            try git.run()
+            git.waitUntilExit()
+            XCTAssertEqual(git.terminationStatus, 0)
+            let list = try await explore(owner)
+            let row = try XCTUnwrap(list.rows.firstIndex { $0.quote == evidence })
+            let passage = list.rows[row]
+            let citation = "Studio Birch"
+            let source = try XCTUnwrap(String(data: passage.bytes, encoding: .utf8))
+            let range = NSRange(try XCTUnwrap(source.range(of: citation)), in: source)
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            XCTAssertTrue(list.selected.contains(row))
+            XCTAssertEqual(list.exploreCitation(at: passage.url, range: range)?.quote, citation)
+            try await waitFor { owner.relatedPassages.chat != nil }
+            let chat = try XCTUnwrap(owner.relatedPassages.chat)
+
+            try Data((passage.url.lastPathComponent + "\n").utf8).write(to: folder.appendingPathComponent(".gitignore"))
+            let admitted = await passage.admitted(in: folder)
+            XCTAssertFalse(admitted)
+            chat.onSource?(passage.url, range)
+            try await waitFor { !list.isChecking }
+            XCTAssertTrue(owner.relatedPassages.chat === chat)
+            XCTAssertTrue(list.selected.contains(row))
+            XCTAssertTrue(
+                descendants(list.view).compactMap { $0 as? NSTextField }.contains {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.stringValue.contains(passageString("changed"))
+                })
+        }
+
         func testNativeSourceTabsReuseAndReturnToPinnedChat() async throws {
             let owner = try reader()
             let host = try XCTUnwrap(owner.window)
@@ -697,8 +1056,6 @@ final class ExploreWorkspaceTests: XCTestCase {
                     return nil
                 }
                 siblings.append(sibling)
-                sibling.localReview.cancel()
-                sibling.localReview.ready = { false }
                 tab.setFrameAutosaveName("")
                 host.addTabbedWindow(tab, ordered: .above)
                 sibling.showWindow(nil)
@@ -726,6 +1083,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             chat.assistant.panel.question.string = draft
 
             chat.onSource?(passage.url, range)
+            try await waitFor { !list.isChecking }
             let first = try XCTUnwrap(siblings.first)
             let tabs = try XCTUnwrap(host.tabGroup)
             try await waitFor { tabs.selectedWindow === first.window }
@@ -893,8 +1251,6 @@ final class ExploreWorkspaceTests: XCTestCase {
 
             let sibling = try ReaderWindow(root: passage.url.deletingLastPathComponent(), document: passage.url)
             defer { sibling.close() }
-            sibling.localReview.cancel()
-            sibling.localReview.ready = { false }
             let other = try XCTUnwrap(sibling.window)
             other.setFrameAutosaveName("")
             window.addTabbedWindow(other, ordered: .above)

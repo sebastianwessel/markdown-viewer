@@ -23,7 +23,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
         let conflict = "The mountain lodge opens at 09:00 during winter."
         func suggestions(_ first: String, _ second: String, for pin: String) -> Set<Int> {
             let source = first + "\n" + second
-            return RelatedPassageIndex.suggestedRows(in: [
+            return RelatedPassageIndex.exploreRows(in: [
                 passage("question", pin, .selection, 0),
                 passage("permits", instruction, .possible, 28),
                 passage("hours", first, .possible, 20, source: source),
@@ -36,7 +36,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
         XCTAssertEqual(suggestions(same, different, for: question + " Compare with the village hall."), [1, 2, 3])
     }
 
-    func testSuggestsOnlyDistinctEvidenceAndPrefersSeparateDocuments() {
+    func testSuggestsOnlyDistinctEvidenceIncludingIndependentPassagesInOneDocument() {
         let policy = "Remove the packing film before cutting.\nCut the panel on a stable bench."
         let rows = [
             passage("pin", "Prepare the panel for cutting.", .selection, 0),
@@ -47,7 +47,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
             passage("template", "Use the cutting template for this panel.", .backlink, 19),
             passage("another", "Prepare the panel for cutting.", .linked, 58),
         ]
-        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 5])
+        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 3, 5])
         XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: Array(rows.prefix(4))), [1, 2, 3])
         XCTAssertTrue(RelatedPassageIndex.suggestedRows(in: Array(rows.dropFirst())).isEmpty)
     }
@@ -64,6 +64,7 @@ final class RelatedPassageSuggestionTests: XCTestCase {
             passage("pin", "Check the camera.", .linked, 50),
         ]
         XCTAssertTrue(RelatedPassageIndex.suggestedRows(in: rows).isEmpty)
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: rows).isEmpty)
     }
 
     func testCountsEachFileOnceAgainstPinnedBudgetAndSkipsOversizedCandidates() {
@@ -79,6 +80,87 @@ final class RelatedPassageSuggestionTests: XCTestCase {
             passage("shift", "The gate supervisor arrives before noon.", .semantic, 9),
         ]
         XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: rows), [1, 2, 4])
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [1, 2, 4])
+    }
+
+    func testIndependentRulesInOneHandbookKeepTheirRangesAndShareOneSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let agenda = root.appendingPathComponent("agenda.md")
+        let question = "Which stations offer bicycle repair appointments?"
+        let pinBytes = Data(question.utf8)
+        try pinBytes.write(to: agenda)
+        let handbook = root.appendingPathComponent("stations.md")
+        let rules = (1...16).map { "Station \($0) offers bicycle repair appointments on Thursdays." }
+        let bytes = Data(rules.joined(separator: "\n\n").utf8)
+        try bytes.write(to: handbook)
+        let span = NSRange(location: 0, length: question.utf16.count)
+        let index = try RelatedPassageIndex.scan(
+            root: root, document: agenda, source: question, focus: question, focusRange: span,
+            includeAdditional: true)
+        let pin = index.selection(in: agenda, range: span, text: question, bytes: pinBytes)
+        let rows = [pin] + index.matches
+        let checked = RelatedPassageIndex.exploreRows(in: rows)
+        XCTAssertEqual(Set(checked.map { rows[$0].quote }), Set(rules))
+        let passages = checked.sorted(by: >).map {
+            AssistantPassage(url: handbook, bytes: bytes, range: rows[$0].range)
+        }
+        let project = try XCTUnwrap(AssistantProject(passages: passages))
+        XCTAssertEqual(project.files.compactMap(\.excerpt), passages.map(\.range))
+        XCTAssertNil(AssistantProject(passages: passages + [try XCTUnwrap(passages.first)]))
+        try Data("Revised".utf8).write(to: handbook)
+        XCTAssertNil(AssistantProject(passages: passages))
+    }
+
+    func testExploreAddsCurrentSupportWithoutFillingSpareSpaceWithArchivedRules() throws {
+        let quote = "At the pier, keep the beacon key in the safe."
+        let source = "---\nstatus: archived\n---\n" + quote
+        let page = try PassageLibrary.Page(
+            file: URL(fileURLWithPath: "/archive.md"), bytes: Data(source.utf8), source: source)
+        var archived = page.excerpt(try XCTUnwrap(page.lines.last))
+        archived.score = 6
+        let rows = [
+            passage("pin", "Where is the beacon key for the pier kept?", .selection, 0),
+            archived,
+            passage("current", "The pier office keeps the beacon key.", .possible, 6),
+        ]
+        XCTAssertTrue(RelatedPassageIndex.suggestedRows(in: rows).isEmpty)
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [2])
+    }
+
+    func testExploreSkipsHiddenLinesAndKeepsIndependentDetails() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let text = """
+            <!--
+            The assembly desk opens at dawn.
+            -->
+            The assembly desk opens at noon. <!-- internal -->
+            The assembly desk opens at sunset.
+            """
+        let reference = root.appendingPathComponent("hours.md")
+        try Data(text.utf8).write(to: reference)
+        let file = root.appendingPathComponent("agenda.md")
+        let question = "When does the assembly desk open?"
+        let bytes = Data(question.utf8)
+        try bytes.write(to: file)
+        let range = NSRange(location: 0, length: question.utf16.count)
+        let index = try RelatedPassageIndex.scan(
+            root: root, document: file, source: question, focus: question, focusRange: range, includeAdditional: true)
+        let pin = index.selection(in: file, range: range, text: question, bytes: bytes)
+        let page = try XCTUnwrap(index.library.pages[reference.resolvingSymlinksInPath()])
+        let rows =
+            [pin]
+            + page.lines.map { line in
+                var item = page.excerpt(line)
+                item.score = 25
+                return item
+            }
+        let checked = RelatedPassageIndex.exploreRows(in: rows)
+        XCTAssertEqual(checked.map { rows[$0].quote }, ["The assembly desk opens at sunset."])
     }
 
     func testOneDirectLinkToASinglePassageCanBridgeDifferentLanguages() throws {

@@ -15,3 +15,11 @@
 "openCount" = "%ld pendientes";
 "nextOpen" = "Siguiente punto pendiente";
 "finished" = "No quedan puntos pendientes en esta revisión. Vuelve a revisar el texto después de editarlo.";
+"handled" = "Revisados";
+"skip" = "Omitir por ahora";
+"previousOpen" = "Punto pendiente anterior";
+"recheck" = "Volver a revisar";
+"keepDraft" = "La fuente ha cambiado. Copia y borra tu mensaje antes de volver a comprobarlo.";
+"commentSaved" = "Comentario guardado hasta salir";
+"resumeReply" = "Continuar respuesta";
+"draftOpened" = "Borrador abierto";

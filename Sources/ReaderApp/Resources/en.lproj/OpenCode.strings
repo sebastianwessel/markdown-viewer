@@ -1,0 +1,10 @@
+"key" = "API key";
+"add" = "Add API Key…";
+"remove" = "Remove Key";
+"use" = "Use for This Session";
+"missing" = "No API key";
+"session" = "Key added for this session";
+"guide" = "Models and pricing";
+"cost" = "OpenCode bills API usage separately. OpenCode and the selected model provider receive the text you share.";
+"help" = "The key stays in memory until you remove it or quit. Choose a model before sending. Adding the key sends nothing.";
+"reconnect" = "Check your OpenCode API key and model access in Settings → Assistant.";

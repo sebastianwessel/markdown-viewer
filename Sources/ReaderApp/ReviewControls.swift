@@ -1,11 +1,14 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 extension NSProgressIndicator {
-    static func smallSpinner() -> NSProgressIndicator {
+    static func smallSpinner() -> NSProgressIndicator { spinner(size: .small) }
+
+    static func spinner(size: NSControl.ControlSize) -> NSProgressIndicator {
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
-        spinner.controlSize = .small
+        spinner.controlSize = size
         spinner.isDisplayedWhenStopped = false
         spinner.isHidden = true
         return spinner
@@ -81,9 +84,7 @@ final class ReviewStatusLine: NSStackView {
             accessibilityDescription: nil)
         icon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
         icon.isHidden = false
-        NSAccessibility.post(
-            element: label, notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        NSAccessibility.announce(message, from: label)
     }
 }
 
@@ -211,6 +212,35 @@ final class ReviewScrollView: NSScrollView {
     private func updateBorder() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+}
+
+/// The SwiftUI counterpart of `ReviewSheetLayout.footer`. Extras lead, then
+/// Cancel (Escape) and the confirming action (Command-Return) trail.
+struct ReviewEditorFooter<Leading: View>: View {
+    let title: String
+    var enabled = true
+    /// Turn off in a shared window while the editor does not have focus.
+    var shortcuts = true
+    let cancel: () -> Void
+    let confirm: () -> Void
+    @ViewBuilder var leading: Leading
+
+    var body: some View {
+        HStack(spacing: ReaderChrome.gap) {
+            leading
+            Spacer(minLength: 0)
+            Button(reviewString("Cancel"), action: cancel)
+                .keyboardShortcut(shortcuts ? KeyboardShortcut.cancelAction : nil)
+            Button(title) {
+                // Holding the keys must not carry a preview on to sending it.
+                if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+                confirm()
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(shortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
+            .disabled(!enabled)
         }
     }
 }

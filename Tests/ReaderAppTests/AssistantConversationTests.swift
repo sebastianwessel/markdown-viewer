@@ -72,7 +72,7 @@ final class AssistantConversationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let urls = try (1...AssistantProject.maxItems).map { index in
+        let urls = try (1...17).map { index in
             let url = root.appendingPathComponent("Leitfaden-\(index).md")
             try "若者を支援する。".write(to: url, atomically: true, encoding: .utf8)
             return url
@@ -146,19 +146,34 @@ final class AssistantConversationTests: XCTestCase {
         XCTAssertTrue(fresh.turns(scope: .diff, provider: .external(.claude)).isEmpty)
     }
 
-    func testOnlySixNewestTurnsAreSentInChronologicalOrderWhileTranscriptRemainsLonger() {
+    func testLongTranscriptPreservesTheExternalDisclosureBoundary() {
         var chat = AssistantConversation(markdown: "Document body", diff: nil, selection: nil)
         for index in 1...62 {
             chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .external(.codex))
         }
         let visible = chat.turns(scope: .document, provider: .external(.codex))
-        XCTAssertEqual(visible.count, 60)
-        XCTAssertEqual(visible.first?.question, "q[3]")
+        XCTAssertEqual(visible.count, 62)
+        XCTAssertEqual(visible.first?.question, "q[1]")
         let prompt = chat.prompt("Next?", scope: .document, provider: .external(.codex))
         XCTAssertFalse(prompt.contains("q[56]"))
         XCTAssertFalse(prompt.contains("a[56]"))
         let messages = prompt.components(separatedBy: "\n").filter { $0.hasPrefix("q[") || $0.hasPrefix("a[") }
         XCTAssertEqual(messages, (57...62).flatMap { ["q[\($0)]", "a[\($0)]"] })
+    }
+
+    func testShorterHistoryKeepsOnlyTheLatestCompleteExchange() {
+        var chat = AssistantConversation(markdown: "Document body", diff: nil, selection: nil)
+        for index in 1...4 {
+            chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .onDevice)
+        }
+        let full = chat.prompt("Next?", scope: .document, provider: .onDevice)
+        XCTAssertTrue(full.contains("q[1]"))
+        let shorter = chat.prompt("Next?", scope: .document, provider: .onDevice, historyTurns: 1)
+        XCTAssertTrue(shorter.contains("q[4]"))
+        XCTAssertTrue(shorter.contains("a[4]"))
+        XCTAssertFalse(shorter.contains("[3]"))
+        XCTAssertTrue(shorter.contains("Next?"))
+        XCTAssertTrue(shorter.contains("Document body"))
     }
 
     func testPromptBudgetUsesUTF8BytesAndNeverSendsHalfAnExchange() {

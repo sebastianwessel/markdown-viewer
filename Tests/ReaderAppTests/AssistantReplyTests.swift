@@ -35,6 +35,61 @@ final class AssistantReplyTests: XCTestCase {
         Change(file: file, before: before ?? line, after: after ?? fix, reason: "Make the duration explicit.")
     }
 
+    func testReviewAndPreviewPreserveAllApprovedEditsAndTheirCompleteConditions() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "What changed?", anchor: line, canEdit: true))
+        let summary = String(repeating: "各作業の注意事項を確認してください。", count: 25) + "本文のみ変更する。"
+        let reason = String(repeating: "Preserve the previous version for reference. ", count: 15) + "Leave the index."
+        let paragraph = String(repeating: "Grüße aus der Bibliothek. ", count: 350)
+        let changes = (1...30).map { number in
+            Change(
+                file: 1, before: "Rule (\(number))", after: number == 1 ? paragraph : "Regel (\(number))",
+                reason: number == 1 ? reason : "Translate the wording.")
+        }
+        let source = changes.map(\.before).joined(separator: "\n")
+        let response = AssistantReply.Response(summary: summary, changes: changes)
+        let output = String(decoding: try JSONEncoder().encode(response), as: UTF8.self)
+        let preview = AssistantPreview.edits(output, names: ["Guide.md"])
+        XCTAssertTrue(preview.hasPrefix(summary))
+        XCTAssertTrue(preview.contains(reason))
+        XCTAssertTrue(preview.contains(paragraph))
+        XCTAssertTrue(preview.hasSuffix("Regel (30)"))
+        let result = try reply.review(output, answer: answer, source: source, project: nil)
+        XCTAssertFalse(result.partial)
+        XCTAssertTrue(result.turn.answer.hasPrefix(summary))
+        XCTAssertTrue(result.turn.answer.contains(reason))
+        XCTAssertEqual(result.turn.evidence.map(\.quote), changes.map(\.before))
+        let findings = AssistantFindings.analysis(result.turn, source: source)
+        XCTAssertEqual(findings.items.compactMap(\.replacement), changes.map(\.after))
+        let edits = zip(result.turn.evidence, changes.map(\.after))
+        let verified = try XCTUnwrap(
+            AssistantFileEdit(
+                edits: Array(edits), source: source, number: 1, markerRange: .init(location: 0, length: 0)))
+        XCTAssertEqual(verified.replacement, changes.map(\.after).joined(separator: "\n"))
+    }
+
+    func testStoppedPreviewDoesNotCutOffTheCompletedResponse() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "Which version?", anchor: line, canEdit: true))
+        let text = String(repeating: "資料", count: AssistantStream.previewByteBudget / 6 + 1)
+        let output = try json([change(1, after: text)])
+        XCTAssertTrue(AssistantPreview.edits(output, names: ["Guide.md"]).isEmpty)
+        let result = try reply.review(output, answer: answer, source: line, project: nil)
+        XCTAssertFalse(result.partial)
+        XCTAssertEqual(result.turn.proposals[1], text)
+    }
+
+    func testRevisingOneProposalKeepsEveryUnrelatedSuggestionFromEarlierAnswers() throws {
+        let reply = try XCTUnwrap(AssistantReply(question: "Translate?", anchor: line, canEdit: true))
+        let edits = (1...300).map { change(1, before: "Item (\($0))", after: "Artikel (\($0))") }
+        let source = edits.map(\.before).joined(separator: "\n")
+        let model = AssistantOverview()
+        for batch in [edits, [change(1, before: "Item (1)", after: "Eintrag (1)")]] {
+            let result = try reply.review(json(batch), answer: answer, source: source, project: nil)
+            model.reviewProposals(result.turn, source: source, project: nil, partial: result.partial)
+        }
+        XCTAssertFalse(model.findings.partial)
+        XCTAssertEqual(model.findings.items.compactMap(\.replacement), ["Eintrag (1)"] + edits.dropFirst().map(\.after))
+    }
+
     func testReplyResolvesIdenticalLinesWithinTheChosenFileAndRejectsUnsafeSuggestions() throws {
         let urls = try fixtures()
         let project = try XCTUnwrap(AssistantProject([urls.first, urls.other]))
@@ -343,7 +398,9 @@ final class AssistantReplyTests: XCTestCase {
         try await wait { chat.panel.ready }
         XCTAssertNotEqual(model.revision, original)
         XCTAssertEqual(model.findings.summary, "Original overview")
-        XCTAssertEqual(Array(model.findings.items.dropFirst(3)), previous)
+        var expected = previous
+        expected[answered].suggestedResolution = try XCTUnwrap(model.findings.items.first?.proposalBatch)
+        XCTAssertEqual(Array(model.findings.items.dropFirst(3)), expected)
         XCTAssertEqual(model.status, [dismissed + 3: .dismissed, reviewed + 3: .reviewed])
         XCTAssertEqual(model.visible.count, model.total)
         XCTAssertEqual(model.selection, 0)
@@ -385,6 +442,15 @@ final class AssistantReplyTests: XCTestCase {
     }
 
     private func reviewEdits(in owner: ReaderWindow, including other: URL) async throws -> ReviewAssistant {
+        // The review below supplies its own proposals. An initial provider scan
+        // must not change the active review while its approval sheet is open.
+        let suite = UUID().uuidString
+        owner.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        owner.assistantServices.availability = { .available }
+        #if !APP_STORE
+            owner.assistantServices.discover = { [] }
+        #endif
         XCTAssertTrue(owner.performShortcut(.ask("")))
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }
@@ -628,10 +694,43 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: urls.first), input.bytes)
         }
 
+        func testConnectedClarificationContinuesWithoutPromptForDocumentAndAdditionalFiles() async throws {
+            for includeFile in [false, true] {
+                let urls = try fixtures()
+                let chat = try await chat(urls.first, external: true)
+                let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+                permission.mode = .connected
+                chat.services.confirm = { _, _ in
+                    XCTFail("Already allowed in all chats")
+                    return .cancel
+                }
+                try start(chat)
+                if includeFile { chat.includeFilesInReply([urls.other]) }
+                var prompts = [String]()
+                chat.services.answer = { prompt, selected in
+                    XCTAssertEqual(selected.provider, .codex)
+                    prompts.append(prompt)
+                    return #"{"summary":"Which environments?","changes":[]}"#
+                }
+                try send(chat.panel.submit)
+                try await wait { chat.panel.ready }
+                XCTAssertEqual(chat.panel.replyTitle.stringValue, "Which environments?")
+                XCTAssertEqual(chat.panel.sharing.accessibilityValue() as? String, permission.mode.title)
+                chat.panel.question.string = "Production only."
+                chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+                try send(chat.panel.submit)
+                try await wait { chat.panel.ready }
+                XCTAssertEqual(prompts.count, 2)
+                let followup = try XCTUnwrap(prompts.last)
+                XCTAssertTrue(followup.contains("Which environments?"))
+                XCTAssertTrue(followup.contains("Production only."))
+            }
+        }
+
         func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
             let urls = try fixtures()
             let chat = try await chat(urls.first, external: true)
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
             try start(chat)
             chat.includeFilesInReply([urls.other])
             var count = 0
@@ -656,7 +755,7 @@ final class AssistantReplyTests: XCTestCase {
             let urls = try fixtures()
             let assistant = try await chat(urls.first, external: true)
             assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
-            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
             let bytes = try Data(contentsOf: urls.other)
             let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
             XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))
@@ -694,6 +793,41 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertTrue(panel.recovery.isHidden)
         }
     #endif
+
+    func testDocumentApprovalIsBoundToOneDispatchAndExactWording() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let sessions = WritingSessions()
+        defer { withExtendedLifetime(sessions) {} }
+        let owner = try mounted(urls.first, sessions: sessions)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        let reply = try XCTUnwrap(AssistantReply(question: "Which unit?", anchor: line, canEdit: true))
+        let result = try reply.review(json([change(1)]), answer: answer, source: line, project: nil)
+        let model = AssistantOverview()
+        model.canEdit = true
+        model.reviewProposals(result.turn, source: line, project: nil, partial: false)
+        let session = AssistantProposalSession()
+        var dispatched = false
+        model.onAction = { action in
+            guard case .replace(let passage, let replacement) = action else { return XCTFail("Unexpected action") }
+            XCTAssertFalse(session.approvedSelection(at: urls.other, item: passage, replacement: replacement))
+            XCTAssertFalse(session.approvedSelection(at: urls.first, item: passage, replacement: replacement + "!"))
+            XCTAssertTrue(session.approvedSelection(at: urls.first, item: passage, replacement: replacement))
+            XCTAssertFalse(session.approvedSelection(at: urls.first, item: passage, replacement: replacement))
+            dispatched = true
+        }
+        session.review(
+            model: model, index: 0, project: nil, document: urls.first, source: line, provider: .onDevice, on: window
+        ) { _ in true }
+        let preview = try XCTUnwrap(session.sheet)
+        XCTAssertFalse(preview.allowsSelection)
+        XCTAssertTrue(preview.canConfirm)
+        XCTAssertFalse(dispatched)
+        preview.close(.OK)
+        try await wait { dispatched }
+    }
 
     func testCombinedPreviewAppliesOnlySelectedHunksToSiblingDrafts() async throws {
         try await reviewTogether(saveFirst: false)
@@ -807,6 +941,8 @@ final class AssistantReplyTests: XCTestCase {
         }
         let project = try XCTUnwrap(assistant.project)
         let cancelled = try XCTUnwrap(assistant.proposalReview)
+        XCTAssertTrue(cancelled.allowsSelection)
+        cancelled.selected = [1]
         if fromComments {
             XCTAssertEqual(cancelled.commentTopic, "")
             cancelled.commentTopic = "Discarded private topic"
@@ -818,6 +954,7 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertTrue(siblings.isEmpty)
         assistant.reviewProposals(at: 0)
         let preview = try XCTUnwrap(assistant.proposalReview)
+        XCTAssertEqual(preview.selected, [1], "Coming back must not silently select rejected edits")
         XCTAssertEqual(preview.files.map(\.id), [urls.first, urls.other])
         XCTAssertEqual(preview.files[1].hunks.count, 2)
         if fromComments {
@@ -847,6 +984,7 @@ final class AssistantReplyTests: XCTestCase {
             assistant.reviewProposals(at: 0)
             let remaining = try XCTUnwrap(assistant.proposalReview)
             XCTAssertEqual(remaining.files.map(\.id), [urls.other])
+            XCTAssertEqual(remaining.selected, [0, 1], "A different revision must not inherit unrelated indices")
             remaining.selected = [0]
             remaining.close(.OK)
         }
@@ -942,6 +1080,8 @@ final class AssistantReplyTests: XCTestCase {
                 XCTAssertTrue(prompt.contains(setting))
                 XCTAssertFalse(prompt.contains(original))
                 XCTAssertFalse(prompt.contains("Gateway timing discussion"))
+                XCTAssertEqual(prompt.contains("> " + expected), fromComments)
+                XCTAssertEqual(prompt.contains("> " + setting), fromComments)
                 rechecked = true
                 return "Both say 30 seconds. [[cite:" + expected + "]] [[cite:" + setting + "]]"
             }

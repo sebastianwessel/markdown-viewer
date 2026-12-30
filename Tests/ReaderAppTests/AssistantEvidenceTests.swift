@@ -50,6 +50,7 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertTrue(accepts("17 Minuten: Der Wert 17 ist vorgegeben.", definition))
         XCTAssertFalse(accepts("17 Minuten: Der Wert 18 ist vorgegeben.", definition))
         XCTAssertFalse(accepts("17 minutes or 17 seconds", definition))
+        XCTAssertFalse(accepts("Bake for 17 minutes, then rest for 17 minutes.", definition))
         XCTAssertFalse(accepts("17 seconds", definition))
         XCTAssertFalse(accepts("18 minutes", definition))
         XCTAssertFalse(accepts("17 minutes", "The heating interval is measured in minutes."))
@@ -61,6 +62,32 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertFalse(
             PassageFacts.supportsDefinedDuration("8 hours", value: "PAUSE=8", definition: "pause uses hours."))
         XCTAssertFalse(accepts("17 minutes", "The settling interval is measured in minutes or seconds."))
+    }
+
+    func testMeasurementDefinitionsAreMatchedBySubjectInTheSourceLanguage() {
+        for (value, definition, answer) in [
+            ("Setze die Dauer auf 42.", "Die Dauer wird in Stunden gemessen.", "42 hours"),
+            ("Dauer: 24", "Die Dauer wird in ms angegeben.", "24 milliseconds"),
+            ("interval=12", "The interval is measured in s.", "12 Sekunden"),
+            ("plazo: 8", "El plazo se mide en segundos.", "8 Sekunden"),
+            ("durata=27", "La durata si misura in minuti.", "27 minutes"),
+            ("待機時間：13。", "待機時間の単位は秒です。", "13 seconds"),
+            ("持续时间：21", "持续时间的单位是分钟。", "21 Minuten"),
+        ] {
+            XCTAssertTrue(
+                PassageFacts.supportsDefinedDuration(answer, value: value, definition: definition), definition)
+            XCTAssertFalse(
+                PassageFacts.supportsDefinedDuration(answer, value: "OTHER" + value, definition: definition), definition
+            )
+        }
+        for invalid in [
+            "Die Dauer wird nicht in Stunden angegeben.", "Die Dauer wird in Stunden oder Minuten angegeben.",
+            "Die maximale Dauer wird in Stunden gemessen.", "Die Dauer wird in Stunden gemessen. Nur für Gäste.",
+        ] {
+            XCTAssertFalse(PassageFacts.supportsDefinedDuration("42 hours", value: "Dauer: 42", definition: invalid))
+        }
+        XCTAssertFalse(
+            PassageFacts.supportsDefinedDuration("42 µs", value: "interval=42", definition: "The interval uses us."))
     }
 
     func testLocalizedQuotationMarksStillRequireOneExactOriginal() {
@@ -142,7 +169,7 @@ final class AssistantEvidenceTests: XCTestCase {
             status: draft]]
             [question] Which step is missing? [[cite:\(quote)]]
             """
-        let parsed = AssistantEvidence.parse(reply, in: source, analysis: true)
+        let parsed = AssistantEvidence.parse(reply, in: source)
         XCTAssertEqual(parsed.answer, "Pilot draft. [1]\n[question] Which step is missing? [2]")
         XCTAssertEqual(parsed.evidence.last?.quote, quote)
         XCTAssertEqual(parsed.evidence.last?.sourceRange, (source as NSString).range(of: quote))
@@ -180,22 +207,22 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertEqual(parsed.evidence.first?.markerRange.location, example.utf16.count + "\nClaim. ".utf16.count)
     }
 
-    func testAnalysisCanCiteBothSidesOfTwelveFindings() {
+    func testAnalysisKeepsEvidenceForEveryFinding() {
         let quotes = (1...25).map { "value-\($0)." }
         let answer = quotes.map { "[fact] Reading [[cite:\($0)]]" }.joined(separator: "\n")
-        let parsed = AssistantEvidence.parse(answer, in: quotes.joined(separator: "\n"), analysis: true)
-        XCTAssertEqual(parsed.evidence.map(\.quote), Array(quotes.prefix(24)))
+        let parsed = AssistantEvidence.parse(answer, in: quotes.joined(separator: "\n"))
+        XCTAssertEqual(parsed.evidence.map(\.quote), quotes)
         XCTAssertFalse(parsed.answer.contains("[[cite:"))
     }
 
-    func testCitationCountAndQuoteBytesAreBounded() {
-        let long = String(repeating: "é", count: 513)
+    func testLongMultilingualQuoteAndLaterCitationsKeepTheirTargets() {
+        let long = String(repeating: "é", count: 2048)
         let lines = (1...7).map { "Claim. [[cite:part\($0)]]" }
         let context = long + (1...7).map { " part\($0)" }.joined()
         let parsed = AssistantEvidence.parse("Start. [[cite:\(long)]] " + lines.joined(separator: " "), in: context)
-        XCTAssertEqual(parsed.evidence.map(\.quote), (1...6).map { "part\($0)" })
+        XCTAssertEqual(parsed.evidence.map(\.quote), [long] + (1...7).map { "part\($0)" })
         XCTAssertFalse(parsed.answer.contains("[["))
-        XCTAssertTrue(parsed.answer.hasSuffix("Claim. [6] Claim."))
+        XCTAssertTrue(parsed.answer.hasSuffix("Claim. [7] Claim. [8]"))
     }
 
     func testAReferenceThatExceedsTheHistoryLimitOmitsTheWholeExchange() {

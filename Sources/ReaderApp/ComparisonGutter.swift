@@ -25,13 +25,15 @@ final class ComparisonGutter: NSView {
             let curve = (x1 - x0) * 0.47
             let shape = NSBezierPath()
             shape.move(to: NSPoint(x: x0, y: earlier.lowerBound))
-            shape.curve(to: NSPoint(x: x1, y: current.lowerBound),
-                        controlPoint1: NSPoint(x: x0 + curve, y: earlier.lowerBound),
-                        controlPoint2: NSPoint(x: x1 - curve, y: current.lowerBound))
+            shape.curve(
+                to: NSPoint(x: x1, y: current.lowerBound),
+                controlPoint1: NSPoint(x: x0 + curve, y: earlier.lowerBound),
+                controlPoint2: NSPoint(x: x1 - curve, y: current.lowerBound))
             shape.line(to: NSPoint(x: x1, y: current.upperBound))
-            shape.curve(to: NSPoint(x: x0, y: earlier.upperBound),
-                        controlPoint1: NSPoint(x: x1 - curve, y: current.upperBound),
-                        controlPoint2: NSPoint(x: x0 + curve, y: earlier.upperBound))
+            shape.curve(
+                to: NSPoint(x: x0, y: earlier.upperBound),
+                controlPoint1: NSPoint(x: x1 - curve, y: current.upperBound),
+                controlPoint2: NSPoint(x: x0 + curve, y: earlier.upperBound))
             shape.close()
             return shape
         }
@@ -98,15 +100,18 @@ final class ComparisonGutter: NSView {
             reader.contentView.postsFrameChangedNotifications = true
             reader.textView.postsFrameChangedNotifications = true
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(scrolled(_:)), name: NSView.boundsDidChangeNotification,
-                               object: reader.contentView)
+            center.addObserver(
+                self, selector: #selector(scrolled(_:)), name: NSView.boundsDidChangeNotification,
+                object: reader.contentView)
             for surface in [reader.contentView, reader.textView] as [NSView] {
-                center.addObserver(self, selector: #selector(geometryChanged(_:)), name: NSView.frameDidChangeNotification,
-                                   object: surface)
+                center.addObserver(
+                    self, selector: #selector(geometryChanged(_:)), name: NSView.frameDidChangeNotification,
+                    object: surface)
             }
             if let storage = reader.textView.textStorage {
-                center.addObserver(self, selector: #selector(geometryChanged(_:)), name: NSTextStorage.didProcessEditingNotification,
-                                   object: storage)
+                center.addObserver(
+                    self, selector: #selector(geometryChanged(_:)), name: NSTextStorage.didProcessEditingNotification,
+                    object: storage)
             }
         }
     }
@@ -117,8 +122,9 @@ final class ComparisonGutter: NSView {
     func setChanges(earlier: [ReaderChange], current: [ReaderChange]) {
         pairs = zip(earlier, current).enumerated().compactMap { index, pair in
             guard pair.0.kind == pair.1.kind else { return nil }
-            return Pair(index: index, kind: pair.1.kind, title: pair.1.title,
-                        earlier: pair.0.range, current: pair.1.range)
+            return Pair(
+                index: index, kind: pair.1.kind, title: pair.1.title,
+                earlier: pair.0.range, current: pair.1.range)
         }
         invalidateGeometry()
     }
@@ -157,8 +163,9 @@ final class ComparisonGutter: NSView {
     /// The common vertical viewport excludes the two fixed version headers.
     var viewport: ClosedRange<CGFloat>? {
         guard let before = earlierReader, let after = currentReader,
-              !isHiddenOrHasHiddenAncestor, !before.isHiddenOrHasHiddenAncestor,
-              !after.isHiddenOrHasHiddenAncestor else { return nil }
+            !isHiddenOrHasHiddenAncestor, !before.isHiddenOrHasHiddenAncestor,
+            !after.isHiddenOrHasHiddenAncestor
+        else { return nil }
         func visible(_ reader: ReaderView) -> NSRect {
             var rect = reader.contentView.bounds
             rect.origin.y += reader.contentInsets.top
@@ -235,8 +242,11 @@ final class ComparisonGutter: NSView {
         NSRect(x: bounds.maxX - 0.5, y: bounds.minY, width: 0.5, height: bounds.height).fill()
         guard let clip = viewport else { return }
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: bounds.minX, y: clip.lowerBound, width: bounds.width,
-                                 height: clip.upperBound - clip.lowerBound)).addClip()
+        NSBezierPath(
+            rect: NSRect(
+                x: bounds.minX, y: clip.lowerBound, width: bounds.width,
+                height: clip.upperBound - clip.lowerBound)
+        ).addClip()
         let ribbons = ribbons(in: clip)
         let contrast = increasedContrast(self)
         let signs = contrast || NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
@@ -288,8 +298,9 @@ final class ComparisonGutter: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
@@ -375,7 +386,9 @@ final class ComparisonGutter: NSView {
     override func scrollWheel(with event: NSEvent) {
         if let currentReader, ComparisonScrollLink.maximumOffset(currentReader) > 0 {
             currentReader.scrollWheel(with: event)
-        } else { earlierReader?.scrollWheel(with: event) }
+        } else {
+            earlierReader?.scrollWheel(with: event)
+        }
     }
 
     private func labelKey(_ kind: ReaderChange.Kind) -> String {

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 @MainActor
@@ -10,8 +11,9 @@ final class CommentMarkerTests: XCTestCase {
         try source.write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
         let view = ReaderView()
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+            backing: .buffered, defer: false)
         window.contentView = view
         try view.openDocument(at: url)
         return (window, view)
@@ -57,7 +59,8 @@ final class CommentMarkerTests: XCTestCase {
             layout(view)
             let button = try XCTUnwrap(view.accessibilityChildren()?.compactMap { $0 as? CommentMarkerButton }.first)
             XCTAssertTrue(button.accessibilityLabel()?.contains(marker.comment) == true)
-            XCTAssertGreaterThanOrEqual(button.frame.minX, view.textView.textContainerOrigin.x + (view.textView.textContainer?.size.width ?? 0))
+            XCTAssertGreaterThanOrEqual(
+                button.frame.minX, view.textView.textContainerOrigin.x + (view.textView.textContainer?.size.width ?? 0))
             XCTAssertEqual(button.frame.midY, try lineCenter(at: passage, in: view), accuracy: 1)
             if let previousY { XCTAssertGreaterThan(button.frame.midY, previousY) }
             previousY = button.frame.midY
@@ -130,7 +133,8 @@ final class CommentMarkerTests: XCTestCase {
         let first = ReaderCommentMarker(id: UUID(), range: content.range(of: "Read"), comment: "First note")
         let second = ReaderCommentMarker(id: UUID(), range: content.range(of: "two passages"), comment: "Second note")
         let end = ReaderCommentMarker(id: UUID(), range: content.range(of: "stage 79"), comment: "Last stage")
-        let missing = ReaderCommentMarker(id: UUID(), range: NSRange(location: NSNotFound, length: 1), comment: "Unavailable")
+        let missing = ReaderCommentMarker(
+            id: UUID(), range: NSRange(location: NSNotFound, length: 1), comment: "Unavailable")
         let empty = ReaderCommentMarker(id: UUID(), range: first.range, comment: " ")
         view.setCommentMarkers([end, second, first, empty, missing])
         layout(view)

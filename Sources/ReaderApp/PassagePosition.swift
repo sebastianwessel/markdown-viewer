@@ -9,12 +9,13 @@ struct PassagePosition: Equatable {
     var selection: NSRange?
     private(set) var anchor: NSRange?
     private let distance: CGFloat
+    private let windowY: CGFloat?
     private let atStart: Bool
 
     func map(_ transform: (NSRange) -> NSRange?) -> Self {
         Self(
             selection: selection.flatMap(transform), anchor: anchor.flatMap(transform),
-            distance: distance, atStart: atStart)
+            distance: distance, windowY: windowY, atStart: atStart)
     }
 
     /// The renderer maps spans, so locate a caret by the grapheme beside it.
@@ -57,6 +58,13 @@ struct PassagePosition: Equatable {
         // Preserve the selected line's actual height in the viewport when it
         // is on screen. Otherwise sample visible text below the safe top edge.
         var candidates = [range.location]
+        // At the end of a short viewport the upper edge can fall inside an
+        // illustration or its hidden Markdown. Anchor the last visible text
+        // before sampling that edge, while still preferring a visible caret.
+        if top > 0.5, bottom >= text.bounds.maxY - 0.5 {
+            let last = string.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards)
+            if last.location != NSNotFound { candidates.append(last.location) }
+        }
         for offset in [12, 32, 60, 110, 180] where top + CGFloat(offset) < bottom {
             candidates.append(
                 text.characterIndexForInsertion(
@@ -68,12 +76,30 @@ struct PassagePosition: Equatable {
             // The first page may fit more lines in Source than in Live.
             // Keep a visible selection in view even when starting at the top.
             let pinTop = top <= 0.5 && (range.length == 0 || index != range.location)
-            return Self(selection: selection, anchor: source, distance: y - top, atStart: pinTop)
+            return Self(
+                selection: selection, anchor: source, distance: y - top,
+                windowY: text.window == nil ? nil : text.convert(NSPoint(x: 0, y: y), to: nil).y, atStart: pinTop)
         }
-        return Self(selection: selection, anchor: nil, distance: 0, atStart: top <= 0.5)
+        return Self(selection: selection, anchor: nil, distance: 0, windowY: nil, atStart: top <= 0.5)
     }
 
-    func restore(in reader: ReaderView) {
+    enum Alignment {
+        case viewport
+        case window
+    }
+
+    // Only a direct mode switch in the same window shares screen coordinates.
+    // Compare adds its own header and needs to preserve the viewport offset.
+    private func offset(in reader: ReaderView, alignment: Alignment) -> CGFloat {
+        guard alignment == .window, let windowY, reader.window != nil else { return distance }
+        let clip = reader.contentView
+        let top = clip.bounds.minY + reader.contentInsets.top
+        let projected = clip.convert(NSPoint(x: 0, y: windowY), from: nil).y
+        guard projected >= top, projected < clip.bounds.maxY - reader.contentInsets.bottom else { return distance }
+        return projected - top
+    }
+
+    func restore(in reader: ReaderView, alignment: Alignment = .viewport) {
         guard let source = reader.rawMarkdown else { return }
         reader.window?.contentView?.layoutSubtreeIfNeeded()
         let selected = selection.flatMap {
@@ -94,6 +120,7 @@ struct PassagePosition: Equatable {
         }
         if atStart || target != nil {
             let y = target.flatMap(reader.verticalPosition(for:)) ?? 0
+            let distance = offset(in: reader, alignment: alignment)
             reader.restoreScrollPosition(CGPoint(x: 0, y: (atStart ? 0 : y - distance) - reader.contentInsets.top))
         } else if let selected {
             reader.textView.scrollRangeToVisible(selected)

@@ -50,3 +50,9 @@
 "Header %ld" = "Überschrift %ld";
 "Row %ld, column %ld" = "Zeile %ld, Spalte %ld";
 "Title (optional)" = "Titel (optional)";
+"Code Block" = "Codeblock";
+"Language" = "Sprache";
+"Code" = "Code";
+"Check the language name." = "Prüfe den Namen der Sprache.";
+"Edit Code Block…" = "Codeblock bearbeiten …";
+"Edit Diagram…" = "Diagramm bearbeiten …";

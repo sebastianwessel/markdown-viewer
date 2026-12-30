@@ -219,29 +219,17 @@ struct PullConversationView: View {
                         .onAppear { focused = true }
                         .onDisappear { focused = false }
                     }
-                    HStack {
-                        Button(reviewString("Cancel")) {
+                    ReviewEditorFooter(
+                        title: preview == nil
+                            ? gitHubReviewString("Review preview") : pullRequestString("sendReply"),
+                        enabled: !drafts.general.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        shortcuts: focused || preview != nil,
+                        cancel: {
                             preview = nil
                             composing = false
-                        }
-                        Spacer()
-                        if let approved = preview {
-                            Button(gitHubReviewString("editCopies")) { preview = nil }
-                            Button(pullRequestString("sendReply")) {
-                                guard report.drafts === drafts, drafts.general.utf8.elementsEqual(approved.utf8)
-                                else {
-                                    preview = nil
-                                    return
-                                }
-                                preview = nil
-                                composing = false
-                                report.sendConversation(in: list, refresh: refresh)
-                            }
-                        } else {
-                            Button(gitHubReviewString("Review preview")) {
-                                preview = field.confirmed(drafts.general)
-                            }.disabled(drafts.general.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
+                        }, confirm: confirm
+                    ) {
+                        if preview != nil { Button(gitHubReviewString("editCopies")) { preview = nil } }
                     }
                 } else {
                     Button(drafts.general.isEmpty ? gitHubReviewString("teamMessage") : discussionString("resume")) {
@@ -254,5 +242,16 @@ struct PullConversationView: View {
         .onChange(of: ObjectIdentifier(drafts)) { preview = nil }
         .onChange(of: list.conversation) { preview = nil }
         .disabled(report.busy).reviewCard(selected: false)
+    }
+
+    private func confirm() {
+        guard let approved = preview else {
+            preview = field.confirmed(drafts.general)
+            return
+        }
+        preview = nil
+        guard report.drafts === drafts, drafts.general.utf8.elementsEqual(approved.utf8) else { return }
+        composing = false
+        report.sendConversation(in: list, refresh: refresh)
     }
 }

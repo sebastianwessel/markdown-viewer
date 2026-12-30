@@ -86,8 +86,6 @@
                 XCTAssertEqual(folder, untitled ? project.docs : project.checkout)
                 guard let child = try? ReaderWindow(root: folder), let tab = child.window else { return nil }
                 child.inheritProjectAccess(from: owner)
-                child.localReview.cancel()
-                child.localReview.ready = { false }
                 window.addTabbedWindow(tab, ordered: .above)
                 children.append(child)
                 return child

@@ -12,8 +12,8 @@ struct AssistantPassage: Sendable {
 /// Ranges come from concatenation here, never from a model-supplied filename.
 struct AssistantProject: Sendable {
     // Shared by the file picker, dropped files, Explore and final validation.
-    // Repeated excerpts count separately but share the same saved bytes.
-    static let maxItems = 12
+    // All excerpts in one file share a validated snapshot. The model
+    // budgets tokens separately, after the reader has chosen the sources.
     static let maxBytes = 512 * 1024
 
     struct File: Sendable {
@@ -31,56 +31,90 @@ struct AssistantProject: Sendable {
     }
     let source: String
     let files: [File]
+    // Automatically discovered pages retain their checkout boundary through
+    // approval, follow-ups and retries. Explicit file picks need no inventory.
+    var discovery: AssistantRelatedContext.Selection?
     let revision: SHA256.Digest
 
     /// A quote and a visible name can stay identical across revisions. Bind
     /// navigation and citations to the same approved files, excerpts and bytes.
-    private static func revision(of files: [File], source: String) -> SHA256.Digest {
+    private static func revision(
+        of files: [File], source: String, commentRevision: SHA256.Digest? = nil, includesComments: Bool = false
+    ) -> SHA256.Digest {
         var digest = SHA256()
+        var hashes = [URL: SHA256.Digest]()
         for file in files {
             digest.update(data: Data(file.url.absoluteString.utf8))
             digest.update(data: Data([0]))
             if let excerpt = file.excerpt {
                 digest.update(data: Data("\(excerpt.location):\(excerpt.length)".utf8))
-                digest.update(data: Data(SHA256.hash(data: file.bytes)))
+                let hash = hashes[file.url] ?? SHA256.hash(data: file.bytes)
+                hashes[file.url] = hash
+                digest.update(data: Data(hash))
             }
             digest.update(data: Data([0]))
         }
         digest.update(data: Data(source.utf8))
+        if let commentRevision {
+            digest.update(data: Data([includesComments ? 1 : 0]))
+            digest.update(data: Data(commentRevision))
+        }
         return digest.finalize()
     }
     private(set) var highlight: String?
+    // Discussion is additional context, never a document or an editable citation.
+    private(set) var documentComments: String?
+    private var commentRevision: SHA256.Digest?
+
+    func commentsAreCurrent(_ current: @autoclosure () -> String?) -> Bool {
+        guard let commentRevision else { return true }
+        guard let text = current() else { return false }
+        return SHA256.hash(data: Data(text.utf8)) == commentRevision
+    }
 
     var excerptsOnly: Bool { files.first?.excerpt != nil }
     var editable: Bool { !files.contains { $0.snapshot || ReaderMedia.isMermaidFile($0.url) } }
 
     init?(passages: [AssistantPassage], highlight: String? = nil, pinnedRevision: String? = nil) {
-        guard (1...Self.maxItems).contains(passages.count) else { return nil }
+        guard !passages.isEmpty else { return nil }
         var result = ""
         var list: [File] = []
         var budget = Self.maxBytes
+        var texts = [URL: String]()
+        // Validate once per URL. Sorting within each file detects overlaps
+        // without comparing every pair. Keep the approved order below.
+        for (url, group) in Dictionary(grouping: passages, by: \.url) {
+            let snapshot = pinnedRevision != nil && url == passages.first?.url
+            guard let first = group.first, !snapshot || group.count == 1, url.isFileURL,
+                ProjectDocumentIndex.isDocument(url), first.bytes.count <= budget,
+                let text = String(data: first.bytes, encoding: .utf8), !text.contains("\0"),
+                snapshot || ReaderFileData.matchesSingleLink(url, bytes: first.bytes)
+            else { return nil }
+            let length = text.utf16.count
+            var end = 0
+            for item in group.sorted(by: { $0.range.location < $1.range.location }) {
+                guard item.bytes == first.bytes, item.range.location >= end, item.range.length > 0,
+                    item.range.length <= length - item.range.location
+                else { return nil }
+                end = NSMaxRange(item.range)
+            }
+            budget -= first.bytes.count
+            texts[url] = text
+        }
+        var offset = 0
         for passage in passages {
             let url = passage.url
-            let snapshot = list.isEmpty && pinnedRevision != nil
-            let previous = list.filter { $0.url == url }
-            guard
-                previous.allSatisfy({ file in
-                    !file.snapshot && file.bytes == passage.bytes
-                        && file.excerpt.map { NSIntersectionRange($0, passage.range).length == 0 } == true
-                }), url.isFileURL, ProjectDocumentIndex.isDocument(url),
-                !previous.isEmpty || passage.bytes.count <= budget,
-                let text = String(data: passage.bytes, encoding: .utf8), !text.contains("\0"),
-                passage.range.length > 0, let span = Range(passage.range, in: text),
-                snapshot || !previous.isEmpty || ReaderFileData.matchesSingleLink(url, bytes: passage.bytes)
-            else { return nil }
-            if previous.isEmpty { budget -= passage.bytes.count }
-            let revision = snapshot ? " · " + (pinnedRevision ?? "") : ""
-            result += "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            guard let text = texts[url], let span = Range(passage.range, in: text) else { return nil }
+            let revision = list.isEmpty ? pinnedRevision.map { " · " + $0 } ?? "" : ""
+            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            result += label
+            offset += label.utf16.count
             list.append(
                 File(
-                    url: url, range: NSRange(location: result.utf16.count, length: passage.range.length),
+                    url: url, range: NSRange(location: offset, length: passage.range.length),
                     bytes: passage.bytes, excerpt: passage.range, revisionLabel: revision))
             result += text[span]
+            offset += passage.range.length
         }
         source = result
         files = list
@@ -92,13 +126,28 @@ struct AssistantProject: Sendable {
         }
     }
 
-    init?(_ urls: [URL]) {
-        guard (1...Self.maxItems).contains(urls.count), Set(urls.map(MarkdownDraft.key)).count == urls.count else {
+    init?(_ urls: [URL], documentComments: String? = nil) {
+        let revision = documentComments.map { SHA256.hash(data: Data($0.utf8)) }
+        self.init(urls, documentComments: documentComments, commentRevision: revision)
+    }
+
+    /// Remaining proposals depend on the original discussion. Keep only its
+    /// fingerprint so a fresh recheck can't send private comments implicitly.
+    init?(resuming old: AssistantProject) {
+        self.init(old.files.map(\.url), documentComments: nil, commentRevision: old.commentRevision)
+        discovery = old.discovery
+    }
+
+    private init?(_ urls: [URL], documentComments: String?, commentRevision: SHA256.Digest?) {
+        guard !urls.isEmpty, Set(urls.map(MarkdownDraft.key)).count == urls.count else {
             return nil
         }
         var result = ""
         var list: [File] = []
-        var budget = Self.maxBytes
+        self.documentComments = documentComments
+        self.commentRevision = commentRevision
+        var budget = Self.maxBytes - (documentComments?.utf8.count ?? 0)
+        var offset = 0
         for url in urls {
             guard url.isFileURL, ["md", "markdown", "mdown", "mkd"].contains(url.pathExtension.lowercased()),
                 let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
@@ -108,14 +157,17 @@ struct AssistantProject: Sendable {
                 let text = String(data: data, encoding: .utf8), !text.contains("\0")
             else { return nil }
             budget -= data.count
-            result += "\n\n## \(list.count + 1) · \(url.lastPathComponent)\n\n"
-            list.append(
-                File(url: url, range: NSRange(location: result.utf16.count, length: text.utf16.count), bytes: data))
+            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\n\n"
+            result += label
+            offset += label.utf16.count
+            list.append(File(url: url, range: NSRange(location: offset, length: text.utf16.count), bytes: data))
             result += text
+            offset += text.utf16.count
         }
         source = result
         files = list
-        revision = Self.revision(of: list, source: result)
+        revision = Self.revision(
+            of: list, source: result, commentRevision: commentRevision, includesComments: documentComments != nil)
     }
 
     var current: Bool {
@@ -154,6 +206,13 @@ struct AssistantProject: Sendable {
     var firstPassage: String? {
         guard excerptsOnly, let first = files.first, let range = Range(first.range, in: source) else { return nil }
         return String(source[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Exclude generated file labels and keep excerpt-only reviews within their approved ranges.
+    var documentBodies: String {
+        files.compactMap { file in
+            Range(file.range, in: source).map { String(source[$0]) }
+        }.joined(separator: "\n\n")
     }
 
     func sourceFile(for item: AssistantEvidence) -> File? {
@@ -220,6 +279,61 @@ enum AssistantCheckpoint {
     }
 }
 
+/// Watch parent folders so an atomic replacement of a file is observed too.
+/// The coalesced event is only a hint. Read just the original approved files
+/// off the main thread and discard late results from a previous review.
+@MainActor
+final class AssistantSourceMonitor {
+    enum Snapshot: Sendable {
+        case document(URL, String)
+        case project(AssistantProject)
+
+        var folders: Set<URL> {
+            switch self {
+            case .document(let url, _): return [url.deletingLastPathComponent()]
+            case .project(let project):
+                return Set(project.files.compactMap { $0.snapshot ? nil : $0.url.deletingLastPathComponent() })
+            }
+        }
+
+        @concurrent
+        func matchesDisk() async -> Bool {
+            switch self {
+            case .document(let url, let source):
+                guard let bytes = try? ReaderFileData.read(url, maximumBytes: source.utf8.count) else { return false }
+                return bytes.elementsEqual(source.utf8)
+            case .project(let project): return project.current
+            }
+        }
+    }
+
+    private var revision: UUID?
+    private var events: ProjectEvents?
+    private var pending: Task<Void, Never>?
+
+    func watch(_ snapshot: Snapshot, revision: UUID, onChange: @escaping @MainActor () -> Void) {
+        guard revision != self.revision else { return }
+        stop()
+        self.revision = revision
+        events = ProjectEvents(folders: snapshot.folders) { [weak self] in
+            guard let self, self.revision == revision else { return }
+            self.pending?.cancel()
+            self.pending = Task {
+                let current = await snapshot.matchesDisk()
+                guard !Task.isCancelled, !current else { return }
+                onChange()
+            }
+        }
+    }
+
+    func stop() {
+        revision = nil
+        pending?.cancel()
+        pending = nil
+        events = nil
+    }
+}
+
 @MainActor
 final class AssistantMemory {
     struct Key: Hashable {
@@ -228,25 +342,29 @@ final class AssistantMemory {
         let scope: AssistantConversation.Scope
         let provider: AssistantModel?
         let digest: SHA256.Digest
+        var sessionID: UUID?
+        var routedModel: String?
     }
 
-    static let shared = AssistantMemory()
-    private var recent = [(Key, AssistantOverview)]()
+    // One open Assistant session owns the current review for each scope and
+    // provider. Changing the source retires that scope's previous judgments,
+    // including the ones made with another provider. Closing releases them all.
+    private var reviews = [Key: AssistantOverview]()
 
     func overview(_ key: Key, create: () -> AssistantOverview) -> AssistantOverview {
-        if let index = recent.firstIndex(where: { $0.0 == key }) {
-            let item = recent.remove(at: index)
-            let restored = item.1.copyForTab()
-            recent.append((key, restored))
-            return restored
+        let previous = reviews[key]
+        reviews = reviews.filter { stored, _ in
+            stored.scope != key.scope
+                || (stored.document == key.document && stored.revision == key.revision && stored.digest == key.digest
+                    && stored.provider != key.provider)
         }
-        let model = create()
-        if recent.count == 12 { recent.removeFirst() }
-        recent.append((key, model))
+        let model = previous?.copyForTab() ?? create()
+        reviews[key] = model
         return model
     }
 
-    func forget(_ key: Key) { recent.removeAll { $0.0 == key } }
+    func forget(_ key: Key) { reviews[key] = nil }
+    func forget(scope: AssistantConversation.Scope) { reviews = reviews.filter { $0.key.scope != scope } }
 }
 
 extension AssistantProject {
@@ -301,8 +419,9 @@ extension AssistantProject {
             Possible corresponding statements from the selected files, grouped by the terms in the question.
             Check each group independently against its surrounding context. For each requested subject, first copy
             one complete line from each relevant file into quotes. Then answer in one short sentence about
-            that subject only. Describe the current state. Do not infer prior values or transfer values
-            between settings. Use only the copied evidence for numbers and units.
+            that subject only. Name the subject using a short exact phrase from the source in quotation
+            marks. Write the rest in the requested language. Describe the current state, without
+            inventing technical terms, inferring prior values or transferring values between settings. Use only the copied evidence for numbers and units.
 
             """ + groups.joined(separator: "\n\n")
     }

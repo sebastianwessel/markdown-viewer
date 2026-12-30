@@ -15,3 +15,11 @@
 "openCount" = "%ld en attente";
 "nextOpen" = "Prochain point en attente";
 "finished" = "Aucun point en attente dans cette analyse. Vérifiez à nouveau le texte après modification.";
+"handled" = "Points traités";
+"skip" = "Passer pour le moment";
+"previousOpen" = "Point en attente précédent";
+"recheck" = "Revérifier";
+"keepDraft" = "La source a changé. Copiez puis effacez votre message avant de relancer la vérification.";
+"commentSaved" = "Commentaire conservé jusqu’à la fermeture de l’app";
+"resumeReply" = "Reprendre la réponse";
+"draftOpened" = "Brouillon ouvert";

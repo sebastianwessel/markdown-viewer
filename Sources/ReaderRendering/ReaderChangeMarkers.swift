@@ -25,8 +25,9 @@ struct ReaderChangeMark {
         text.addAttribute(attribute, value: tone.rawValue, range: range)
         tint(tone, in: text, range: range, inline: inline, detail: false)
         if inline {
-            text.addAttribute(tone == .removed ? .strikethroughStyle : .underlineStyle,
-                              value: NSUnderlineStyle.single.rawValue, range: range)
+            text.addAttribute(
+                tone == .removed ? .strikethroughStyle : .underlineStyle,
+                value: NSUnderlineStyle.single.rawValue, range: range)
         }
     }
 
@@ -82,7 +83,8 @@ extension MediaTextView {
 
     func changeMarkSegments(in dirty: CGRect) -> [ReaderChangeMark.Segment] {
         guard !changeMarks.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager,
-              let storage = textStorage else { return [] }
+            let storage = textStorage
+        else { return [] }
         let origin = textContainerOrigin
         let start = layout.textViewportLayoutController.viewportRange?.location ?? content.documentRange.location
         let first = content.offset(from: content.documentRange.location, to: start)
@@ -94,7 +96,9 @@ extension MediaTextView {
             // A solid vertical bar marks actual content; a short horizontal
             // tick marks a corresponding empty position in the other revision.
             let x = origin.x - 6 - CGFloat(tone == .removed ? 5 : 0)
-            let rect = isAnchor ? CGRect(x: x - 1, y: y, width: 5, height: 2)
+            let rect =
+                isAnchor
+                ? CGRect(x: x - 1, y: y, width: 5, height: 2)
                 : CGRect(x: x, y: y + 1, width: 3, height: max(3, height - 2))
             guard dirty.intersects(rect) else { return }
             if !isAnchor {
@@ -122,9 +126,13 @@ extension MediaTextView {
                 // Match verticalSpans by anchoring EOF to the last real line.
                 guard span.location >= 0, span.length > 0 else { continue }
                 let bounds = line.typographicBounds.offsetBy(dx: 0, dy: frame.minY)
-                while index < self.changeMarks.count, self.changeMarks[index].range.upperBound < span.location { index += 1 }
-                var additions = false, removals = false
-                var addedAnchor = false, removedAnchor = false
+                while index < self.changeMarks.count, self.changeMarks[index].range.upperBound < span.location {
+                    index += 1
+                }
+                var additions = false
+                var removals = false
+                var addedAnchor = false
+                var removedAnchor = false
                 var next = index
                 while next < self.changeMarks.count, self.changeMarks[next].range.location <= span.upperBound {
                     let mark = self.changeMarks[next]

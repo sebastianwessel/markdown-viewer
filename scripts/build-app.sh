@@ -79,7 +79,7 @@ if [[ "$channel" == app-store ]]; then
     identifier=dev.sebastianwessel.MarkdownViewer.Store
     plutil -replace CFBundleIdentifier -string "$identifier" "$app/Contents/Info.plist"
     plutil -replace CFBundleIdentifier -string "$identifier.Preview" "$extension/Contents/Info.plist"
-    rm "$app"/Contents/Resources/*.lproj/{Update,ReleaseDownload}.strings
+    rm "$app"/Contents/Resources/*.lproj/{Update,ReleaseDownload,OpenCode}.strings
 fi
 
 # Generate the actions against the final bundle identity before signing.

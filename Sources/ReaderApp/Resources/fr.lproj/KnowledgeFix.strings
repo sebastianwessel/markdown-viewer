@@ -9,5 +9,5 @@
 "recheck" = "Enregistré. Revérifiez la définition liée.";
 "saved" = "Enregistré. Vérifiez les modifications avant de mettre à jour la pull request.";
 "dismiss" = "Masquer le conseil";
-"preparing" = "Préparation du résumé sur ce Mac…";
 "checking" = "Vérification des passages…";
+"summarizeComments" = "Vérifier avec les commentaires privés ouverts";

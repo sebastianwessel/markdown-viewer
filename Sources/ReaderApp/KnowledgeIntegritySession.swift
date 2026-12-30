@@ -14,10 +14,10 @@ final class KnowledgeIntegrityScopes {
     private var scopes: [URL: KnowledgeIntegritySession] = [:]
     private let inactive = KnowledgeIntegritySession(root: nil)
 
-    func session(for root: URL?) -> KnowledgeIntegritySession {
+    func session(for root: URL?, sharing knowledge: KnowledgeSession? = nil) -> KnowledgeIntegritySession {
         guard let root else { return inactive }
         if let scope = scopes[root], scope.current { return scope }
-        let scope = KnowledgeIntegritySession(root: root)
+        let scope = KnowledgeIntegritySession(root: root, sharing: knowledge)
         scopes[root] = scope
         return scope
     }
@@ -30,6 +30,8 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
     typealias Change = KnowledgeIntegrity.Change
     let root: URL?
     private let identity: ProjectFolderIdentity?
+    // The session owns this scope.
+    private weak var knowledge: KnowledgeSession?
     private var changes = [URL: Change]()
     private var check: Task<Void, Never>?
     private var token = UUID()
@@ -59,8 +61,9 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
         }
     }
 
-    init(root: URL?) {
+    init(root: URL?, sharing knowledge: KnowledgeSession? = nil) {
         self.root = root
+        self.knowledge = knowledge
         identity = root.flatMap(ProjectFolderIdentity.init)
     }
 
@@ -92,7 +95,7 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
         }
         for change in updates {
             let file = change.url
-            guard file.pathComponents.starts(with: root.pathComponents), file.standardizedFileURL.path == file.path,
+            guard file.isWithin(root), file.standardizedFileURL.path == file.path,
                 file.pathComponents.count > root.pathComponents.count,
                 change.before != change.after
             else { continue }
@@ -150,14 +153,20 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
         let input = Array(changes.values)
         let omitted = unchecked
         let previous = report
+        let knowledge = knowledge
         if state != .working { state = .working }
         check = Task { [weak self] in
             // A new save in the same main actor turn supersedes this input.
             guard !Task.isCancelled else { return }
             let result = Task.detached(priority: .utility) {
                 guard ProjectFolderIdentity(root) == identity else { throw CocoaError(.fileReadNoPermission) }
-                return try KnowledgeIntegrity.check(root: root, changes: input, previous: previous).markingUnchecked(
-                    omitted)
+                // Share the scan with an open folder review. A review that moved
+                // on to other files covers a different set, so check separately.
+                let shared = try await knowledge?.reconcile(root, authorizedBy: identity)
+                let window = previous?.index.window ?? KnowledgeWindow()
+                return try KnowledgeIntegrity.check(
+                    root: root, changes: input, previous: previous, latest: shared?.window == window ? shared : nil
+                ).markingUnchecked(omitted)
             }
             let outcome = await withTaskCancellationHandler(
                 operation: { await result.result }, onCancel: { result.cancel() })
@@ -178,10 +187,12 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
 }
 
 extension ReaderWindow {
-    var integritySession: KnowledgeIntegritySession { knowledgeSession.integrity.session(for: knowledgeRoot) }
+    var integritySession: KnowledgeIntegritySession {
+        knowledgeSession.integrity.session(for: knowledgeRoot, sharing: knowledgeSession)
+    }
 
     func integrityScope(for url: URL) -> KnowledgeIntegritySession? {
-        guard let root = knowledgeRoot, url.pathComponents.starts(with: root.pathComponents) else { return nil }
+        guard let root = knowledgeRoot, url.isWithin(root) else { return nil }
         return integritySession
     }
 

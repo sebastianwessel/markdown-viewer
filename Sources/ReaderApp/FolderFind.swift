@@ -76,9 +76,9 @@ struct FolderMatch: Sendable, Identifiable {
             try Task.checkCancellation()
             // The Comments search already includes the discussion. Its copied
             // quotations are not independent source passages.
-            guard !TeamQuestions.isRecord(doc.file, bytes: doc.data) else { continue }
+            guard !LegacyDiscussion.isRecord(doc.file, bytes: doc.data) else { continue }
             let source = doc.text as NSString
-            let path = doc.file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = doc.file.path(below: root)
             let start = result.count
             var heading: String?
             var line = 0
@@ -127,7 +127,7 @@ final class FolderFind: ObservableObject {
     let scope: KnowledgeScope
     var root: URL { scope.root }
     @Published var text: String {
-        didSet { if text != oldValue { search() } }
+        didSet { if text != oldValue { search(after: typingPause) } }
     }
     enum Notice: Equatable {
         case stopped, changed
@@ -152,6 +152,9 @@ final class FolderFind: ObservableObject {
     private var earlier = Set<String>()
     private var firstBatch = [RelatedPassageInventory.Document]()
     private var worker: Task<Void, Never>?
+    /// Reading the folder for every letter would only delay the last one.
+    var typingPause = Duration.milliseconds(200)
+    private var pausing = false
 
     init(owner: ReaderWindow, scope: KnowledgeScope, text: String) {
         self.owner = owner
@@ -173,6 +176,7 @@ final class FolderFind: ObservableObject {
         if loading { notice = .stopped }
         worker?.cancel()
         worker = nil
+        pausing = false
         loading = false
     }
 
@@ -188,14 +192,11 @@ final class FolderFind: ObservableObject {
         let index = selection.flatMap { id in results.firstIndex { $0.id == id } }
         let target = index.map { min(max(0, $0 + step), results.count - 1) } ?? (step > 0 ? 0 : results.count - 1)
         selection = results[target].id
-        NSAccessibility.post(
-            element: control, notification: .announcementRequested,
-            userInfo: [
-                .announcement: results[target].spokenLabel, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        NSAccessibility.announce(results[target].spokenLabel, from: control)
     }
 
     func openSelection() {
+        if pausing { return search() }
         guard !loading else { return }
         if needsRetry { return search() }
         if let item = results.first(where: { $0.id == selection }) ?? results.first {
@@ -205,7 +206,7 @@ final class FolderFind: ObservableObject {
         }
     }
 
-    func search(next: Bool = false) {
+    func search(next: Bool = false, after pause: Duration = .zero) {
         guard !next || more else { return }
         cancel()
         let query = self.query
@@ -213,17 +214,27 @@ final class FolderFind: ObservableObject {
         if query != activeQuery {
             activeQuery = query
             selection = nil
-            results.removeAll()
         }
         notice = nil
         guard current else { return invalidate() }
-        guard !query.isEmpty else { return }
+        guard !query.isEmpty else {
+            results.removeAll()
+            return
+        }
+        // Earlier results stay readable, but cannot be opened, until the
+        // new ones arrive.
         loading = true
+        pausing = pause > .zero
         let excluding = continuing ? earlier : []
         // Reuse unchanged page bytes during typing. The inventory still checks
         // folder membership, permissions and file versions for every search.
         let previous = continuing ? [] : firstBatch
         worker = Task { [weak self, root, grant = scope.grant] in
+            if pause > .zero {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled else { return }
+                self?.pausing = false
+            }
             let operation = Task.detached(priority: .userInitiated) {
                 guard ProjectFolderIdentity(root) == grant else { throw CocoaError(.fileReadNoPermission) }
                 let inventory = try RelatedPassageInventory.scan(root: root, excluding: excluding, previous: previous)
@@ -267,11 +278,7 @@ final class FolderFind: ObservableObject {
         let passage = item.passage
         loading = true
         worker = Task { [weak self, root] in
-            let valid = await Task.detached(priority: .userInitiated) {
-                let context = AssistantRelatedContext(document: passage.url, source: "", root: root, included: [])
-                return (try? context.admits([passage.url], checkout: GitInspection.root(containing: root))) == true
-                    && passage.current
-            }.value
+            let valid = await passage.admitted(in: root)
             guard let self, !Task.isCancelled else { return }
             self.loading = false
             guard valid, self.current, owner.window?.attachedSheet == nil,
@@ -341,9 +348,7 @@ private struct FolderQuery: NSViewRepresentable {
         if context.coordinator.notice != model.notice {
             context.coordinator.notice = model.notice
             if let notice = model.notice {
-                NSAccessibility.post(
-                    element: field, notification: .announcementRequested,
-                    userInfo: [.announcement: notice.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                NSAccessibility.announce(notice.message, from: field)
             }
         }
         if field.stringValue != model.text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {

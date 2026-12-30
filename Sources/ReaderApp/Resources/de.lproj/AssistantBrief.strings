@@ -15,3 +15,11 @@
 "openCount" = "%ld offen";
 "nextOpen" = "Nächster offener Punkt";
 "finished" = "Keine offenen Punkte in dieser Prüfung. Prüfe den Text nach Änderungen erneut.";
+"handled" = "Bearbeitet";
+"skip" = "Überspringen";
+"previousOpen" = "Vorheriger offener Punkt";
+"recheck" = "Erneut prüfen";
+"keepDraft" = "Quelle geändert. Kopiere und lösche deinen Text vor der erneuten Prüfung.";
+"commentSaved" = "Kommentar bis zum Beenden behalten";
+"resumeReply" = "Antwort fortsetzen";
+"draftOpened" = "Entwurf geöffnet";

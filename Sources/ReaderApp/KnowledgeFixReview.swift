@@ -7,7 +7,7 @@ extension KnowledgeFix {
     @MainActor
     func review(in root: URL) -> AssistantProposalReview {
         func path(_ passage: RelatedPassage) -> String {
-            passage.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            passage.url.path(below: root)
         }
         let hunk = AssistantProposalReview.Hunk(
             id: 0, heading: source.heading ?? "", reason: proposalReviewString("line", source.sourceLine ?? 1),
@@ -77,9 +77,7 @@ extension PassageChange {
             // The edit succeeded. Keep it undoable and report the independent
             // private-record failure without implying that the edit failed.
             if let host = target.window, host.attachedSheet == nil {
-                let alert = NSAlert()
-                alert.messageText = suggestionString("recordFailed")
-                alert.beginSheetModal(for: host)
+                host.showNotice(suggestionString("recordFailed"))
             }
         }
         return true
@@ -91,15 +89,17 @@ extension ReaderWindow {
     /// Check the current sources and destination, including when the proposed
     /// wording was already shown inline before approval.
     func inspectKnowledgeFix(
-        _ fix: KnowledgeFix, passage: RelatedPassage?, previewed: Bool = false, stillActive: @escaping () -> Bool
+        _ fix: KnowledgeFix, passage: RelatedPassage?, previewed: Bool = false,
+        onDraftOpened: (() -> Void)? = nil, stillActive: @escaping () -> Bool
     ) {
-        inspectChange(fix.change, passage: passage, previewed: previewed, stillActive: stillActive)
+        inspectChange(
+            fix.change, passage: passage, previewed: previewed, onDraftOpened: onDraftOpened, stillActive: stillActive)
     }
 
     func inspectChange(
         _ change: PassageChange, passage: RelatedPassage? = nil, previewed: Bool = true,
         topic: String? = nil, wording: String? = nil, saveForLater: ((CommentItem) -> Void)? = nil,
-        stillActive: @escaping () -> Bool
+        onDraftOpened: (() -> Void)? = nil, stillActive: @escaping () -> Bool
     ) {
         guard let host = window, host.attachedSheet == nil, let sessions = writingSessions,
             let root = knowledgeRoot, let identity = ProjectFolderIdentity(root)
@@ -148,9 +148,7 @@ extension ReaderWindow {
             }
             @MainActor func changed() {
                 guard current() else { return }
-                let alert = NSAlert()
-                alert.messageText = knowledgeFixString("unavailable")
-                alert.beginSheetModal(for: host)
+                host.showNotice(knowledgeFixString("unavailable"))
             }
             @MainActor func ready() async -> Bool {
                 guard current() else { return false }
@@ -197,9 +195,7 @@ extension ReaderWindow {
                 do {
                     saveForLater(try self.saveSuggestionForLater(change, topic: topic))
                 } catch {
-                    let alert = NSAlert()
-                    alert.messageText = localized("updateFailed", table: "CommentCollection")
-                    alert.beginSheetModal(for: host, completionHandler: nil)
+                    host.showNotice(localized("updateFailed", table: "CommentCollection"))
                 }
                 return
             }
@@ -219,6 +215,9 @@ extension ReaderWindow {
             guard let draft, let self, current(),
                 change.openDraft(draft, from: self, root: root, sessions: sessions, topic: topic, wording: wording)
             else { return changed() }
+            // Opening a source, preparing a PR reply or cancelling the review
+            // does not complete a finding. Only report an actual editor change.
+            onDraftOpened?()
         }
     }
 }

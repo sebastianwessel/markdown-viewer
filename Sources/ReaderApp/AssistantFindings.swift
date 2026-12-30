@@ -26,6 +26,16 @@ struct AssistantFindings: Sendable {
         var judgment: String?
         var question: String?
         var proposalBatch: UUID?
+        // The source question stays available if its proposed solution is declined.
+        var suggestedResolution: UUID?
+        // A refinement may replace only one of several files. Retain the
+        // connection to untouched siblings without combining approval batches.
+        var previousResolutionBatches = Set<UUID>()
+
+        func addresses(_ batch: UUID) -> Bool {
+            suggestedResolution == batch || previousResolutionBatches.contains(batch)
+        }
+
         var unmatchedEdits = [Int]()
         var isProposal: Bool { proposalBatch != nil }
         var needsReview: Bool {
@@ -73,24 +83,21 @@ struct AssistantFindings: Sendable {
         fileLabels[range] = "\(index + 1) · \(url.lastPathComponent)"
     }
 
-    /// Process complete lines only, with bounded cost even when called from the inspector
-    /// on a large draft. The original source may contain a BOM, CRLF or surrogate pairs.
-    private static func lines(_ source: String, limit: Int, visit: (String, NSRange) -> Bool) -> Bool {
-        let clipped = source.utf8.count > limit
-        let text = (clipped ? String(decoding: source.utf8.prefix(limit), as: UTF8.self) : source) as NSString
+    /// Walk complete lines once, preserving UTF-16 offsets across BOM and CRLF.
+    private static func lines(_ source: String, visit: (String, NSRange) -> Bool) -> Bool {
+        let text = source as NSString
         var position = 0
         while position < text.length {
             guard !Task.isCancelled else { return true }
             var end = 0
             var contents = 0
             text.getLineStart(nil, end: &end, contentsEnd: &contents, for: NSRange(location: position, length: 0))
-            guard !(clipped && end == text.length) else { break }
             let start = position == 0 && text.character(at: 0) == 0xfeff ? 1 : position
             let range = NSRange(start..<contents)
             guard visit(text.substring(with: range), range) else { return true }
             position = end
         }
-        return clipped
+        return false
     }
 
     static func analysis(
@@ -132,11 +139,21 @@ struct AssistantFindings: Sendable {
             }
             return true
         }
-        result.partial = lines(turn.answer, limit: 64 * 1024) { line, range in
-            guard result.items.count < 256 else { return false }
+        var remaining = references[...]
+        // The provider may repeat the same finding with a new citation number.
+        // Merge only when we can prove that the passages and wording match.
+        struct CitedFinding: Hashable {
+            let kind: Kind
+            let text: String
+            let locations: [NSRange]
+            let replacement: String?
+        }
+        var seen = Set<CitedFinding>()
+        result.partial = lines(turn.answer) { line, range in
             // Never interpret a typed "[1]" as a reference. Use the marker ranges
             // produced by AssistantEvidence, including both sides of a conflict.
-            let citations = references.filter { range.contains($0.markerRange.location) }
+            let citations = Array(remaining.prefix { $0.markerRange.location < NSMaxRange(range) })
+            remaining = remaining.dropFirst(citations.count)
             let content = NSMutableString(string: line)
             for citation in citations.reversed() {
                 let marker = citation.markerRange
@@ -157,6 +174,9 @@ struct AssistantFindings: Sendable {
             if let bullet = body.prefixMatch(of: #/^(?:[-*+]|\d+[.)])\h+/#) {
                 body.removeSubrange(bullet.range)
             }
+            // The reader displays the real input scope. A provider's access
+            // note must never produce a task, a proposed edit or a comment.
+            guard !body.lowercased().hasPrefix("[scope]") else { return true }
             let kind = Kind.tags.first { body.lowercased().hasPrefix("[\($0.rawValue)]") }
             if let kind {
                 body.removeFirst(kind.rawValue.count + 2)
@@ -173,7 +193,7 @@ struct AssistantFindings: Sendable {
                 line[..<separator.lowerBound].utf16.count + range.location == NSMaxRange(citation.markerRange)
             {
                 let proposed = String(line[separator.upperBound...])
-                if !proposed.isEmpty, proposed.utf8.count <= 1024, !proposed.contains(" => "),
+                if !proposed.isEmpty, !proposed.contains(" => "),
                     !proposed.contains("[[cite:"), proposed != citation.quote,
                     proposed.rangeOfCharacter(from: .controlCharacters) == nil,
                     let divider = body.range(of: " => ")
@@ -182,11 +202,17 @@ struct AssistantFindings: Sendable {
                     body = String(body[..<divider.lowerBound]).trimmingCharacters(in: .whitespaces)
                 }
             }
-            let distinct = citations.contains { first in
-                citations.contains { NSIntersectionRange(first.sourceRange, $0.sourceRange).length == 0 }
-            }
+            let distinct =
+                kind == .conflict && citations.count > 1
+                && (citations.map { $0.sourceRange.location }.max() ?? 0)
+                    >= (citations.map { NSMaxRange($0.sourceRange) }.min() ?? Int.max)
             let verifiedKind: Kind =
                 kind == .conflict && !distinct ? .question : kind ?? .interpretation
+            if !citations.isEmpty {
+                let key = CitedFinding(
+                    kind: verifiedKind, text: body, locations: citations.map(\.sourceRange), replacement: replacement)
+                guard seen.insert(key).inserted else { return true }
+            }
             result.items.append(
                 Item(
                     kind: verifiedKind, text: body, evidence: citations,
@@ -198,12 +224,16 @@ struct AssistantFindings: Sendable {
         // A model can propose a plausible-looking edit without a verified unit.
         // Veto that action without inserting unrelated local checks into the review.
         if turn.proposals.isEmpty, result.items.contains(where: { $0.replacement != nil }) {
-            let unresolved = AssistantClarity.scan(source, project: project).issues.compactMap { issue in
-                issue.kind == .unit && issue.replacement == nil ? issue.evidence.first?.sourceRange : nil
+            var unresolved = IndexSet()
+            for issue in AssistantClarity.scan(source, project: project).issues
+            where issue.kind == .unit && issue.replacement == nil {
+                if let range = issue.evidence.first?.sourceRange {
+                    unresolved.insert(integersIn: range.location..<NSMaxRange(range))
+                }
             }
             for index in result.items.indices {
                 guard let range = result.items[index].evidence.first?.sourceRange,
-                    unresolved.contains(where: { NSIntersectionRange($0, range).length > 0 })
+                    unresolved.intersects(integersIn: range.location..<NSMaxRange(range))
                 else { continue }
                 result.items[index].replacement = nil
             }

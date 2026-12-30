@@ -48,8 +48,6 @@ extension KnowledgeFlowTests {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
         _ = NSApplication.shared
         let owner = try ReaderWindow(root: root, document: file)
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: width, height: 760))
@@ -333,7 +331,6 @@ extension KnowledgeFlowTests {
             guard let owner, let target = try? ReaderWindow(root: root, document: url), let tab = target.window
             else { return nil }
             sibling = target
-            target.localReview.ready = { false }
             owner.window?.addTabbedWindow(tab, ordered: .above)
             target.showWindow(nil)
             return target
@@ -467,7 +464,6 @@ extension KnowledgeFlowTests {
             guard let target = try? ReaderWindow(root: root, document: url), let tab = target.window else { return nil }
             target.writingSessions = sessions
             target.onEditMarkdown = { _, _, _ in }
-            target.localReview.ready = { false }
             owner?.window?.addTabbedWindow(tab, ordered: .above)
             target.showWindow(nil)
             opened = target
@@ -567,7 +563,7 @@ extension KnowledgeFlowTests {
 extension KnowledgeFlowTests {
     func testReviewReusesAnIndependentTabAndPreservesCurrentFindings() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true).standardizedFileURL
         let file = root.appendingPathComponent("product/clarity.md")
         let origin = try reader(root, file: file, width: 1200)
         let source = origin.readingSource
@@ -808,7 +804,7 @@ extension KnowledgeFlowTests {
         XCTAssertTrue(difference.reviewTitle.contains("30 days"))
         XCTAssertTrue(difference.reviewTitle.contains("60 days"))
         XCTAssertEqual(issue.source.quote, "Permit issuer: TBD")
-        let question = try XCTUnwrap(TeamQuestion(issue: issue, root: root))
+        let question = try XCTUnwrap(FolderQuestion(issue: issue, root: root))
         XCTAssertTrue(try XCTUnwrap(question.suggestedQuestion(for: issue)).contains(issue.title))
         if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
             owner.window?.appearance = NSAppearance(named: .aqua)
@@ -824,9 +820,12 @@ extension KnowledgeFlowTests {
         let host = try XCTUnwrap(owner.window)
         review.selection = issue.id
         review.act(on: issue, ask: true)
-        let sheet = try XCTUnwrap(host.attachedSheet)
-        XCTAssertEqual(sheet.title, knowledgeString("ask"))
-        host.endSheet(sheet)
+        let draft = try XCTUnwrap(review.questionDraft)
+        try await wait { host.attachedSheet != nil }
+        let saved = await review.saveQuestion(draft, text: "Who issues the permit?")
+        XCTAssertTrue(saved)
+        let notes = try CommentCollection.load(root: root, document: nil)
+        XCTAssertEqual(notes.map(\.note.comment), ["Who issues the permit?"])
         try await wait { host.attachedSheet == nil }
         XCTAssertEqual(try Data(contentsOf: file), edited)
         review.filter = .all
@@ -843,6 +842,7 @@ extension KnowledgeFlowTests {
         }
         review.selection = issue.id
         review.act(on: issue, ask: true)
+        XCTAssertNil(review.questionDraft)
         XCTAssertNil(host.attachedSheet, "Old questions cannot target a corrected passage.")
         XCTAssertNil(owner.relatedPassages.chat)
     }
@@ -893,15 +893,15 @@ extension KnowledgeFlowTests {
         let focused = try await opening.rechecked(with: saved)
         XCTAssertEqual(focused.issues.map(\.kind), [.gap], "An unrelated broken link isn't in the update.")
         let missing = try XCTUnwrap(focused.issues.first)
-        let item = try XCTUnwrap(TeamQuestion(issue: missing, root: root))
-        XCTAssertTrue(saved.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
+        let item = try XCTUnwrap(FolderQuestion(issue: missing, root: root))
+        XCTAssertNotNil(item.suggestedQuestion(for: missing))
         try complete.write(to: policy)
         let current = try KnowledgeIndex.scan(root: root)
         let after = try await focused.rechecked(with: current)
         XCTAssertTrue(after.issues.isEmpty)
         XCTAssertTrue(after.needsOutgoingRefresh)
-        XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
-        XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: after).isCurrent)
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        XCTAssertThrowsError(try item.savePrivate("What needs to be recorded?", grant: grant, checkout: nil))
     }
 }
 
@@ -952,7 +952,7 @@ extension KnowledgeFlowTests {
         XCTAssertNil(target.writer)
         XCTAssertNil(host.attachedSheet)
         XCTAssertNil(
-            FolderReviewDetail(model: review, item: correction, index: 0, status: nil).sources.openDraft)
+            FolderReviewDetail(model: review, item: correction, index: 0).sources.openDraft)
         decision.reset()
         XCTAssertNil(review.inlineStatus(for: correction))
         decision.mode = .adjusting

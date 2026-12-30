@@ -28,6 +28,50 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertEqual(view.string, "🚲 ~~café 🐈~~")
     }
 
+    func testFormattingTaskLabelsKeepsPrefixesAndMixedState() {
+        let original = "- [ ] **Bags**\r\n  + [X] Köln 🐈\r\n> 2. [ ] 緑茶"
+        let editor = view(original, selecting: original)
+        editor.format(.bold)
+        XCTAssertEqual(editor.string, "- [ ] **Bags**\r\n  + [X] **Köln 🐈**\r\n> 2. [ ] **緑茶**")
+        editor.format(.bold)
+        XCTAssertEqual(editor.string, "- [ ] Bags\r\n  + [X] Köln 🐈\r\n> 2. [ ] 緑茶")
+        let part = view("- [x] Tea now\n- [ ] Milk later", selecting: "now\n- [ ] Milk")
+        part.format(.strike)
+        XCTAssertEqual(part.string, "- [x] Tea ~~now~~\n- [ ] ~~Milk~~ later")
+        part.format(.strike)
+        XCTAssertEqual(part.string, "- [x] Tea now\n- [ ] Milk later")
+        let single = view("* [ ] One", selecting: "* [ ] One")
+        single.format(.italic)
+        XCTAssertEqual(single.string, "* [ ] *One*")
+        single.format(.italic)
+        XCTAssertEqual(single.string, "* [ ] One")
+    }
+
+    func testTaskFormattingTogglesNestedStylesAndFoldedEdges() {
+        let single = view("- [ ] Plan", selecting: "Plan")
+        single.format(.bold)
+        single.format(.strike)
+        single.format(.bold)
+        XCTAssertEqual(single.string, "- [ ] ~~Plan~~")
+        single.format(.strike)
+        XCTAssertEqual(single.string, "- [ ] Plan")
+        let pair = view("- [ ] **Bags**\n- [x] **Keys**", selecting: "Bags**\n- [x] **Keys")
+        pair.format(.bold)
+        XCTAssertEqual(pair.string, "- [ ] Bags\n- [x] Keys")
+        pair.format(.italic)
+        pair.format(.bold)
+        pair.format(.italic)
+        XCTAssertEqual(pair.string, "- [ ] **Bags**\n- [x] **Keys**")
+    }
+
+    func testTaskFormattingCannotWrapOnlyMarkersOrCrossCodeAndHeadings() {
+        for source in ["- [ ]", "- [X] ", "- [ ] One\n# Heading", "- [ ] One\n```md\n- [ ] Sample\n```"] {
+            let editor = view(source, selecting: source)
+            editor.format(.strike)
+            XCTAssertEqual(editor.string, source)
+        }
+    }
+
     func testUnwrapSelectedMarkersPreservesUnicodeAndSelection() {
         let formats: [(String, MarkdownWritingTextView.Format)] = [
             ("**", .bold), ("*", .italic), ("~~", .strike), ("`", .code),
@@ -58,6 +102,26 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertEqual(list.string, "One\r\nTwo\r\nThree")
     }
 
+    func testBlockFormatsApplyToAMixedSelectionBeforeRemovingFromAll() {
+        for (format, source, applied, removed) in [
+            (.bullet, "- one\ntwo\n\nthree", "- one\n- two\n\n- three", "one\ntwo\n\nthree"),
+            (.numbered, "one\n\n2. two", "1. one\n\n2. two", "one\n\ntwo"),
+            (.task, "- [x] one\n- two", "- [x] one\n- [ ] two", "one\ntwo"),
+            (.heading(2), "## one\n# two\nthree", "## one\n## two\n## three", "one\ntwo\nthree"),
+            (.quote, "> one\n\ntwo", "> one\n> \n> two", "one\n\ntwo"),
+            (.quote, "> one\n>\n> two", "one\n\ntwo", "> one\n> \n> two"),
+        ] as [(MarkdownWritingTextView.Format, String, String, String)] {
+            let view = view(source, selecting: source)
+            view.format(format)
+            XCTAssertEqual(view.string, applied)
+            view.format(format)
+            XCTAssertEqual(view.string, removed)
+        }
+        let blank = view("One\n\n")
+        blank.format(.bullet)
+        XCTAssertEqual(blank.string, "One\n\n- ")
+    }
+
     func testSurroundingSpacesStayOutsideSelectedEmphasis() {
         let view = view("See  🚲 café  here", selecting: "  🚲 café  ")
         view.format(.bold)
@@ -78,6 +142,24 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertEqual(numbered.string, "99) Check\n100) ")
     }
 
+    func testReturnKeepsFoldedTaskStylesWithTheFinishedItem() {
+        let task = view("- [x] ~~Pack~~")
+        task.setSelectedRange(NSRange(location: "- [x] ~~Pack".utf16.count, length: 0))
+        task.applyWritingStyle(.standard)
+        task.insertNewline(nil)
+        XCTAssertEqual(task.string, "- [x] ~~Pack~~\n- [ ] ")
+        let quoted = view("> 2. [X] Packed")
+        quoted.insertNewline(nil)
+        XCTAssertEqual(quoted.string, "> 2. [X] Packed\n> 3. [ ] ")
+        quoted.insertNewline(nil)
+        XCTAssertEqual(quoted.string, "> 2. [X] Packed\n> ")
+        let code = view("- [ ] `Code`", selecting: "Code")
+        code.format(.bold)
+        XCTAssertEqual(code.string, "- [ ] **`Code`**")
+        code.format(.bold)
+        XCTAssertEqual(code.string, "- [ ] `Code`")
+    }
+
     func testCodeBlockTogglePreservesEmbeddedBackticks() {
         let view = view("a ``` b", selecting: "a ``` b")
         view.format(.codeBlock)
@@ -96,6 +178,13 @@ final class MarkdownWritingInputTests: XCTestCase {
             code.insertNewline(nil)
             XCTAssertEqual(code.string, text + "\n")
         }
+        // A backtick after the run makes the line inline code.
+        let inline = self.view("```foo```\n- item")
+        inline.insertNewline(nil)
+        XCTAssertEqual(inline.string, "```foo```\n- item\n- ")
+        let ending = self.view("```foo```")
+        ending.insertNewline(nil)
+        XCTAssertEqual(ending.string, "```foo```\n")
     }
 
     func testCommandsOnlyAtBoundariesAndOutsideCode() throws {
@@ -106,6 +195,7 @@ final class MarkdownWritingInputTests: XCTestCase {
         for source in ["https://foo", "a/b", "` /task", "`` /task", "~~~\n/task", "data /task "] {
             XCTAssertNil(command(source))
         }
+        XCTAssertNotNil(command("```foo```\n/task"))
         XCTAssertNotNil(command("\\` /task"))
         XCTAssertNotNil(command("``one ` two`` /task"))
         let source = "🐈 /bold"

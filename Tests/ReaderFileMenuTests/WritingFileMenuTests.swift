@@ -167,6 +167,38 @@ final class WritingFileMenuTests: XCTestCase {
         }
     }
 
+    func testOpeningAnotherMenuKeepsReviewWhileStateChangesRebuildIt() throws {
+        let reader = try ReaderWindow(url: fixture())
+        defer { reader.close() }
+        let services = NSApp.servicesMenu
+        let windows = NSApp.windowsMenu
+        let help = NSApp.helpMenu
+        defer {
+            NSApp.servicesMenu = services
+            NSApp.windowsMenu = windows
+            NSApp.helpMenu = help
+        }
+        let app = Application()
+        let review = try XCTUnwrap(app.makeMenu().item(withTitle: localized("Review"))?.submenu)
+        func comment() -> NSMenuItem? {
+            review.items.first { $0.keyEquivalent == "m" && $0.keyEquivalentModifierMask == [.command, .shift] }
+        }
+        app.updateDocumentMenus(for: reader)
+        let original = try XCTUnwrap(comment())
+        app.updateDocumentMenus(for: reader, rebuildingReview: false)
+        XCTAssertIdentical(comment(), original)
+        reader.showWorkspace(.comments)
+        app.updateDocumentMenus(for: reader)
+        XCTAssertNil(comment())
+        reader.showWorkspace(.work)
+        app.updateDocumentMenus(for: reader)
+        XCTAssertNotNil(comment())
+        app.updateDocumentMenus(for: nil, rebuildingReview: false)
+        XCTAssertEqual(review.numberOfItems, 0)
+        app.updateDocumentMenus(for: reader, rebuildingReview: false)
+        XCTAssertNotNil(comment())
+    }
+
     func testOpenPanelsStayWithTheDraftAndCancellationRestoresCommands() async throws {
         let url = try fixture()
         let reader = try ReaderWindow(url: url)

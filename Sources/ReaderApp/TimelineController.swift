@@ -10,7 +10,7 @@ final class TimelineController {
         let question: Bool
     }
 
-    private struct History: Sendable {
+    fileprivate struct History: Sendable {
         let document: DocumentTimeline
         let working: GitSnapshot?
         let passage: TimelinePassage?
@@ -19,6 +19,33 @@ final class TimelineController {
         func indices(focused: Bool) -> [Int] {
             if focused, let passage { return passage.matches.map(\.index) }
             return Array(document.entries.indices)
+        }
+
+        func comparison(at index: Int) async throws -> (snapshot: GitSnapshot, refreshed: PreparedHistory?) {
+            do {
+                return (try snapshot(at: index), nil)
+            } catch {
+                try Task.checkCancellation()
+                guard let working else { throw error }
+                let fresh: DocumentTimeline
+                let slot: Int
+                if document.entries[index].commit == nil {
+                    // The user requested the working copy, not the old slot
+                    // number. A save may even have restored the committed text.
+                    fresh = try .load(working.change.url, replacing: document)
+                    guard let newest = fresh.entries.indices.last else { throw GitInspectionError.failed }
+                    slot = newest
+                } else {
+                    (fresh, slot) = try document.reloadingCommit(at: index)
+                }
+                let latest = try await GitInspection().snapshot(for: working.change.url)
+                guard fresh.matches(latest) else { throw GitInspectionError.failed }
+                // Passage tracking starts in the old working bytes. Only the
+                // chosen commit's own range is still safe to reveal.
+                let history = History(document: fresh, working: latest, passage: nil, question: false)
+                let snapshot = try history.snapshot(at: slot)
+                return (snapshot, PreparedHistory(history: history, snapshot: snapshot, range: nil, slot: slot))
+            }
         }
 
         func snapshot(at index: Int) throws -> GitSnapshot {
@@ -44,7 +71,7 @@ final class TimelineController {
     var onPreview: ((DocumentTimeline.Entry?, NSRange?) -> Void)?
     var onAvailability: (() -> Void)?
     var onStale: (() -> Void)?
-    var onDisplay: ((GitSnapshot, NSRange?) -> Void)?
+    var onDisplay: ((GitSnapshot, NSRange?, GitSnapshot?) -> Void)?
     var canChange: (() -> Bool)?
     let visits: TimelineVisits
 
@@ -69,6 +96,7 @@ final class TimelineController {
     private var collapsed: NSLayoutConstraint!
     private var history: History?
     private var request: Task<Void, Never>?
+    var selectingRevision: Bool { history?.working != nil && request != nil }
     private(set) var discovery: Task<Void, Never>?
     private var tracking: Task<Void, Never>?
     private(set) var readingURL: URL?
@@ -332,6 +360,7 @@ final class TimelineController {
     private func notifyAfterPresentation(_ key: String) {
         request = Task { [weak self] in
             guard !Task.isCancelled else { return }
+            self?.request = nil
             self?.notice(key)
         }
     }
@@ -343,9 +372,17 @@ final class TimelineController {
         alert.beginSheetModal(for: window)
     }
 
-    func load(_ url: URL, working: GitSnapshot, focus: Focus?, commit: String? = nil) async -> (GitSnapshot, NSRange?) {
-        let original: (GitSnapshot, NSRange?) = (working, nil)
-        let task = Task.detached(priority: .userInitiated) { () throws -> (History, GitSnapshot, NSRange?, Int) in
+    /// Compute history off screen. A comparison can become busy or be replaced
+    /// before Git finishes, so the caller decides when to install the result.
+    struct PreparedHistory: Sendable {
+        fileprivate let history: History
+        let snapshot: GitSnapshot
+        let range: NSRange?
+        fileprivate let slot: Int
+    }
+
+    func prepare(_ url: URL, working: GitSnapshot, focus: Focus?, commit: String? = nil) async -> PreparedHistory? {
+        let task = Task.detached(priority: .userInitiated) { () throws -> PreparedHistory in
             let document = try DocumentTimeline.load(url)
             guard document.matches(working), let last = document.entries.indices.last else {
                 throw GitInspectionError.failed
@@ -366,34 +403,35 @@ final class TimelineController {
                 commit.flatMap { sha in indices.firstIndex { document.entries[$0].commit == sha } } ?? indices.count - 1
             let selected = indices[slot]
             let snapshot = document.entries[selected].commit == nil ? working : try data.snapshot(at: selected)
-            return (data, snapshot, passage?.matches[slot].after, slot)
+            return PreparedHistory(history: data, snapshot: snapshot, range: passage?.matches[slot].after, slot: slot)
         }
-        do {
-            let (data, snapshot, range, slot) = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
-            }
-            guard !Task.isCancelled else { return original }
-            history = data
-            focused = data.passage != nil
-            if focused { bar.setExpanded(true) }
-            selectedIndex = slot
-            show()
-            if let commit, commit != snapshot.currentCommit {
-                notifyAfterPresentation("unavailable")
-            } else if focus != nil && !focused {
-                notifyAfterPresentation("unmatched")
-            }
-            return (snapshot, range)
-        } catch {
-            if (focus != nil || commit != nil) && !Task.isCancelled { notifyAfterPresentation("unavailable") }
-            return original
+        return try? await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    func install(_ prepared: PreparedHistory?, focus: Focus? = nil, commit: String? = nil) {
+        guard let prepared else {
+            if focus != nil || commit != nil { notifyAfterPresentation("unavailable") }
+            return
+        }
+        history = prepared.history
+        focused = prepared.history.passage != nil
+        if focused { bar.setExpanded(true) }
+        selectedIndex = prepared.slot
+        show()
+        if let commit, commit != prepared.snapshot.currentCommit {
+            notifyAfterPresentation("unavailable")
+        } else if focus != nil && !focused {
+            notifyAfterPresentation("unmatched")
         }
     }
 
     func select(_ index: Int, focus: Bool? = nil) {
         request?.cancel()
+        request = nil
         let next = focus ?? focused
         guard let history, !next || history.passage != nil else { return }
         let indices = history.indices(focused: next)
@@ -430,20 +468,29 @@ final class TimelineController {
                     onPreview?(entry, range)
                     return
                 }
-                let task = Task.detached(priority: .userInitiated) { try history.snapshot(at: indices[index]) }
-                let snapshot = try await withTaskCancellationHandler {
+                let task = Task.detached(priority: .userInitiated) { try await history.comparison(at: indices[index]) }
+                let (snapshot, refreshed) = try await withTaskCancellationHandler {
                     try await task.value
                 } onCancel: {
                     task.cancel()
                 }
                 guard let self, !Task.isCancelled else { return }
+                request = nil
                 guard canChange?() != false else { return show() }
-                focused = next
-                selectedIndex = index
-                show()
-                onDisplay?(snapshot, next ? history.passage?.matches[index].after : nil)
+                if let refreshed {
+                    reset()
+                    install(refreshed)
+                } else {
+                    focused = next
+                    selectedIndex = index
+                    show()
+                }
+                let keptRange = refreshed == nil || history.document.entries[indices[index]].commit != nil
+                let range = next && keptRange ? history.passage?.matches[index].after : nil
+                onDisplay?(snapshot, range, refreshed?.history.working)
             } catch {
                 guard let self, !Task.isCancelled else { return }
+                request = nil
                 show()
                 notice("unavailable")
             }

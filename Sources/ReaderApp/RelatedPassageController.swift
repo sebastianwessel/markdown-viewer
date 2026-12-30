@@ -73,11 +73,7 @@ extension ReaderWindow {
 @MainActor
 final class RelatedPassageController: NSObject, NSPopoverDelegate {
     var selectionHelp: String? {
-        #if APP_STORE
-            nil
-        #else
-            passageString(root == nil ? "selectionOnlyHelp" : "selectionHelp")
-        #endif
+        passageString(root == nil ? "selectionOnlyHelp" : "selectionHelp")
     }
 
     private weak var owner: ReaderWindow?
@@ -85,14 +81,19 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private var worker: Task<Void, Never>?
     private var lookupFix: Task<Void, Never>?
     var chatServices = ReviewAssistant.Services()
+    var openInSelectedFolder: ((URL, URL) -> ReaderWindow?)?
     private var cache: RelatedPassageIndex?
+    // Leaving Explore drops its results but keeps the saved pages of this
+    // grant. The next search checks every file version before reusing one.
+    private(set) var savedPages: PassageLibrary?
     private var popover: NSPopover?
     private var popoverRequest: Request?
     private var suspended = false
+    private var choosingFolder = false
     private var savedResults: RelatedPassageList.Bookmark?
     private var revision = UUID()
 
-    private var pendingExplanation = DeferredAssistantCommand<UUID>()
+    private var pendingExplanation = DeferredAssistantCommand<(revision: UUID, recipient: AssistantModel?)>()
 
     func cancelSelectionExplanation() {
         guard pendingExplanation.isPending else { return }
@@ -189,7 +190,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             return owner.openedProjectRoot == nil && owner.documentURL == pinned.document
         }
         guard owner.projectAccessCurrent, let grant = owner.openedProjectRoot else { return false }
-        return root == owner.relatedDocumentRoot && root.pathComponents.starts(with: grant.pathComponents)
+        return root == owner.relatedDocumentRoot && root.isWithin(grant)
     }
 
     func discardWorkspace() {
@@ -197,6 +198,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         folder = nil
         workspace?.chat?.close()
         workspace = nil
+        savedPages = nil
         positions.removeAll()
         owner?.refreshModePicker()
     }
@@ -371,7 +373,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         list?.switchSurface = nil
         lookupFix?.cancel()
         lookupFix = nil
-        list?.reviewFix = nil
+        list?.review.openFix = nil
         list?.scopeChanged = nil
         list?.end = nil
         list?.expand = nil
@@ -409,7 +411,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func resumeSourcePopover(afterRestoring decision: EvidenceAction? = nil) {
-        guard suspended, paperView == nil, let request = popoverRequest, let list, let owner, let host = owner.window,
+        guard suspended, !choosingFolder, paperView == nil, let request = popoverRequest, let list, let owner,
+            let host = owner.window,
             host.tabGroup == nil || host.tabGroup?.selectedWindow === host
         else { return }
         suspended = false
@@ -433,10 +436,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         var evidence: [RelatedPassage] = []
 
         func search(
-            previous: RelatedPassageIndex?, validating: [RelatedPassage]?, session: KnowledgeSession?
+            previous: RelatedPassageIndex?, pages: PassageLibrary?, validating: [RelatedPassage]?,
+            session: KnowledgeSession?
         ) async throws -> (RelatedPassageIndex?, RelatedPassage?) {
-            var prepared = previous?.library
-            if let root, previous == nil, validating == nil { prepared = await session?.preparedPages(in: root) }
+            var prepared = previous?.library ?? pages
+            if let root, prepared == nil, validating == nil { prepared = await session?.preparedPages(in: root) }
             try Task.checkCancellation()
             let baseline = saved ?? source
             let bytes = try ReaderFileData.read(document, maximumBytes: 512 * 1024, requireSingleLink: true)
@@ -503,12 +507,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 includeOrigin: pinned != nil && pinned?.historical == false && pinned?.saved == nil
             ).including(evidence)
             guard saved == nil || pinned != nil, let selected, let span, !span.isEmpty else { return (result, nil) }
-            return (
-                result,
-                result.selection(
-                    in: document, range: selected, text: String(source[span]),
-                    bytes: pinned == nil ? bytes : Data(source.utf8))
-            )
+            let selection = result.selection(
+                in: document, range: selected, text: String(source[span]),
+                bytes: pinned == nil ? bytes : Data(source.utf8))
+            return (pinned == nil ? result : result.suggesting(for: selection), selection)
         }
     }
 
@@ -540,16 +542,14 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         if !impact, heading == nil, let pin = owner.captureExploreAnchor() {
             if matches(pin) {
                 if isPinned, list != nil { owner.revealExploration() } else { resumeWorkspace() }
-                #if !APP_STORE
-                    if explainSelection, isPinned, chat?.hasConversation != true {
-                        workspace?.discussing = true
-                        pendingExplanation.prepare(revision, defaults: chatServices.defaults)
-                        if let chat, list?.sourcesReady == true {
-                            if chat.assistant.explorationProvider != nil { discuss(true) }
-                            explainSelectionIfReady(chat)
-                        }
+                if explainSelection, isPinned, chat?.hasConversation != true {
+                    workspace?.discussing = true
+                    pendingExplanation.prepare((revision, nil), defaults: chatServices.defaults)
+                    if let chat, list?.sourcesReady == true {
+                        if chat.assistant.explorationProvider != nil { discuss(true) }
+                        explainSelectionIfReady(chat)
                     }
-                #endif
+                }
                 return
             }
             if let chat, chat.hasConversation {
@@ -636,6 +636,61 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         begin(pin, evidence: evidence, retained: retained, needsRanking: needsRanking)
     }
 
+    private func chooseFolder(for pin: ExploreAnchor) {
+        guard let window = owner?.window, window.attachedSheet == nil, pin.canIncludeFolder, matches(pin) else {
+            list?.notice(passageString("stale"))
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.directoryURL = pin.document.deletingLastPathComponent()
+        panel.prompt = passageString("explainWithFolder")
+        panel.message = String.localizedStringWithFormat(passageString("folderHelp"), pin.document.lastPathComponent)
+        // A transient Explore popover would otherwise be dismissed as the
+        // folder picker takes focus, losing the pending action on small windows.
+        choosingFolder = true
+        suspendSourcePopover()
+        panel.beginSheetModal(for: window) { [weak self, weak workspace] result in
+            guard let self else { return }
+            self.choosingFolder = false
+            guard let workspace, self.workspace === workspace else { return }
+            if result == .OK, let url = panel.url { self.includeFolder(url) }
+            self.resumeSourcePopover()
+        }
+    }
+
+    /// Opening a file never grants access to its neighbours. Give the
+    /// expanded explanation its own tab and leave the first chat intact.
+    func includeFolder(_ url: URL) {
+        guard let pin = workspace?.anchor, let list, isPinned, pin.canIncludeFolder, matches(pin), list.sourcesReady,
+            chat?.assistant.explorationIsCurrent != false
+        else {
+            list?.notice(passageString("stale"))
+            return
+        }
+        let folder = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard pin.document.isWithin(folder), AssistantProjectSearch.canSuggest(in: folder),
+            let identity = ProjectFolderIdentity(folder)
+        else {
+            let message = passageString("folderRequired")
+            list.notice(String.localizedStringWithFormat(message, pin.document.lastPathComponent))
+            return
+        }
+        let recipient = chat?.assistant.explorationProvider
+        guard let target = openInSelectedFolder?(pin.document, folder), target !== owner,
+            target.openedProjectRoot == folder, target.projectIdentity == identity,
+            let expanded = pin.restoringSelection(in: target)
+        else {
+            list.notice(passageString("unavailable"))
+            return
+        }
+        // A tab can have a different provider from the default for new chats.
+        // Never send the broader context to a different recipient automatically.
+        target.relatedPassages.begin(expanded, explain: recipient != nil, recipient: recipient)
+    }
+
     func showFolder(_ root: URL, destination: FolderReview.Destination = .resume) {
         guard let owner, owner.knowledgeRoot == root, owner.window?.attachedSheet == nil, workspace == nil else {
             return
@@ -658,19 +713,19 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
 
     private func begin(
         _ pin: ExploreAnchor, evidence: [RelatedPassage] = [], retained: Bool = false,
-        needsRanking: Bool = false, explain: Bool = false
+        needsRanking: Bool = false, explain: Bool = false, recipient: AssistantModel? = nil
     ) {
+        let pages = savedPages
         discardWorkspace()
+        savedPages = pages
         workspace = Workspace(pin)
         workspace?.evidence = evidence
         workspace?.retainedScope = retained
         workspace?.needsRanking = needsRanking
         present(request(for: pin))
-        #if !APP_STORE
-            if explain, isPinned {
-                pendingExplanation.prepare(revision, defaults: chatServices.defaults)
-            }
-        #endif
+        if explain, isPinned {
+            pendingExplanation.prepare((revision, recipient), defaults: chatServices.defaults)
+        }
     }
 
     private func present(_ request: Request, restoring: RelatedPassageList.Bookmark? = nil, resuming: Bool = false) {
@@ -733,10 +788,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         content.include = { [weak self] passages in self?.validate(request, chosen: passages, attach: true) }
         if let pin = request.pinned {
             content.pin(pin)
+            if openInSelectedFolder != nil, pin.canIncludeFolder {
+                content.offerFolder { [weak self] in self?.chooseFolder(for: pin) }
+            }
             content.canDiscuss = false
-            #if !APP_STORE
-                content.preparingChat = workspace?.discussing == true
-            #endif
+            content.preparingChat = workspace?.discussing == true
             content.onExplain = { [weak self] in
                 #if !APP_STORE
                     if let self, let list, let chat, list.offerSetup, !chat.assistant.explorationAvailable {
@@ -763,19 +819,16 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 self?.cancelSelectionExplanation()
                 guard let self else { return }
                 self.closePapers()
-                // Never leave an active send button beside a different set of check marks.
                 self.updateReviewFix()
                 guard let chat = self.workspace?.chat else { return }
-                if self.sameScope(checked, chat: chat) {
-                    self.mountChat()
-                } else {
-                    // Keep the preferred compact surface while the user
-                    // adjusts the evidence in a side-by-side layout.
-                    chat.pause()
-                    self.list?.explainTitle = nil
-                    self.list?.unmount()
-                    if !chat.hasConversation, chat.update(passages: checked) { self.mountChat() }
-                }
+                let adopt = { !chat.hasConversation && chat.update(passages: checked) }
+                if self.sameScope(checked, chat: chat) || adopt() { return self.mountChat() }
+                // Never leave an active send button beside a different set of check marks.
+                chat.pause()
+                self.list?.explainTitle = nil
+                self.list?.unmount()
+                // Stopping a first request can free the chat for the new checks.
+                if adopt() { self.mountChat() }
             }
             content.switchSurface = { [weak self] discussing in
                 self?.cancelSelectionExplanation()
@@ -902,10 +955,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let generation = startLocalCheck(
             request.root == nil || validating != nil ? relatedString("localProgress") : relatedString("searching"))
         let previous = cache
+        let pages = savedPages
         let session = owner?.knowledgeSession
         worker = Task { [weak self] in
             let scan = Task.detached(priority: .userInitiated) {
-                try await request.search(previous: previous, validating: validating, session: session)
+                try await request.search(
+                    previous: previous, pages: pages, validating: validating, session: session)
             }
             let result = await withTaskCancellationHandler(
                 operation: { await scan.result }, onCancel: { scan.cancel() })
@@ -921,6 +976,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             switch result {
             case .success(let (index, selection)):
                 cache = index
+                if validating == nil { savedPages = index?.library.savedOnly }
                 completion(index, selection)
             case .failure: failSearch(request.pinned != nil ? passageString("stale") : relatedString("failed"))
             }
@@ -943,10 +999,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             chat.pause()
             list?.unmount()
             list?.explainTitle = nil
-            if !chat.assistant.explorationAvailable { chat.assistant.rescan() }
+            if chat.assistant.explorationProvider == nil { chat.assistant.rescan() }
         }
+        list?.hasConversation = chat?.hasConversation == true
         lookupFix?.cancel()
-        list?.currentFix = nil
+        list?.review.fix = nil
         list?.wait()
         run(request) { [weak self] index, selection in
             guard let self else { return }
@@ -964,43 +1021,44 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             }
             savedResults = nil
             guard isPinned, let workspace, !list.rows.isEmpty else { return }
-            #if !APP_STORE
-                if let chat = workspace.chat, !chat.assistant.explorationIsCurrent {
-                    workspace.discussing = false
-                    list.unmount()
-                    list.notice(passageString("updated"))
-                    if chat.hasConversation {
-                        list.canDiscuss = chat.assistant.explorationAvailable
-                        return
-                    }
-                    chat.close()
-                    workspace.chat = nil
+            if let chat = workspace.chat, !chat.assistant.explorationIsCurrent {
+                workspace.discussing = false
+                list.unmount()
+                list.notice(passageString("updated"))
+                if chat.hasConversation {
+                    list.canDiscuss = chat.assistant.explorationAvailable
+                    return
                 }
-                if let chat = workspace.chat {
-                    mountChat()
-                    explainSelectionIfReady(chat)
-                } else {
-                    if prior?.rows.isEmpty != false {
-                        if workspace.retainedScope || (!workspace.needsRanking && !workspace.evidence.isEmpty) {
-                            let retained = list.rows.indices.filter { index in
-                                workspace.evidence.contains { row in
-                                    row.url == list.rows[index].url && row.range == list.rows[index].range
-                                        && row.bytes == list.rows[index].bytes && row.reason != .ambiguous
-                                }
+                chat.close()
+                workspace.chat = nil
+            }
+            if let chat = workspace.chat {
+                // Losing a source must not strand an unused composer on the old checks.
+                if !chat.hasConversation, !sameScope(checkedPassages, chat: chat) {
+                    chat.update(passages: checkedPassages)
+                }
+                mountChat()
+                explainSelectionIfReady(chat)
+            } else {
+                if prior?.rows.isEmpty != false {
+                    if workspace.retainedScope || (!workspace.needsRanking && !workspace.evidence.isEmpty) {
+                        let retained = list.rows.indices.filter { index in
+                            workspace.evidence.contains { row in
+                                row.url == list.rows[index].url && row.range == list.rows[index].range
+                                    && row.bytes == list.rows[index].bytes && row.reason != .ambiguous
                             }
-                            let prepared = workspace.retainedScope ? retained : Array(retained.prefix(3))
-                            list.suggest(Set(prepared))
-                            if workspace.retainedScope && prepared.count != workspace.evidence.count {
-                                list.notice(passageString("changed"))
-                                return
-                            }
-                        } else {
-                            list.suggest(list.recommended)
                         }
+                        list.suggest(Set(retained))
+                        if workspace.retainedScope && retained.count != workspace.evidence.count {
+                            list.notice(passageString("changed"))
+                            return
+                        }
+                    } else {
+                        list.suggest(list.recommended)
                     }
-                    openChat(workspace.anchor, passages: checkedPassages, presenting: false)
                 }
-            #endif
+                openChat(workspace.anchor, passages: checkedPassages, presenting: false)
+            }
             updateReviewFix()
             if restored && list.sourcesReady { decision?.perform() }
         }
@@ -1016,15 +1074,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private func clearReviewFix() {
         lookupFix?.cancel()
         lookupFix = nil
-        list?.currentFix = nil
-        list?.fixAction = nil
-        list?.reviewFix = nil
-        list?.primaryAction = nil
+        list?.review = .init()
     }
 
     private func updateReviewFix() {
-        clearReviewFix()
-        guard isPinned, let list, let workspace, let owner else { return }
+        guard isPinned, let list, let workspace, let owner else { return clearReviewFix() }
         let anchor = workspace.anchor
         let destination = owner.reviewDestination
         let snapshot = owner.comparison.summaryInput?.snapshot
@@ -1036,16 +1090,20 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 && self.checkedPassages.elementsEqual(checked, by: { $0.sameSource(as: $1) })
                 && owner.exploreAnchorIsCurrent(anchor)
         }
-        guard current() else { return }
-        list.primaryAction = owner.passageAction(anchor, destination: destination, valid: current)
-        guard let library = cache?.library, !anchor.previous, !anchor.isDraft, destination != .history,
+        guard current() else { return clearReviewFix() }
+        lookupFix?.cancel()
+        lookupFix = nil
+        list.review = .init(primary: owner.passageAction(anchor, destination: destination, valid: current))
+        guard let index = cache, !anchor.previous, !anchor.isDraft, destination != .history,
             destination.isReview ? owner.canDraftPassageComment : owner.onOpenSourceTab != nil,
             let sessions = owner.writingSessions,
             owner.knowledgeRoot == anchor.root, !checked.isEmpty
         else { return }
         lookupFix = Task { [weak list, weak owner] in
             let lookup = Task.detached(priority: .utility) {
-                guard let fix = try KnowledgeFix.selected(in: library, anchor: anchor, passages: checked),
+                guard
+                    let fix = try KnowledgeFix.selected(
+                        in: index.library, directory: index.directory, anchor: anchor, passages: checked),
                     fix.supports(snapshot, destination: destination)
                 else { return nil as KnowledgeFix? }
                 return fix
@@ -1060,10 +1118,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 workspace.decision = SuggestionDecision(
                     candidate, destination: destination, owner: owner, current: current)
             }
-            guard let action = workspace.decision?.bind(current: current) else { return }
-            list?.reviewFix = { fix in if candidate.matches(fix) { action.perform() } }
-            list?.fixAction = action
-            list?.currentFix = candidate
+            guard let action = workspace.decision?.bind(current: current), var review = list?.review else { return }
+            review.fix = candidate
+            review.fixAction = action
+            review.openFix = { fix in if candidate.matches(fix) { action.perform() } }
+            list?.review = review
         }
     }
 
@@ -1115,6 +1174,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         // Do not reattach the previous send target until that check completes.
         guard isPinned, let list, list.sourcesReady, let workspace, let chat = workspace.chat else { return }
         let assistant = chat.assistant
+        list.hasConversation = chat.hasConversation
         list.canDiscuss = assistant.explorationAvailable
         #if !APP_STORE
             list.offerSetup = assistant.panel.ready && !assistant.explorationAvailable
@@ -1123,8 +1183,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             list.explainTitle = nil
             if assistant.panel.ready {
                 list.preparingChat = false
-                if workspace.anchor.root == nil, !assistant.explorationAvailable {
-                    list.notice(assistantString("No assistant available."))
+                if !assistant.explorationAvailable {
+                    list.notice(assistant.localHint)
                 }
             }
             // A provider scan can temporarily leave the destination unknown.
@@ -1164,7 +1224,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 return
             }
             if attach, let anchor = request.pinned {
-                guard self.list?.selected == bookmark?.included else { return }
+                guard self.list?.selected == bookmark?.included else {
+                    // Discuss what is checked now. Opening the chat sends nothing.
+                    self.validate(request, chosen: self.checkedPassages, attach: true)
+                    return
+                }
                 self.openChat(anchor, passages: chosen)
             } else if attach {
                 guard self.canAttach else {
@@ -1176,9 +1240,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 owner.openAssistant(automatic: false)
                 guard owner.activeAssistant?.includePassages(excerpts) == true else {
                     if let window = owner.window, window.attachedSheet == nil {
-                        let alert = NSAlert()
-                        alert.messageText = relatedString("changed")
-                        alert.beginSheetModal(for: window)
+                        window.showNotice(relatedString("changed"))
                     }
                     return
                 }
@@ -1253,12 +1315,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 self.mountChat()
                 self.explainSelectionIfReady(thread)
             }
-            thread.onSource = { [weak self] url, range in
-                guard let self, self.isPinned else { return }
+            thread.onSource = { [weak self, weak thread] url, range in
+                guard let self, let thread, self.chat === thread, self.isPinned else { return }
                 if let owner = self.owner, owner.onOpenSourceTab != nil, url != owner.documentURL,
                     let item = self.list?.exploreCitation(at: url, range: range)
                 {
-                    self.open(item, bookmark: self.list?.bookmark())
+                    self.visitCitation(item, from: thread)
                     return
                 }
                 self.discuss(false)
@@ -1278,41 +1340,67 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             }
         }
         mountChat()
-        if let chat { explainSelectionIfReady(chat) }
         if presenting { discuss(true) }
+        if let chat { explainSelectionIfReady(chat) }
     }
 
     private func explainSelectionIfReady(_ chat: ExploreChat) {
-        #if !APP_STORE
-            let assistant = chat.assistant
-            guard worker == nil, let list, list.sourcesReady else { return }
-            // The compass and an explicit explanation share discovery. Either
-            // can return to the local sources before a provider becomes ready.
-            guard assistant.panel.ready else {
-                guard pendingExplanation.isPending || list.preparingChat else { return }
-                list.showActivity(assistantString("Looking for assistants…")) { [weak self, weak chat] in
-                    guard let self, let chat, self.chat === chat, self.worker == nil else { return }
-                    self.cancelSelectionExplanation()
-                    self.workspace?.discussing = false
-                    self.list?.finishActivity()
-                    self.list?.notice(assistantString("Stopped."))
-                }
-                return
+        let assistant = chat.assistant
+        guard worker == nil, let list, list.sourcesReady else { return }
+        // The compass and an explicit explanation share discovery. Either
+        // can return to the local sources before a provider becomes ready.
+        guard assistant.panel.ready else {
+            guard pendingExplanation.isPending || list.preparingChat else { return }
+            list.showActivity(assistantString("Looking for assistants…")) { [weak self, weak chat] in
+                guard let self, let chat, self.chat === chat, self.worker == nil else { return }
+                self.cancelSelectionExplanation()
+                self.workspace?.discussing = false
+                self.list?.finishActivity()
+                self.list?.notice(assistantString("Stopped."))
             }
-            list.finishActivity()
-            guard pendingExplanation.isPending, let owner, let window = owner.window,
-                pendingExplanation.take(in: window, defaults: chatServices.defaults) == revision,
-                window.isVisible,
-                assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),
-                let anchor = workspace?.anchor, owner.documentURL == anchor.document,
-                isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
-            else { return }
-            assistant.explainExploration()
-        #endif
+            return
+        }
+        list.finishActivity()
+        guard pendingExplanation.isPending, let owner, let window = owner.window,
+            let command = pendingExplanation.take(in: window, defaults: chatServices.defaults),
+            command.revision == revision,
+            command.recipient == nil || command.recipient == assistant.explorationProvider,
+            window.isVisible,
+            assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),
+            let anchor = workspace?.anchor, owner.documentURL == anchor.document,
+            isPinned, !chat.hasConversation, sameScope(checkedPassages, chat: chat)
+        else { return }
+        // A rendered selection can hide a link destination. Show the original
+        // passage before an external request, even with a connected provider.
+        if anchor.requiresSourcePreview, assistant.explorationProvider != .onDevice {
+            discuss(false)
+            list.preview(anchor.document, anchor.range)
+            list.notice(passageString("reviewSource"))
+            return
+        }
+        assistant.explainExploration()
+    }
+
+    /// Chat citations can cover only part of a checked passage. Keep that
+    /// precise range, but recheck the file grant and Git rules before opening it.
+    private func visitCitation(_ item: RelatedPassage, from thread: ExploreChat) {
+        guard let root, let list, hasWorkspace else { return }
+        let generation = startLocalCheck(relatedString("localProgress"))
+        worker = Task { [weak self, weak thread, weak list] in
+            let admitted = await item.admitted(in: root)
+            guard let self, !Task.isCancelled, revision == generation else { return }
+            worker = nil
+            list?.finishActivity()
+            guard let thread, chat === thread, let list, self.list === list, isPinned else { return }
+            guard admitted, hasWorkspace, self.root == root, thread.assistant.explorationIsCurrent,
+                list.exploreCitation(at: item.url, range: item.range)?.sameSource(as: item) == true
+            else { return list.notice(passageString("changed")) }
+            open(item, bookmark: list.bookmark())
+        }
     }
 
     func open(_ item: RelatedPassage, heading: String? = nil, bookmark: RelatedPassageList.Bookmark? = nil) {
-        guard let owner, let root, item.url.pathComponents.starts(with: root.pathComponents),
+        guard let owner, let root, item.url.isWithin(root),
             let document = owner.documentURL, let source = owner.readingSource, item.current
         else {
             failSearch(passageString("changed"))

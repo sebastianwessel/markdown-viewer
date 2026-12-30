@@ -1,8 +1,12 @@
 "related" = "Erkunden";
 "exploreSelection" = "Auswahl erkunden";
-"selectionHelp" = "Findet passende Textstellen und lässt sie vom Assistenten erklären, wenn er verfügbar ist. Mit dem Kompass kannst du die Quellen zuerst prüfen.";
+"selectionHelp" = "Der Assistent erklärt die Auswahl anhand weiterer passender Textstellen. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "selectionOnlyHelp" = "Lass dir nur den markierten Text erklären. Andere Dateien werden nicht durchsucht.";
-"choosePassage" = "Markiere Text und wähle direkt an der Auswahl „Erkunden“, um passende Textstellen zu finden.";
+"includeFolder" = "Ordner einbeziehen …";
+"explainWithFolder" = "Auswahl erklären";
+"folderHelp" = "Wähle den Ordner mit %@ aus. Der Assistent erklärt die markierte Stelle in einem neuen Tab. Dabei berücksichtigt er den ganzen Satz und passende Textstellen aus dem Ordner.";
+"folderRequired" = "Wähle einen Projektordner aus, der %@ enthält.";
+"choosePassage" = "Markiere Text und wähle daneben „Erkunden“, um eine Erklärung anzufordern. Prüfe die Quellen vorab unter „Mehr (…) → Erkunden“.";
 "impact" = "Auswirkungen prüfen";
 "linked" = "In dieser Datei verlinkt";
 "backlink" = "Verweist hierher";
@@ -19,7 +23,7 @@
 "attach" = "Zum Assistenten hinzufügen";
 "excerpt" = "Textstelle im Original";
 "localImpact" = "Verwandte Formulierungen vor dem Bearbeiten prüfen.";
-"capacity" = "Wähle bis zu 12 Textstellen. Die Dateien dürfen zusammen höchstens 512 KB groß sein.";
+"capacity" = "Die Dateien dürfen zusammen höchstens 512 KB groß sein.";
 "map" = "Verknüpfungen";
 "showMap" = "Verknüpfungen anzeigen";
 "showList" = "Textstellen als Liste anzeigen";
@@ -51,3 +55,6 @@
 "sources" = "Quellen";
 "backToChat" = "Zurück zum Chat";
 "includedPassages" = "%ld Textstellen";
+"selectionOnly" = "Nur diese Textstelle";
+"restoreSources" = "Quellen wiederherstellen";
+"reviewSource" = "Der Markdown-Quelltext enthält mehr als die sichtbare Auswahl. Prüfe ihn vor dem Erklären.";

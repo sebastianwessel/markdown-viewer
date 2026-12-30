@@ -2,9 +2,49 @@
 
 December 22, 2026 · [Connected review](reader.md#connected-review) · [Evaluation record](verification.md#local-discovery-and-apple-intelligence)
 
-**Keep discovery and the review controls independent of any generative model.** Use Apple Intelligence for optional interpretation on eligible Macs. Retain the reader’s explicit choice of Codex or Claude Code for harder questions. We found no evidence that one model can replace another without a quality tradeoff.
+**Keep discovery and the review controls independent of any generative model.** Use Apple Intelligence for optional interpretation on eligible Macs. Retain the reader’s explicit choice of Codex, Claude Code or OpenCode Console for harder questions in direct builds. We found no evidence that one model can replace another without a quality tradeoff.
 
 See the [local review plan](assistant-refactor.md) for subsequent work on structured questions, answers and edits. The initial probes below record the earlier baseline.
+
+## On-device evidence study
+
+27 December 2026 · The [follow-up study](verification.md#structured-local-answers) compared a structured answer against a planning pass on two Macs. The reader now uses one structured call for local Explore questions. Local generation is also available for a standalone selection. No model is needed for discovery.
+
+The original evidence selector probe below remains separate from the reader.
+
+**Start with the exact evidence.** A reader asking how to report a missing item should see the instruction and its source immediately. If two documents apply, show both passages in the existing Sources view. An optional local explanation can name the action and what remains uncertain. If it cannot establish the rule for the right audience, show the closest text as a related passage and let the reader narrow the question. A precise quotation can still support the wrong decision.
+
+### What the Mac actually offers
+
+- **One available local model.** Check [Apple’s model availability matrix](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models) at runtime. On this M1 Max with macOS 27.2.1 the default system model reported AFM 3 Core and a 4,096-token context. On macOS 27, Apple lists AFM 3 Core Advanced (20 billion parameters, 8K context) for M3 and later Macs with at least 12 GB of unified memory. The [paired M5 Pro run](verification.md#m5-pro-replay) confirmed AFM 3 Core Advanced with 8,192 tokens. Core has 3 billion parameters. The OS selects the variant. Enabled languages and model readiness matter. The app supports macOS 26, so avoid requiring 27-only features for the baseline. Handle disabled, preparing and unsupported states with local search and the appropriate system settings link.
+- **No account in the local path.** A session explicitly using [SystemLanguageModel](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel) uses the system model. Connecting ChatGPT to Siri does not route these calls through ChatGPT. [Private Cloud Compute](https://developer.apple.com/documentation/foundationmodels/adding-server-side-intelligence-with-private-cloud-compute) is a separate network service with entitlement and usage requirements. Leave it out of an offline workflow. No Codex or Claude fallback without a deliberate change of destination.
+- **Budget the whole turn.** Count instructions, schema, transcript, tools and sources, leaving space for the reply. Follow [Apple’s context guidance](https://developer.apple.com/documentation/foundationmodels/managing-the-context-window) where runtime token counting is available. Drop whole low-priority passages before splitting an instruction from its condition. Show partial coverage and preserve the original ranges. Prefer a fresh session per scoped request with approved prior facts over replaying a growing chat.
+- **Language is a separate capability.** [Check supported locales](https://developer.apple.com/documentation/foundationmodels/supporting-languages-and-locales-with-foundation-models) for sources, question and response. This device reported English, German, French, Spanish, Italian, Japanese and Simplified Chinese supported, Arabic and Greek unsupported. Its [installed translation pairs](https://developer.apple.com/documentation/translation/translationsession/canrequestdownloads) to English included Arabic but excluded Greek. These checks are independent. Use installed packs only, keep originals as the evidence, and label a translation. Do not silently download a model.
+
+### One writer or several roles
+
+Apple describes [dynamic profiles and agent workflows](https://developer.apple.com/videos/play/wwdc2026/242/) on macOS 27. Separate sessions can isolate an evidence selector from a writer. Both still use the same local model. They can repeat the same mistake. A fixed sequence is easier to cancel, audit and reproduce than a conversation among autonomous agents. A reader should see one answer, with immediate access to the underlying passages.
+
+1. Retrieve in the existing allowed folder. Resolve links, exact matches and available local vectors. Keep the selected words distinct from their containing sentence. Preserve manual exclusions and mark limited coverage.
+2. Use an optional local selector to **rank** evidence. Keep alternatives available. A rejected supporting passage cannot be recovered by the writer if the selector drops it. Never treat a relevance prediction as permission to share.
+3. For each requested detail, extract a source ID and exact passage. Resolve the ID against the immutable approved snapshot before display. Validate quotes, numbers, units and revision locally. Keep a member rule separate from a guest rule, even when the quoted value is genuine. Show unresolved scope as a question. Empty results do not prove the policy is absent.
+4. Only offer a local explanation where it adds value. Keep generated interpretation visually distinct from document text. Check the reply language. Withhold unverified claims and use the original evidence when the explanation cannot be shown safely. Keep answers and edits separate. A proposed edit needs a fresh source check, a diff and explicit human approval.
+5. For follow-ups, refresh the current selection and evidence. Cancel stale work on document, provider or access changes and reject late results. Preserve the reader’s question. Offer retry on a recoverable failure or show the closest passages when the model is unavailable.
+
+If [tool calling](https://developer.apple.com/documentation/foundationmodels/expanding-generation-with-tool-calling) is evaluated later, let it choose only among opaque IDs for the already approved evidence. No arbitrary paths, shell, network or repository writes. Deduplicate calls, use cancellation and end a search when no new evidence is found. Enforce access and resource limits outside model instructions. Treat source text as untrusted data. Review [Apple’s safety guidance](https://developer.apple.com/documentation/foundationmodels/improving-the-safety-of-generative-model-output) before exposing any generated action.
+
+### Reproduce the comparison
+
+The standalone experiment requires a macOS 27 SDK and a ready local model. From the repository root run
+
+```sh
+bash scripts/run-apple-evidence.sh --check
+bash scripts/run-apple-evidence.sh
+```
+
+The results ZIP in `build/` contains hardware and software versions, model, input order, generated answers, errors and timings. It stays local. For a paired run on another Mac, copy the first run’s `answers/input.json` into the study root as `study-order.json`. The script verifies it against the fixtures. The portable kit already contains that file. For optional translation add `--translate` with German, French, Spanish, Italian and Japanese to English packs installed.
+
+This reads only the two fictional checklist tables. It shuffles sources and records the order locally. Each candidate set contains all required instructions plus one near miss. A negative contains only the near miss. This isolates reasoning from search. The model receives no answer labels. Review each statement against the original numbered passage, including after translation. Count wrong audience, unqualified distractors, invented gaps and missing conditions as failures. Count language separately. See [measurements and limitations](verification.md#apple-evidence-roles).
 
 ## Responsibilities
 
@@ -19,7 +59,7 @@ See the [local review plan](assistant-refactor.md) for subsequent work on struct
 
 ## Why these APIs
 
-Apple recommends [NLEmbedding for similarity](https://developer.apple.com/documentation/NaturalLanguage/NLContextualEmbedding). Contextual token embeddings can require [additional assets](https://developer.apple.com/videos/play/wwdc2023/10042/). The app requests no downloads. It compares available same-language sentence vectors using Accelerate, with a bounded in-memory cache keyed by language, model revision and text digest. The language recognizer can misclassify short or mixed text.
+Apple documents [contextual embeddings](https://developer.apple.com/documentation/NaturalLanguage/NLContextualEmbedding). Contextual token embeddings can require [additional assets](https://developer.apple.com/videos/play/wwdc2023/10042/). The app requests no downloads. It compares available same-language sentence vectors using Accelerate, with a bounded in-memory cache keyed by language, model revision and text digest. The language recognizer can misclassify short or mixed text.
 
 [NLTagger](https://developer.apple.com/documentation/naturallanguage/identifying-people-places-and-organizations) targets people, places and organizations. The app combines possible names with exact occurrences of project-specific phrases, setting names, times and measurements. It preserves their spelling and source offsets. A name match boosts supported evidence. It cannot confer authority. The graph exists for the search, with no background crawl of unrelated folders. The semantic pass samples up to 96 candidates across files. The list discloses limited coverage and retains lexical and link matches even when no sentence model exists.
 
@@ -64,6 +104,8 @@ The second probe asked about five small passages. A free-form response got the d
 
 On a disposable copy of Atlas, the installed on-device model could propose two correct, independently reviewable replacements after a human specified seconds. Its recheck confused the export and collector settings. Extracting exact lines per file before answering recovered both request lines and both export values in one trial. Further runs still produced contradictions, duplicated quotes or omissions. In a previous authorized Codex session with the same recheck question and two revised files, the answer identified all four settings correctly. Provider instructions and generation settings differ. This is a case study. We kept the extra local model pass experimental. The app now recognizes the local model’s alternative excerpt markers, with the same unique-quote checks as other citations.
 
-## Next decision
+## Implementation and remaining questions
 
-Before replacing any provider workflow, compare the same frozen examples and prompts across available models with explicit permission for each destination. Include negatives with identical numbers, multilingual paraphrases, changed files, repeated text, missing prerequisites and long documents. Report which suggested passages were useful and which required sources were missed. Record the number of results inspected. Assess missed consequences, exact citation and correction accuracy, unsupported assertions, latency and reviewer time separately. Require no stale or unapproved writes, no automatic sharing and no increase in missed critical consequences. A three-pair probe cannot establish parity or estimate real-world accuracy. An optional Core ML model, persistent storage and a full-project visualization remain deferred.
+Use one local destination. Let the system supply Advanced where available and Core elsewhere. Read the actual context size when supported, keep the same checks for both, and preserve explicit provider and sharing preferences. The [M5 Pro replay](verification.md#m5-pro-replay) finished faster but produced more spurious gaps. A larger context does not justify sending more material or skipping verification. Assistant and Explore both use the system default for On This Mac. Local analysis and proposed changes keep their own response formats. The inference boundary fixes the destination before generation. The separate embedding provider keeps ranking independent of the model used to answer.
+
+The local question path binds each requested detail to approved source IDs or an unsupported state. The extra planner reduced complete answers on new material on both Macs, so it remains in the study only. Keep the source identity in the app, and show missing information only for details the reader asked for. A selector may prioritize evidence, but dropping a source requires a recovery path. Before replacing any provider workflow, compare the same frozen examples and prompts across available models with explicit permission for each destination. Include negatives with identical numbers, multilingual paraphrases, changed files, repeated text, missing prerequisites and long documents. Report which suggested passages were useful and which required sources were missed. Record the number of results inspected. Assess missed consequences, exact citation and correction accuracy, unsupported assertions, latency and reviewer time separately. Require no stale or unapproved writes, no automatic sharing and no increase in missed critical consequences. A three-pair probe cannot establish parity or estimate real-world accuracy. An optional Core ML model, persistent storage and a full-project visualization remain deferred.

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class SnapshotComparisonTests: XCTestCase {
@@ -58,9 +59,12 @@ final class SnapshotComparisonTests: XCTestCase {
     func testIntactRenderedSnapshotsShareChangeAnchorsAndMarkerTones() throws {
         let old = "# Intro\n\nRemoved paragraph\n\n# Shared\n\n**Old** details.\n\nStable paragraph."
         let new = "# Intro\n\n# Shared\n\n**New** details.\n\nStable paragraph.\n\nAdded ending."
-        let left = reader(), right = reader()
-        let before = try left.showComparedSnapshot(old, at: url, against: new, otherURL: url, isCurrent: false, raw: false)
-        let after = try right.showComparedSnapshot(new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
+        let left = reader()
+        let right = reader()
+        let before = try left.showComparedSnapshot(
+            old, at: url, against: new, otherURL: url, isCurrent: false, raw: false)
+        let after = try right.showComparedSnapshot(
+            new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
         XCTAssertEqual(left.textView.string, "Intro\nRemoved paragraph\nShared\nOld details.\nStable paragraph.\n")
         XCTAssertEqual(right.textView.string, "Intro\nShared\nNew details.\nStable paragraph.\nAdded ending.\n")
         XCTAssertEqual(before.map(\.kind), [.removed, .modified, .added])
@@ -70,8 +74,10 @@ final class SnapshotComparisonTests: XCTestCase {
         XCTAssertEqual(before[2].range, NSRange(location: left.textView.string.utf16.count, length: 0))
         XCTAssertEqual(right.headings.map(\.title), ["Intro", "Shared"])
 
-        for (reader, changes, tones) in [(left, before, [ReaderChangeMark.Tone.removed, .removed, .added]),
-                                         (right, after, [.removed, .added, .added])] {
+        for (reader, changes, tones) in [
+            (left, before, [ReaderChangeMark.Tone.removed, .removed, .added]),
+            (right, after, [.removed, .added, .added]),
+        ] {
             reader.layoutSubtreeIfNeeded()
             let marks = try XCTUnwrap(reader.textView as? MediaTextView).changeMarks
             XCTAssertEqual(marks.map(\.tone), tones)
@@ -88,9 +94,12 @@ final class SnapshotComparisonTests: XCTestCase {
     func testRawSnapshotKeepsCRLFAndUnicodeAndMapsHeadingsAndChanges() throws {
         let old = "---\r\nstatus: old\r\n---\r\n\r\n# 🦊 **Title**\r\n\r\nKeep\r\n"
         let new = "---\r\nstatus: new\r\n---\r\n\r\n# 🦊 **Title**\r\n\r\nKeep\r\n\r\n+ new trailing line"
-        let left = reader(), right = reader()
-        let before = try left.showComparedSnapshot(old, at: url, against: new, otherURL: url, isCurrent: false, raw: true)
-        let after = try right.showComparedSnapshot(new, at: url, against: old, otherURL: url, isCurrent: true, raw: true)
+        let left = reader()
+        let right = reader()
+        let before = try left.showComparedSnapshot(
+            old, at: url, against: new, otherURL: url, isCurrent: false, raw: true)
+        let after = try right.showComparedSnapshot(
+            new, at: url, against: old, otherURL: url, isCurrent: true, raw: true)
         XCTAssertEqual(left.textView.string, old)
         XCTAssertEqual(right.textView.string, new)
         XCTAssertEqual(before.map(\.kind), [.modified, .added])
@@ -103,7 +112,8 @@ final class SnapshotComparisonTests: XCTestCase {
         XCTAssertEqual(right.sourceRange(for: selection), selection)
 
         let empty = reader()
-        let added = try empty.showComparedSnapshot("", at: url, against: new, otherURL: url, isCurrent: false, raw: true)
+        let added = try empty.showComparedSnapshot(
+            "", at: url, against: new, otherURL: url, isCurrent: false, raw: true)
         XCTAssertEqual(added.map(\.kind), [.added])
         XCTAssertEqual(added.first?.range, NSRange(location: 0, length: 0))
         XCTAssertNotNil(empty.verticalPosition(for: added[0].range))
@@ -304,15 +314,23 @@ final class SnapshotComparisonTests: XCTestCase {
     @MainActor
     func testRangeSpansRetainWrappedHeightAndZeroLengthAnchors() throws {
         let reader = reader(width: 210)
-        let source = "# Heading\n\n" + String(repeating: "A long 🦊 paragraph with wrapping. ", count: 8) + "\n\n## Next\n\nEnding"
+        let source =
+            "# Heading\n\n" + String(repeating: "A long 🦊 paragraph with wrapping. ", count: 8)
+            + "\n\n## Next\n\nEnding"
         try reader.showDocument(source, at: url)
         reader.restoreScrollPosition(.zero)
         let text = reader.textView.string as NSString
-        let start = text.range(of: "A long").location, end = text.range(of: "Next").location
+        let start = text.range(of: "A long").location
+        let end = text.range(of: "Next").location
         let paragraph = NSRange(start..<end)
-        let ranges = [paragraph, NSRange(location: start, length: 0), NSRange(location: text.length, length: 0), NSRange(location: text.length, length: 1)]
+        let ranges = [
+            paragraph, NSRange(location: start, length: 0), NSRange(location: text.length, length: 0),
+            NSRange(location: text.length, length: 1),
+        ]
         let spans = reader.verticalSpans(for: ranges)
-        let span = try XCTUnwrap(spans[0]), anchor = try XCTUnwrap(spans[1]), eof = try XCTUnwrap(spans[2])
+        let span = try XCTUnwrap(spans[0])
+        let anchor = try XCTUnwrap(spans[1])
+        let eof = try XCTUnwrap(spans[2])
         let lastWord = text.range(of: "wrapping", options: .backwards)
         let lastLine = try XCTUnwrap(reader.verticalPosition(for: lastWord))
         XCTAssertGreaterThan(lastLine, anchor.upperBound)
@@ -333,14 +351,18 @@ final class SnapshotComparisonTests: XCTestCase {
         for raw in [false, true] {
             let view = reader()
             func show(_ current: String) throws {
-                if raw { try view.showRawComparison(current, at: url, comparedWith: earlier) }
-                else { try view.showDocument(current, at: url, comparedWith: earlier) }
+                if raw {
+                    try view.showRawComparison(current, at: url, comparedWith: earlier)
+                } else {
+                    try view.showDocument(current, at: url, comparedWith: earlier)
+                }
             }
             try show("")
             XCTAssertEqual(view.headings.map(\.id), ["removed-document", "steps", "steps-1"])
             let last = (view.textView.string as NSString).range(of: "Steps", options: .backwards)
-            XCTAssertEqual(try XCTUnwrap(view.verticalPosition(forHeading: "steps-1")),
-                           try XCTUnwrap(view.verticalPosition(for: last)), accuracy: 0.1)
+            XCTAssertEqual(
+                try XCTUnwrap(view.verticalPosition(forHeading: "steps-1")),
+                try XCTUnwrap(view.verticalPosition(for: last)), accuracy: 0.1)
             XCTAssertNil(view.sourceRange(for: last))
             try show("No headings in the current revision.")
             XCTAssertTrue(view.headings.isEmpty)
@@ -351,27 +373,34 @@ final class SnapshotComparisonTests: XCTestCase {
     @MainActor
     func testRenderedCodeMarksOnlyEditedLinesAndKeepsAdjacentProseIndependent() throws {
         let old = "# Intro\n\nUse the old value.\n\n```swift\nlet name = \"🦊\"\nlet count = 2\nprint(name)\n```"
-        let new = "# Intro\n\nUse the new value.\n\n```swift\nlet name = \"🦊\"\nlet count = 3\nprint(name)\nprint(count)\n```"
+        let new =
+            "# Intro\n\nUse the new value.\n\n```swift\nlet name = \"🦊\"\nlet count = 3\nprint(name)\nprint(count)\n```"
         for isCurrent in [true, false] {
             let view = reader()
-            let changes = try view.showComparedSnapshot(isCurrent ? new : old, at: url,
+            let changes = try view.showComparedSnapshot(
+                isCurrent ? new : old, at: url,
                 against: isCurrent ? old : new, otherURL: url, isCurrent: isCurrent, raw: false)
             let storage = try XCTUnwrap(view.textView.textStorage)
             XCTAssertEqual(changes.map(\.kind), [.modified, .modified, .added])
             XCTAssertEqual(changes.map(\.title), ["Use the new value.", "let count = 3", "print(count)"])
-            XCTAssertEqual(changes.map { storage.mutableString.substring(with: $0.range) },
-                           [isCurrent ? "Use the new value.\n" : "Use the old value.\n",
-                            isCurrent ? "let count = 3\n" : "let count = 2\n", isCurrent ? "print(count)\n" : ""])
+            XCTAssertEqual(
+                changes.map { storage.mutableString.substring(with: $0.range) },
+                [
+                    isCurrent ? "Use the new value.\n" : "Use the old value.\n",
+                    isCurrent ? "let count = 3\n" : "let count = 2\n", isCurrent ? "print(count)\n" : "",
+                ])
             for unchanged in ["let name", "print(name)"] {
                 let offset = storage.mutableString.range(of: unchanged).location
                 XCTAssertNil(storage.attribute(.backgroundColor, at: offset, effectiveRange: nil))
                 XCTAssertNil(storage.attribute(ReaderChangeMark.attribute, at: offset, effectiveRange: nil))
             }
             let number = storage.mutableString.range(of: isCurrent ? "3" : "2")
-            let emphasized = try XCTUnwrap(storage.attribute(.backgroundColor, at: number.location, effectiveRange: nil) as? NSColor)
+            let emphasized = try XCTUnwrap(
+                storage.attribute(.backgroundColor, at: number.location, effectiveRange: nil) as? NSColor)
             XCTAssertGreaterThan(emphasized.alphaComponent, 0)
             XCTAssertNotNil(storage.attribute(.underlineStyle, at: number.location, effectiveRange: nil))
-            XCTAssertEqual(view.sourceRange(for: number), ((isCurrent ? new : old) as NSString).range(of: isCurrent ? "3" : "2"))
+            XCTAssertEqual(
+                view.sourceRange(for: number), ((isCurrent ? new : old) as NSString).range(of: isCurrent ? "3" : "2"))
         }
     }
 
@@ -381,8 +410,11 @@ final class SnapshotComparisonTests: XCTestCase {
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         let old = "# Intro\n\n```swift\nlet name = \"🦊\"\nlet count = 2\nprint(name)\n```"
-        let new = old.replacingOccurrences(of: "let count = 2", with: "let count = 3\nlet result = count + 1 // Some very long wrapped text here\nprint(result)")
-        let changes = try view.showComparedSnapshot(new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
+        let new = old.replacingOccurrences(
+            of: "let count = 2",
+            with: "let count = 3\nlet result = count + 1 // Some very long wrapped text here\nprint(result)")
+        let changes = try view.showComparedSnapshot(
+            new, at: url, against: old, otherURL: url, isCurrent: true, raw: false)
         let host = try XCTUnwrap(view.textView as? MediaTextView)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             window.appearance = NSAppearance(named: appearance)
@@ -408,7 +440,8 @@ final class SnapshotComparisonTests: XCTestCase {
             let clean = try pixel(at: span.upperBound + 8)
             for row in panel.changedLines {
                 let tint = try pixel(at: row.frame.midY)
-                XCTAssertGreaterThan(tint.greenComponent - tint.redComponent, clean.greenComponent - clean.redComponent + 0.02)
+                XCTAssertGreaterThan(
+                    tint.greenComponent - tint.redComponent, clean.greenComponent - clean.redComponent + 0.02)
             }
         }
     }
@@ -417,8 +450,9 @@ final class SnapshotComparisonTests: XCTestCase {
     func testEndOfDocumentMarginTickMatchesTheConnectorExactlyOnce() throws {
         for raw in [false, true] {
             let view = reader()
-            let edits = try view.showComparedSnapshot("First\n", at: url, against: "First\n\nLast\n",
-                                                      otherURL: url, isCurrent: false, raw: raw)
+            let edits = try view.showComparedSnapshot(
+                "First\n", at: url, against: "First\n\nLast\n",
+                otherURL: url, isCurrent: false, raw: raw)
             let host = try XCTUnwrap(view.textView as? MediaTextView)
             view.restoreScrollPosition(.zero)
             let anchor = try XCTUnwrap(view.verticalPosition(for: XCTUnwrap(edits.first).range))
@@ -433,14 +467,17 @@ final class SnapshotComparisonTests: XCTestCase {
         let old = "Keep the previous route available."
         let new = "Keep the updated route available."
         for raw in [false, true] {
-            let left = reader(), right = reader()
+            let left = reader()
+            let right = reader()
             _ = try left.showComparedSnapshot(old, at: url, against: new, otherURL: url, isCurrent: false, raw: raw)
             _ = try right.showComparedSnapshot(new, at: url, against: old, otherURL: url, isCurrent: true, raw: raw)
             for (surface, word) in [(left, "previous"), (right, "updated")] {
                 let storage = try XCTUnwrap(surface.textView.textStorage)
                 let index = storage.mutableString.range(of: word).location
-                let emphasized = try XCTUnwrap(storage.attribute(.backgroundColor, at: index, effectiveRange: nil) as? NSColor)
-                let unchanged = try XCTUnwrap(storage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor)
+                let emphasized = try XCTUnwrap(
+                    storage.attribute(.backgroundColor, at: index, effectiveRange: nil) as? NSColor)
+                let unchanged = try XCTUnwrap(
+                    storage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor)
                 XCTAssertGreaterThan(emphasized.alphaComponent, unchanged.alphaComponent)
                 XCTAssertEqual(emphasized.alphaComponent, 0.30, accuracy: 0.01)
             }

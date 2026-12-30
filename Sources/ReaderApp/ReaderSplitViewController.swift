@@ -3,6 +3,13 @@ import AppKit
 @MainActor
 final class ReaderSplitViewController: NSSplitViewController {
     private var folderClearance: NSLayoutConstraint?
+    var onToggleInspector: (() -> Void)?
+
+    // The system toolbar button sends this action directly to the split view.
+    override func toggleInspector(_ sender: Any?) {
+        onToggleInspector?()
+        super.toggleInspector(sender)
+    }
 
     override func viewDidLayout() {
         super.viewDidLayout()

@@ -8,12 +8,9 @@
         private func atlas() async throws -> (PullReviewReport, MergeReview, MergeConflict) {
             let fixture = try MergeDeliveryTests.Fixture(atlas: true)
             fixture.permission = "READ"
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             addTeardownBlock {
                 XCTAssertTrue(fixture.submitted.isEmpty)
                 try FileManager.default.removeItem(at: fixture.folder)
-                UserDefaults.standard.removePersistentDomain(forName: suite)
             }
             let pull = try XCTUnwrap(fixture.pull)
             let source = GitComparisonBranch(
@@ -26,7 +23,7 @@
                 context: GitComparisonOptions(root: fixture.root, source: nil, branches: []))
             let report = PullReviewReport(pull: pull, input: .init(id: UUID(), snapshot: snapshot))
             let review = MergeReview(
-                pull: pull, root: fixture.root, grant: fixture.root, defaults: defaults, delivery: fixture.delivery())
+                pull: pull, root: fixture.root, grant: fixture.root, delivery: fixture.delivery())
             report.merge = review
             review.start(explicit: true)
             let deadline = ContinuousClock.now.advanced(by: .seconds(25))

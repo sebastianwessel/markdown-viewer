@@ -55,6 +55,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     private var collapsedChangedFolders = Set<String>()
     private var restoringExpansion = false
     private var revealTask: Task<Void, Never>?
+    private(set) var relisting: Task<Void, Never>?
     private var scrollToPendingFile = true
     private struct Shortcuts: Equatable {
         let title: String
@@ -179,7 +180,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     @discardableResult
     func setRoot(
         _ url: URL, changes: [String: GitChange.Status], changedOnly: Bool,
-        status: String? = nil, forceReload: Bool = false
+        status: String? = nil
     ) -> Bool {
         _ = view
         let normalized = url.standardizedFileURL.resolvingSymlinksInPath()
@@ -195,7 +196,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         shortcuts = nil
         guard
             replacingShortcuts || rootChanged || self.changes != changes
-                || self.changedOnly != changedOnly || (forceReload && !changedOnly)
+                || self.changedOnly != changedOnly
         else {
             if changedOnly {
                 setEmpty(status ?? sidebarString("No changed files."), hidden: !(root?.children.isEmpty ?? true))
@@ -215,7 +216,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         self.changes = changes
         // A new Git status list does not invalidate directories that are already
         // read from disk. Keep their item identities and reconcile only Git paths.
-        if !replacingShortcuts, !rootChanged, !forceReload, !self.changedOnly, !changedOnly, let root {
+        if !replacingShortcuts, !rootChanged, !self.changedOnly, !changedOnly, let root {
             let indexed = Item(url: root.url, isDirectory: true)
             indexChanges(in: indexed)
             reconcile(root, with: indexed)
@@ -362,6 +363,132 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             if child.isDirectory { reconcile(child, with: changed) }
             return child
         }.sorted(by: Self.precedes)
+    }
+
+    /// The folders already read, and what the disk holds for them now. A folder
+    /// is only read again when its parent still lists it as an ordinary folder.
+    private struct ListedFolder: Sendable { var folders: [String: ListedFolder] = [:] }
+    private struct Listing: Sendable {
+        let entries: [ProjectDocumentIndex.Entry]?
+        var folders: [String: Listing] = [:]
+    }
+
+    private func listedFolders(in item: Item) -> ListedFolder {
+        var listed = ListedFolder()
+        for child in item.children where child.isDirectory && !child.needsDirectoryListing {
+            listed.folders[child.key] = listedFolders(in: child)
+        }
+        return listed
+    }
+
+    private nonisolated static func read(_ url: URL, _ listed: ListedFolder) -> Listing {
+        var listing = Listing(entries: ProjectDocumentIndex.entries(in: url))
+        for entry in listing.entries ?? [] where entry.isDirectory && !entry.excluded && !Task.isCancelled {
+            let key = entry.url.lastPathComponent + "/"
+            if let folder = listed.folders[key] { listing.folders[key] = read(entry.url, folder) }
+        }
+        return listing
+    }
+
+    /// Pick up files added, renamed or removed elsewhere without rebuilding the
+    /// tree. Known rows keep their identity, expansion and selection.
+    func relist(revealing file: URL? = nil, inspecting: Bool = false) {
+        guard let root, shortcuts == nil, !changedOnly else { return }
+        relisting?.cancel()
+        relisting = Task { [weak self] in
+            await self?.loadChildren(of: root)
+            guard let self, !Task.isCancelled, self.root === root else { return }
+            let known = file.map(self.isListed) ?? true
+            let listed = listedFolders(in: root)
+            let reading = Task.detached(priority: .userInitiated) { Self.read(root.url, listed) }
+            let listing = await withTaskCancellationHandler(
+                operation: { await reading.value }, onCancel: { reading.cancel() })
+            guard !Task.isCancelled, self.root === root, !changedOnly else { return }
+            relisting = nil
+            let selected = outline.item(atRow: outline.selectedRow) as? Item
+            guard apply(listing, to: root, inspecting: inspecting) else { return }
+            restoringExpansion = true
+            reloadTree()
+            restoreExpandedFolders(in: root)
+            restoringExpansion = false
+            updateOrdinaryEmptyState(root)
+            // Row numbers may now belong to other files.
+            if let selected, outline.row(forItem: selected) >= 0 {
+                select(selected, reveal: false)
+            } else {
+                outline.deselectAll(nil)
+                if let file, !known { reveal(file, preservingCollapse: true) }
+            }
+        }
+    }
+
+    /// False only when a folder that is already on screen lacks this file.
+    func isListed(_ file: URL) -> Bool {
+        guard let root else { return true }
+        let path = file.standardizedFileURL.path
+        if let shortcuts {
+            return !shortcuts.urls.contains { $0.path == path } || root.children.contains { $0.url.path == path }
+        }
+        let components = file.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let prefix = root.url.pathComponents
+        guard !changedOnly, components.starts(with: prefix) else { return true }
+        var folder = root
+        let relative = components.dropFirst(prefix.count)
+        for name in relative.dropLast() {
+            guard !folder.needsDirectoryListing else { return true }
+            guard let next = folder.children.first(where: { $0.key == name + "/" }) else { return false }
+            folder = next
+        }
+        return folder.needsDirectoryListing
+            || folder.children.contains { $0.key == relative.last && $0.listedOnDisk }
+    }
+
+    private func apply(_ listing: Listing, to item: Item, inspecting: Bool) -> Bool {
+        let failed = listing.entries == nil
+        var changed = item.listingFailed != failed
+        item.listingFailed = failed
+        var existing = Dictionary(uniqueKeysWithValues: item.children.map { ($0.key, $0) })
+        var children: [Item] = []
+        item.excludedNames.removeAll()
+        for entry in listing.entries ?? [] {
+            let name = entry.url.lastPathComponent
+            if entry.excluded {
+                item.excludedNames.insert(name)
+                existing[name] = nil
+                existing[name + "/"] = nil
+                continue
+            }
+            let key = name + (entry.isDirectory ? "/" : "")
+            let known = existing.removeValue(forKey: key)
+            let child = known ?? Item(url: entry.url, isDirectory: entry.isDirectory)
+            child.parent = item
+            if !child.listedOnDisk {
+                child.listedOnDisk = true
+                child.needsDirectoryListing = entry.isDirectory && listing.folders[key] == nil
+                changed = true
+            }
+            if let folder = listing.folders[key], apply(folder, to: child, inspecting: inspecting) { changed = true }
+            children.append(child)
+        }
+        // Git can still list a deleted document or its missing folder.
+        for child in existing.values where child.status != nil {
+            if child.listedOnDisk { changed = true }
+            removeFromDisk(child)
+            children.append(child)
+        }
+        if children.count != item.children.count { changed = true }
+        guard changed || inspecting else { return false }
+        item.children = children.sorted(by: Self.precedes)
+        inspectFolders(in: item)
+        return changed
+    }
+
+    private func removeFromDisk(_ item: Item) {
+        item.listedOnDisk = false
+        item.needsDirectoryListing = false
+        item.excludedNames.removeAll()
+        item.children = item.children.filter { $0.status != nil }
+        for child in item.children { removeFromDisk(child) }
     }
 
     private func updateOrdinaryEmptyState(_ root: Item) {
@@ -558,44 +685,53 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         }
     }
 
-    private func updatePresence(_ presence: ProjectDocumentIndex.Presence, for folder: Item, rows: inout IndexSet) {
-        guard folder.presence != .present, presence != .unknown else { return }
-        var current: Item? = folder
-        while let target = current, target !== root, target.presence != presence {
-            target.presence = presence
-            let row = outline.row(forItem: target)
-            if row >= 0 { rows.insert(row) }
-            current = presence == .present ? target.parent : nil
+    /// Recompute both gains and losses from the loaded tree. Only an
+    /// unopened directory needs a disk probe. Missing Git rows do not count.
+    private func updatePresence(of folder: Item, rows: inout IndexSet) {
+        guard folder !== root else { return }
+        var result: ProjectDocumentIndex.Presence = folder.listingFailed ? .unknown : .absent
+        for child in folder.children where child.listedOnDisk {
+            if child.isDirectory ? child.presence == .present : ProjectDocumentIndex.isDocument(child.url) {
+                result = .present
+                break
+            }
+            if child.isDirectory && child.presence == .unknown { result = .unknown }
         }
+        guard folder.presence != result else { return }
+        folder.presence = result
+        let row = outline.row(forItem: folder)
+        if row >= 0 { rows.insert(row) }
+        if let parent = folder.parent { updatePresence(of: parent, rows: &rows) }
     }
 
-    // Probe only the newly listed folders. This never expands an outline item
-    // or replaces its children, so a late result cannot move the selection.
     private func inspectFolders(in item: Item) {
-        // An expanded folder may have exceeded the earlier background scan budget.
-        if item !== root,
-            item.children.contains(where: {
-                $0.listedOnDisk && !$0.isDirectory && ProjectDocumentIndex.isDocument($0.url)
-            })
-        {
-            var rows = IndexSet()
-            updatePresence(.present, for: item, rows: &rows)
-            if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
-        }
-        let folders = item.children.filter { $0.isDirectory && $0.listedOnDisk }
+        item.probe?.cancel()
+        item.probe = nil
+        var rows = IndexSet()
+        updatePresence(of: item, rows: &rows)
+        if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
+
+        let folders = item.children.filter { $0.isDirectory && $0.listedOnDisk && $0.needsDirectoryListing }
+        guard !folders.isEmpty else { return }
         let urls = folders.map(\.url)
-        guard !urls.isEmpty else { return }
         let probe = Task.detached(priority: .utility) { ProjectDocumentIndex.presence(in: urls) }
         item.probe = probe
         Task { [weak self, weak item, weak root] in
             let results = await probe.value
-            guard let self, let item, let root, self.root === root, !probe.isCancelled else { return }
+            guard let self, let item, let root, self.root === root, item.probe == probe, !probe.isCancelled else {
+                return
+            }
             item.probe = nil
             var rows = IndexSet()
-            for folder in folders {
+            // A directory expanded while the probe ran now has better evidence.
+            for folder in folders where folder.needsDirectoryListing && folder.listedOnDisk {
                 let presence = results[folder.url] ?? .unknown
-                updatePresence(presence, for: folder, rows: &rows)
+                guard folder.presence != presence else { continue }
+                folder.presence = presence
+                let row = outline.row(forItem: folder)
+                if row >= 0 { rows.insert(row) }
             }
+            updatePresence(of: item, rows: &rows)
             if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
         }
     }

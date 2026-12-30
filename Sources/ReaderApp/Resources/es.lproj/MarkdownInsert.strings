@@ -50,3 +50,9 @@
 "Header %ld" = "Encabezado %ld";
 "Row %ld, column %ld" = "Fila %ld, columna %ld";
 "Title (optional)" = "Título (opcional)";
+"Code Block" = "Bloque de código";
+"Language" = "Lenguaje";
+"Code" = "Código";
+"Check the language name." = "Comprueba el nombre del lenguaje.";
+"Edit Code Block…" = "Editar bloque de código…";
+"Edit Diagram…" = "Editar diagrama…";

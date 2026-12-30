@@ -15,3 +15,11 @@
 "openCount" = "%ld in sospeso";
 "nextOpen" = "Prossimo punto aperto";
 "finished" = "Nessun punto aperto in questa revisione. Ricontrolla il testo dopo le modifiche.";
+"handled" = "Esaminati";
+"skip" = "Salta per ora";
+"previousOpen" = "Punto aperto precedente";
+"recheck" = "Ricontrolla";
+"keepDraft" = "La fonte è cambiata. Copia e cancella il messaggio prima di ripetere la verifica.";
+"commentSaved" = "Commento conservato fino all’uscita";
+"resumeReply" = "Continua la risposta";
+"draftOpened" = "Bozza aperta";

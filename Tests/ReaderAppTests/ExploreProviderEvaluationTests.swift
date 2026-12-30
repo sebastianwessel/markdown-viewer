@@ -100,12 +100,8 @@
             guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
             let model = AssistantModel.external(.codex)
             defaults.set(model.preference, forKey: AssistantModel.defaultKey)
-            defaults.set(false, forKey: LocalDocumentReview.key)
             let owner = try ReaderWindow(root: folder, document: file)
             defer { owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.defaults = defaults
-            owner.localReview.ready = { false }
             let controller = owner.relatedPassages
             controller.chatServices.defaults = defaults
             controller.chatServices.availability = { .available }
@@ -133,6 +129,7 @@
                 : "Was gehört auf die zweite Tüte und warum gilt dort eine Ausnahme?"
             var permitted = AssistantConversation(markdown: nil, diff: nil, selection: nil)
             permitted.setContext(expected, for: .project)
+            var explaining = true
             var permittedPrompt = permitted.prompt(
                 explanation, scope: .project, provider: model, state: focus, explainPassages: true, exploring: true)
             var destination: AssistantInstallation?
@@ -166,7 +163,8 @@
             controller.chatServices.answer = { prompt, installation in
                 guard approved, !called, LiveCodex.permits(installation),
                     destination == nil || destination == installation,
-                    prompt.utf8.elementsEqual(permittedPrompt.utf8), prompt.hasSuffix(expected)
+                    prompt.utf8.elementsEqual(permittedPrompt.utf8),
+                    prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: explaining))
                 else {
                     XCTFail("Unexpected provider, model or prompt scope")
                     throw CancellationError()
@@ -177,7 +175,7 @@
                 defer { result.modelMS = self.elapsed(start) }
                 do {
                     if controlled {
-                        return "Use seconds. [[cite:\(pair.selection)]] [[cite:\(pair.related)]]"
+                        return "Use seconds. [[cite:@1]] [[cite:@2]]"
                     }
                     return try await run(prompt, installation)
                 } catch let failure as AssistantRunner.Failure {
@@ -238,6 +236,7 @@
                 } else {
                     let first = try XCTUnwrap(chat.assistant.lastExplorationTurn)
                     permitted.append(first, scope: .project, provider: model)
+                    explaining = false
                     permittedPrompt = permitted.prompt(
                         question, scope: .project, provider: model, state: focus, exploring: true)
                     let history = first.answer + first.evidence.map { "\n[\($0.number)] “\($0.quote)”" }.joined()
@@ -371,8 +370,6 @@
                 guard url == file, let draft = try? ReaderWindow(root: folder, document: url),
                     let tab = draft.window
                 else { return nil }
-                draft.localReview.cancel()
-                draft.localReview.ready = { false }
                 draft.writingSessions = sessions
                 draft.onEditMarkdown = { _, _, _ in }
                 window.addTabbedWindow(tab, ordered: .above)
@@ -465,11 +462,9 @@
             }
             defer { owner.onEditMarkdown = nil }
             func select(_ index: Int) throws {
-                let modes = try XCTUnwrap(
-                    window.toolbar?.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
-                        as? NSToolbarItemGroup)
-                XCTAssertTrue(modes.subitems[index].isEnabled)
-                modes.selectedIndex = index
+                let modes = owner.fileBar.modes
+                XCTAssertTrue(modes.isEnabled(forSegment: index))
+                modes.selectedSegment = index
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(modes.action), to: modes.target, from: modes))
                 window.contentView?.layoutSubtreeIfNeeded()
                 XCTAssertNil(window.attachedSheet)
@@ -489,8 +484,6 @@
             }
 
             let source = try ReaderWindow(root: reference.deletingLastPathComponent(), document: reference)
-            source.localReview.cancel()
-            source.localReview.ready = { false }
             defer {
                 owner.onOpenSourceTab = { _ in nil }
                 source.close()

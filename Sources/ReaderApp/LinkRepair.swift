@@ -158,7 +158,7 @@ struct LinkRepair: Sendable {
             let references = try changes(
                 for: document, from: file.url, to: file.url, root: root, count: &count, partial: &partial)
             if !references.isEmpty {
-                paths.append(document.file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+                paths.append(document.file.path(below: root))
             }
         }
         return (paths.sorted(), partial)
@@ -166,7 +166,7 @@ struct LinkRepair: Sendable {
 
     static func scan(root: URL, original: WorkspaceFile, destination: URL) throws -> Self? {
         guard destination.path == (try original.destination(named: destination.lastPathComponent)).path,
-            original.url.path != destination.path, original.url.pathComponents.starts(with: root.pathComponents),
+            original.url.path != destination.path, original.url.isWithin(root),
             WorkspaceFile.Version(destination) == original.version, oldPathIsFree(original.url, destination)
         else { return nil }
         let checkout = GitInspection.root(containing: root)
@@ -179,7 +179,7 @@ struct LinkRepair: Sendable {
             try Task.checkCancellation()
             // The label, target and revision form one reference. Replacing just
             // the target breaks the discussion. Let the question report the move.
-            guard !TeamQuestions.isRecord(document.file, bytes: document.data) else { continue }
+            guard !LegacyDiscussion.isRecord(document.file, bytes: document.data) else { continue }
             let changes = try changes(
                 for: document, from: original.url, to: destination, root: root, count: &count, partial: &partial)
             if !changes.isEmpty { files.append(File(document: document, changes: changes)) }

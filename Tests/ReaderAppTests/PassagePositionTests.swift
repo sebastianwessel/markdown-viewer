@@ -73,6 +73,24 @@ final class PassagePositionTests: XCTestCase {
         return y - scroll.contentView.bounds.minY - scroll.contentInsets.top
     }
 
+    func testRestoresWindowPositionWhenTheSafeTopChanges() throws {
+        let (owner, _) = try mount()
+        defer { owner.close() }
+        let reader = owner.reader
+        reader.automaticallyAdjustsContentInsets = false
+        let range = occurrence(53, in: reader.textView)
+        reader.textView.setSelectedRange(range)
+        let line = try XCTUnwrap(reader.verticalPosition(for: range))
+        reader.restoreScrollPosition(CGPoint(x: 0, y: line - 160))
+        let point = NSPoint(x: 0, y: line)
+        let before = reader.textView.convert(point, to: nil).y
+        let passage = PassagePosition.capture(reader)
+        reader.contentInsets.top += 12
+        reader.layoutSubtreeIfNeeded()
+        passage.restore(in: reader, alignment: .window)
+        XCTAssertEqual(reader.textView.convert(point, to: nil).y, before, accuracy: 0.5)
+    }
+
     func testReadLiveSourceAndBackAcrossReflow() async throws {
         let (owner, sessions) = try mount()
         defer {
@@ -190,23 +208,24 @@ final class PassagePositionTests: XCTestCase {
             owner.toggleChanges(nil)
             root.layoutSubtreeIfNeeded()
             XCTAssertTrue(compare.isLoading)
-            let loadingGroups = descendants(root).compactMap { $0 as? NSGlassEffectView }.filter { glass in
-                guard let group = glass.contentView else { return false }
-                return group.subviews.contains { $0 is NSSegmentedControl }
-                    && group.subviews.contains { $0 is NSTextField }
-                    && group.subviews.allSatisfy(\.isHidden)
-            }
-            let glass = try XCTUnwrap(
-                descendants(root).compactMap { $0 as? NSGlassEffectContainerView }.first { container in
-                    loadingGroups.allSatisfy { $0.isDescendant(of: container) }
-                })
+            // Hidden revision surfaces still sample the document and can leave
+            // empty glass behind. Only mount them once a split comparison is ready.
+            let header = try XCTUnwrap(descendants(root).compactMap { $0 as? ComparisonHeader }.first)
+            let glass = try XCTUnwrap(descendants(header).compactMap { $0 as? NSGlassEffectContainerView }.first)
             XCTAssertEqual(glass.spacing, 0)
-            XCTAssertEqual(loadingGroups.count, 2)
-            XCTAssertTrue(loadingGroups.allSatisfy(\.isHiddenOrHasHiddenAncestor))
+            func revisionGroups() -> [NSGlassEffectView] {
+                descendants(header).compactMap { $0 as? NSGlassEffectView }.filter { surface in
+                    guard let group = surface.contentView else { return false }
+                    return group.subviews.contains { $0 is NSSegmentedControl }
+                        && group.subviews.contains { $0 is NSTextField }
+                }
+            }
+            XCTAssertTrue(revisionGroups().isEmpty)
             try await settle { compare.isReady }
             for width in [1280, 780, 1120] {
                 compare.setDisplayMode(.inline)
                 root.layoutSubtreeIfNeeded()
+                XCTAssertTrue(revisionGroups().isEmpty)
                 XCTAssertFalse(split.splitViewItems[0].isCollapsed)
                 window.setContentSize(NSSize(width: width, height: 660))
                 root.layoutSubtreeIfNeeded()
@@ -233,6 +252,9 @@ final class PassagePositionTests: XCTestCase {
                     XCTAssertTrue(split.splitViewItems[2].isCollapsed)
                 }
                 try await captureExploreWindow(window, named: "compare-\(width)")
+                let groups = revisionGroups()
+                XCTAssertEqual(groups.count, 2)
+                XCTAssertTrue(groups.allSatisfy { $0.isDescendant(of: glass) && !$0.isHiddenOrHasHiddenAncestor })
                 let mounted = descendants(root).filter { !$0.isHiddenOrHasHiddenAncestor }
                 for key in ["changes.before", "changes.current"] {
                     let name = localized(key) + " · " + reviewControlsString("reviewControls.rendering")

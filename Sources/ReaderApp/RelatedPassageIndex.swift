@@ -15,6 +15,10 @@ struct RelatedPassage: Sendable {
     var sourceLine: Int? = nil
     var soleLinkedBody = false
     var supportsTask = true
+    enum ScopeEvidence: Sendable { case standard, complementary, manual }
+    var scopeEvidence: ScopeEvidence = .standard
+    var overlapsComment = false
+    var isRetired = false
 
     func sameSource(as other: RelatedPassage) -> Bool {
         url == other.url && bytes == other.bytes && range == other.range && reason == other.reason
@@ -22,6 +26,15 @@ struct RelatedPassage: Sendable {
 
     var current: Bool {
         ReaderFileData.matchesSingleLink(url, bytes: bytes)
+    }
+
+    /// Recheck Git admission and the exact saved bytes before visiting a result.
+    func admitted(in root: URL) async -> Bool {
+        let check = Task.detached(priority: .userInitiated) {
+            let context = AssistantRelatedContext(document: url, source: "", root: root, included: [])
+            return (try? context.admits([url], checkout: GitInspection.root(containing: root))) == true && current
+        }
+        return await withTaskCancellationHandler(operation: { await check.value }, onCancel: { check.cancel() })
     }
 }
 
@@ -35,6 +48,10 @@ struct RelatedPassageIndex: Sendable {
     let sampled: Bool
     let coverage: KnowledgeCoverage
     let library: PassageLibrary
+    let directory: PassageLibrary.Directory
+    /// Positions to check for the selection of this search, counted from the
+    /// selection itself. Prepared with the results to keep the list responsive.
+    private(set) var suggestions: Set<Int>?
     private let origin: URL
     private let focusRange: NSRange?
 
@@ -48,7 +65,7 @@ struct RelatedPassageIndex: Sendable {
         }
         for item in additional {
             guard item.reason != .selection, item.reason != .ambiguous,
-                !TeamQuestions.isRecord(item.url, bytes: item.bytes),
+                !LegacyDiscussion.isRecord(item.url, bytes: item.bytes),
                 let page = library.pages[item.url], page.bytes == item.bytes,
                 item.range.location >= 0, item.range.length > 0, item.range.location < page.bytes.count,
                 item.range.length <= page.bytes.count - item.range.location,
@@ -66,7 +83,13 @@ struct RelatedPassageIndex: Sendable {
         let retained = matches.filter { !overlaps($0) }
         return Self(
             matches: rows + retained, semantic: semantic, sampled: sampled, coverage: coverage,
-            library: library, origin: origin, focusRange: focusRange)
+            library: library, directory: directory, origin: origin, focusRange: focusRange)
+    }
+
+    func suggesting(for selection: RelatedPassage) -> Self {
+        var next = self
+        next.suggestions = Self.exploreRows(in: [selection] + matches)
+        return next
     }
 
     func selection(in document: URL, range: NSRange, text: String, bytes: Data) -> RelatedPassage {
@@ -92,21 +115,23 @@ struct RelatedPassageIndex: Sendable {
 
     static func scan(
         root: URL, document: URL, source: String, focus: String,
-        focusRange: NSRange? = nil, previous: PassageLibrary? = nil, limit: Int = 512, includeAdditional: Bool = false,
-        impact: Bool = false, includeOrigin: Bool = false
+        focusRange: NSRange? = nil, previous: PassageLibrary? = nil, limit: Int = .max, includeAdditional: Bool = false,
+        impact: Bool = false, includeOrigin: Bool = false, embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
         let context = AssistantRelatedContext(document: document, source: source, root: root, included: [document])
         return try scan(
             context, focus: focus, focusRange: focusRange, previous: previous, limit: limit,
-            forAssistant: false, includeAdditional: includeAdditional, impact: impact, includeOrigin: includeOrigin)
+            forAssistant: false, includeAdditional: includeAdditional, impact: impact, includeOrigin: includeOrigin,
+            embeddingProvider: embeddingProvider)
     }
 
     /// The file chooser retains weak candidates for manual selection and excludes diagrams.
     /// Both surfaces use the same path resolution, lexical evidence and local semantic pass.
     static func scan(
         _ context: AssistantRelatedContext, focus: String?, focusRange: NSRange? = nil, previous: PassageLibrary? = nil,
-        limit: Int = 512, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
-        impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true
+        limit: Int = .max, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
+        impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true,
+        embeddingProvider: LocalEmbeddingProvider = .apple
     ) throws -> Self {
         let (root, document, source) = (context.root, context.document, context.source)
         guard AssistantProjectSearch.canSuggest(in: root), source.utf8.count <= 512 * 1024 else {
@@ -126,9 +151,9 @@ struct RelatedPassageIndex: Sendable {
         // Discussions link back to the pages under review. They are not independent
         // instructions or evidence. Keep an explicitly opened question as the origin.
         let pages = library.pages.filter { url, page in
-            url == document || !TeamQuestions.isRecord(url, bytes: page.bytes)
+            url == document || !LegacyDiscussion.isRecord(url, bytes: page.bytes)
         }
-        lazy var directory = PassageLibrary.Directory(library)
+        let directory = PassageLibrary.Directory(library)
         var outward = [URL: PassageLibrary.Link]()
         let task = PassageTaskFocus(page: origin, range: focusRange)
         let localLines = task?.lines ?? origin.localLinkLines(near: focusRange)
@@ -157,11 +182,10 @@ struct RelatedPassageIndex: Sendable {
         }
         var query = PassageQuery(
             source: source, subject: focus, range: focusRange, outline: origin.outline, evidence: evidence,
-            isolateTask: task != nil, useLanguageModels: useLanguageModels)
+            isolateTask: task != nil, useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
         var ranked = [Candidate]()
         var reserve = [RelatedPassage]()
         func retain(_ line: PassageLibrary.Line, in page: PassageLibrary.Page, semantic: Bool) {
-            guard reserve.count < 96 else { return }
             var item = Candidate(page: page, reason: semantic ? .semantic : .possible)
             item.best = line
             item.score = 5
@@ -190,7 +214,12 @@ struct RelatedPassageIndex: Sendable {
                 let reason: RelatedPassage.Reason =
                     out != nil ? .linked : back != nil ? .backlink : ambiguous.contains(file) ? .ambiguous : .possible
                 let linked = direct && (task == nil || localLinks.contains(file))
-                let fragment = linked ? out?.fragment.flatMap { page.outline.range(for: $0) } : nil
+                let fragment =
+                    linked
+                    ? out?.fragment.flatMap { page.outline.heading(named: $0) }.flatMap {
+                        page.outline.range(for: $0.id)
+                    }
+                    : nil
                 var candidate = Candidate(
                     page: page, reason: reason, impact: impact, linkedNearPin: localLinks.contains(file))
                 var heading: PassageTopic.Field?
@@ -220,15 +249,16 @@ struct RelatedPassageIndex: Sendable {
                         rank.score = 0
                     }
                     if includeAdditional, let task, !linked, reason == .possible,
-                        !rank.incidental, rank.secondary, rank.score == 0
+                        !rank.incidental, rank.score == 0
                     {
-                        let terms = line.prepared?.features().0.terms ?? PassageQuery.Words(line.text).terms
-                        if task.hasCompoundEvidence(terms) {
+                        if rank.secondary && task.hasCompoundEvidence(rank.terms) {
                             rank.score = 10
-                        } else {
+                        } else if rank.secondary || task.containsJoinedTerms(rank.terms) {
                             retain(line, in: page, semantic: false)
                         }
                     }
+                    // Samples outlive this pass. Do not keep the words of every line.
+                    rank.terms = []
                     candidate.consider(line, rank: rank, semantic: query.embeddings?.available == true)
                     if includeAdditional, rank.matchesFocus, !rank.incidental, rank.score >= 10,
                         !line.text.hasPrefix("#"), reason != .ambiguous
@@ -257,7 +287,7 @@ struct RelatedPassageIndex: Sendable {
             // dominate similarity across an entire list of questions.
             let isolated =
                 includeAdditional && task != nil && !ranked.contains { $0.score >= 5 }
-                ? focus.map { PassageEmbeddings(query: String($0.prefix(600))) } : nil
+                ? focus.map { PassageEmbeddings(query: String($0.prefix(600)), provider: embeddingProvider) } : nil
             var nearest = [(page: PassageLibrary.Page, line: PassageLibrary.Line, score: Double)]()
             let order = ranked.indices.sorted { ranked[$0].priority > ranked[$1].priority }
             sampling: for offset in 0..<(ranked.map { $0.samples.count }.max() ?? 0) {
@@ -304,7 +334,8 @@ struct RelatedPassageIndex: Sendable {
             let extra = ranked.flatMap { $0.additionalMatches(graph: query.graph) }
             let original = matches.count
             matches += extra
-            try query.topic?.rerank(&matches, task: task != nil, useLanguageModels: useLanguageModels)
+            try query.topic?.rerank(
+                &matches, task: task != nil, useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
             matches =
                 matches.prefix(original).sorted {
                     $0.score == $1.score ? $0.url.path < $1.url.path : $0.score > $1.score
@@ -338,22 +369,54 @@ struct RelatedPassageIndex: Sendable {
                 matches[i].supportsTask = task.supports(item, linked: localLinks.contains(item.url))
             }
             task.preferSpecificEvidence(in: &matches, direct: localLinks)
-            // Backfill only spare places. Never let a weak lexical bridge
-            // or semantic runner-up displace a ranked result or be checked.
-            for item in reserve where matches.count < 20 {
-                guard
-                    !matches.contains(where: {
-                        $0.url == item.url && ($0.range == item.range || $0.quote == item.quote)
-                    })
-                else { continue }
-                matches.append(item)
+            // Keep plausible secondary passages even when earlier paths fill
+            // the list. Index each document's ranges and text only once.
+            let rankedCount = matches.count
+            if !reserve.isEmpty {
+                var ranges = [URL: Set<NSRange>]()
+                var quotes = [URL: Set<String>]()
+                for item in matches {
+                    ranges[item.url, default: []].insert(item.range)
+                    quotes[item.url, default: []].insert(item.quote)
+                }
+                for item in reserve {
+                    try Task.checkCancellation()
+                    guard ranges[item.url, default: []].insert(item.range).inserted,
+                        quotes[item.url, default: []].insert(item.quote).inserted
+                    else { continue }
+                    matches.append(item)
+                }
+            }
+            if includeAdditional { task.assessComplements(in: &matches, origin: document) }
+            let leads = matches.suffix(from: rankedCount)
+            matches.removeSubrange(rankedCount...)
+            matches += leads.filter { $0.scopeEvidence == .complementary }
+            matches += leads.filter { $0.scopeEvidence != .complementary }
+        }
+        // An entire question can live in its own document. A shared
+        // folder heading and one broad word are not sufficient evidence for
+        // automatically sharing other documents in that folder.
+        if task == nil, !query.partial, let focus, let end = focus.last, "?？؟".contains(end) {
+            let terms = PassageQuery.Words(focus).terms
+            if terms.count >= 3, PassageTopic.Field(focus).pairs.isEmpty,
+                !terms.contains(where: { $0.contains("_") })
+            {
+                for i in matches.indices where matches[i].reason == .possible && matches[i].score > 0 {
+                    try Task.checkCancellation()
+                    let body = PassageQuery.Words(matches[i].quote)
+                    if terms.intersection(body.terms).count < 2,
+                        query.topic?.hasReciprocalEvidence(in: matches[i]) != true
+                    {
+                        matches[i].supportsTask = false
+                    }
+                }
             }
         }
         var coverage = library.coverage
         if query.partial { coverage.limited = true }
         return Self(
             matches: matches, semantic: semantic, sampled: sampled, coverage: coverage,
-            library: library, origin: document, focusRange: focusRange)
+            library: library, directory: directory, origin: document, focusRange: focusRange)
     }
 
     private struct Candidate {
@@ -365,30 +428,29 @@ struct RelatedPassageIndex: Sendable {
         var best: PassageLibrary.Line?
         var score = -1
         var samples = [(PassageLibrary.Line, PassageQuery.Rank)]()
-        var alternatives = [(line: PassageLibrary.Line, score: Int)]()
+        // A physical Markdown line can have multiple chunks. Keep its best
+        // excerpt and deduplicate repeated text only after ranking all lines.
+        var alternatives = [Int: (line: PassageLibrary.Line, score: Int)]()
         var priority: Int { samples.first?.1.score ?? 0 }
 
         mutating func remember(_ line: PassageLibrary.Line, score: Int) {
-            if alternatives.count == 3 && score <= alternatives[2].score { return }
-            if let index = alternatives.firstIndex(where: { $0.line.number == line.number || $0.line.text == line.text }
-            ) {
-                guard score > alternatives[index].score else { return }
-                alternatives.remove(at: index)
-            }
-            let index = alternatives.firstIndex { $0.score < score } ?? alternatives.count
-            alternatives.insert((line, score), at: index)
-            if alternatives.count > 3 { alternatives.removeLast() }
+            guard score > (alternatives[line.number]?.score ?? -1) else { return }
+            alternatives[line.number] = (line, score)
         }
 
         func additionalMatches(graph: PassageGraph) -> [RelatedPassage] {
-            alternatives.lazy.filter { $0.line.number != best?.number && $0.line.text != best?.text }
-                .prefix(2).compactMap { alternative in
-                    var candidate = Candidate(
-                        page: page, reason: reason == .semantic ? .possible : reason, impact: impact)
-                    candidate.best = alternative.line
-                    candidate.score = alternative.score
-                    return candidate.match(keepUnmatched: false, graph: graph)
+            var seen = Set([best?.text].compactMap { $0 })
+            return alternatives.values.sorted {
+                $0.score == $1.score ? $0.line.number < $1.line.number : $0.score > $1.score
+            }.compactMap { alternative in
+                guard alternative.line.number != best?.number, seen.insert(alternative.line.text).inserted else {
+                    return nil
                 }
+                var candidate = Candidate(page: page, reason: reason == .semantic ? .possible : reason, impact: impact)
+                candidate.best = alternative.line
+                candidate.score = alternative.score
+                return candidate.match(keepUnmatched: false, graph: graph)
+            }
         }
 
         mutating func consider(_ line: PassageLibrary.Line, rank: PassageQuery.Rank, semantic: Bool) {
@@ -474,7 +536,7 @@ struct RelatedPassageIndex: Sendable {
 extension RelatedPassage {
     var isBodyEvidence: Bool {
         let body = quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard body != heading, body.contains(where: \.isLetter),
+        guard !overlapsComment, body != heading, body.contains(where: \.isLetter),
             !body.hasPrefix("#"), !body.hasPrefix("```"), !body.hasPrefix("~~~"), !body.hasPrefix("<!--"),
             !body.contains("[") || body.wholeMatch(of: #/(?:[-*+]\s+)?!?(?:\[[^\]]*\]\(.*\)|\[\[.*\]\])/#) == nil
         else { return false }
@@ -514,7 +576,7 @@ extension RelatedPassageIndex {
             library.pages[origin]?.bytes == Data(context.source.utf8)
         else { return false }
         let current = try RelatedPassageInventory.scan(
-            context, limit: 512, includeDiagrams: true, previous: library.documents)
+            context, limit: .max, includeDiagrams: true, previous: library.documents)
         return library.matches(current.documents)
     }
 }

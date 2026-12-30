@@ -12,7 +12,7 @@ enum IntegrityLinkOptions {
         let section: ReaderHeading?
 
         func address(relativeTo root: URL) -> String {
-            let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let path = url.path(below: root)
             return path + (section.map { "#" + $0.id } ?? "")
         }
     }
@@ -62,7 +62,7 @@ enum IntegrityLinkOptions {
         case .ambiguous where link.wiki:
             let targets = directory.targets(link, from: page)
             for option in issue.related where targets.contains(option.url) {
-                let path = option.url.pathComponents.dropFirst(library.root.pathComponents.count).joined(separator: "/")
+                let path = option.url.path(below: library.root)
                 guard !path.contains(where: { "[]|#\\".contains($0) || $0.isNewline }) else { continue }
                 candidates.append(path + fragment)
             }
@@ -130,14 +130,10 @@ enum IntegrityLinkOptions {
         else { return nil }
         let targets = directory.targets(replacement, from: page)
         guard targets.count == 1, let target = targets.first, let candidate = directory.pages[target],
-            !candidate.partial, !TeamQuestions.isRecord(candidate, root: root)
+            !candidate.partial, !LegacyDiscussion.isRecord(candidate, root: root)
         else { return nil }
         if let anchor = replacement.fragment, !anchor.isEmpty {
-            let headings = candidate.outline.headings
-            guard
-                let section = headings.first(where: { $0.id == anchor })
-                    ?? headings.first(where: { $0.title == anchor })
-            else { return nil }
+            guard let section = candidate.outline.heading(named: anchor) else { return nil }
             return Destination(url: target, section: section)
         }
         return Destination(url: target, section: nil)

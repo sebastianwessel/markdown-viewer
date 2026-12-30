@@ -31,12 +31,7 @@
                     }
                     if let notice = session.unavailable {
                         Text(notice).foregroundStyle(.secondary)
-                        HStack {
-                            Button(assistantString("setup.open")) {
-                                NotificationCenter.default.post(name: .readerShowToolSetup, object: nil)
-                            }
-                            Button(assistantString("Rescan")) { scanID = UUID() }
-                        }
+                        setupActions
                     } else {
                         HStack {
                             MergeReasoningButton(session: session)
@@ -50,6 +45,7 @@
                     }
                     if let message = session.message {
                         Text(message).foregroundStyle(.secondary).textSelection(.enabled)
+                        if session.needsSetup && session.unavailable == nil { setupActions }
                     }
                     if let answer = session.answer {
                         result(answer)
@@ -61,7 +57,26 @@
             .onReceive(NotificationCenter.default.publisher(for: AssistantPermission.changed)) {
                 session.permissionChanged($0)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionChanged)) { _ in
+                session.openCodeChanged()
+                scanID = UUID()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AssistantModelPicker.changed)) { change in
+                guard change.object as? UserDefaults === session.services.defaults,
+                    change.userInfo?["provider"] as? AssistantProvider == .opencode
+                else { return }
+                session.openCodeChanged()
+            }
             .onDisappear { session.stop() }
+        }
+
+        private var setupActions: some View {
+            HStack {
+                Button(assistantString("setup.open")) {
+                    NotificationCenter.default.post(name: .readerShowToolSetup, object: nil)
+                }
+                Button(assistantString("Rescan")) { scanID = UUID() }
+            }
         }
 
         @ViewBuilder private var destination: some View {

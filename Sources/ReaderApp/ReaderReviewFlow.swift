@@ -135,12 +135,8 @@ final class ReaderReviewFlow {
 
     nonisolated static func historyStatus(root: URL, projectGrant: URL? = nil) -> (exists: Bool, changed: Bool) {
         let store = ReviewCheckpointStore(root: root, projectGrant: projectGrant)
-        // Keep history reachable for diagnostics even if no saved snapshot could be read.
-        var unreadable = false
-        do {
-            guard let latest = try store.latest(onUnreadable: { unreadable = true }) else { return (unreadable, false) }
-            return (true, store.needsReview(latest))
-        } catch { return (true, false) }
+        guard let latest = try? store.latest() else { return (false, false) }
+        return (true, store.needsReview(latest))
     }
 
     private func reflectChange(_ status: (exists: Bool, changed: Bool)) {

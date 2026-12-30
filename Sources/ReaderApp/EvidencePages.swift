@@ -22,7 +22,8 @@ struct EvidencePages: View {
     var focus: NSRange?
     var revision: String?
     var launcherOnly = false
-    var initialIndex = 0
+    // The match to focus on opening. Without one, show all the pages.
+    var initialIndex: Int?
     var suppliesDefinition = false
     var fix: KnowledgeFix?
     var onReview: (() -> Void)?
@@ -122,7 +123,7 @@ struct EvidencePages: View {
     private func expand() {
         guard let presentCanvas else { return }
         var pages = self
-        if !launcherOnly && !widget { pages.initialIndex = selected }
+        if !launcherOnly && !widget { pages.initialIndex = selected > 0 ? selected : nil }
         if !presentCanvas(pages) { NSSound.beep() }
     }
 
@@ -220,7 +221,7 @@ struct EvidencePages: View {
         .environment(\.colorScheme, appearance)
         .onChange(of: reading != nil) { onNavigation?() }
         .onAppear {
-            if initialIndex > 0, related.indices.contains(initialIndex) { focusPage(initialIndex + 1) }
+            if let initialIndex, related.indices.contains(initialIndex) { focusPage(initialIndex + 1) }
         }
     }
 

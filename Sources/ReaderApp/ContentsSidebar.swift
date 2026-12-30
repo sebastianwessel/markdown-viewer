@@ -60,6 +60,25 @@ private final class InspectorTabs: NSSegmentedControl {
     }
 }
 
+/// The native tab strip spans the document and inspector. Keep its
+/// background continuous without constraining the inspector during resize.
+private final class InspectorSurface: NSView {
+    private var titleArea = NSRect.zero
+
+    override func layout() {
+        super.layout()
+        let area = NSRect(x: bounds.minX, y: safeAreaRect.maxY, width: bounds.width, height: safeAreaInsets.top)
+        guard titleArea != area else { return }
+        setNeedsDisplay(titleArea.union(area))
+        titleArea = area
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        titleArea.intersection(dirtyRect).fill()
+    }
+}
+
 @MainActor
 final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     var relatedForHeading: ((String) -> (title: String, perform: () -> Void)?)?
@@ -303,7 +322,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     var navigate: ((String) -> Void)?
 
     override func loadView() {
-        let sidebar = NSView()
+        let sidebar = InspectorSurface()
         tabs.setAccessibilityLabel(sidebarString("Inspector view"))
         #if compiler(>=6.4)
             if #available(macOS 27, *) { tabs.role = .tabs }

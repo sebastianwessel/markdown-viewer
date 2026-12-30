@@ -87,6 +87,55 @@ final class PassageQueryTests: XCTestCase {
         XCTAssertFalse(prompt.prompt.contains("Freight dispatch"))
     }
 
+    func testLateSelectionIsNotReplacedByTheOpeningTopicOfALongParagraph() throws {
+        let root = try project()
+        let doc = root.appendingPathComponent("visit.md")
+        let opening = "The cafeteria serves sandwiches and warm drinks near the dining room."
+        let question = "Where can I safely leave my luggage while visiting the exhibition?"
+        let source = "# Visitor information\n\n" + String(repeating: opening + " 🥪 ", count: 12) + question
+        let storage = "Leave your luggage in the lockers while visiting the exhibition."
+        for (file, body) in [("visit.md", source), ("food.md", opening), ("storage.md", storage)] {
+            try Data(body.utf8).write(to: root.appendingPathComponent(file))
+        }
+        let range = (source as NSString).range(of: question)
+        func similarity(in text: String) throws -> Double? {
+            let page = try PassageLibrary.Page(file: doc, bytes: Data(text.utf8), source: text)
+            let query = PassageQuery(
+                source: text, subject: question, range: (text as NSString).range(of: question),
+                outline: page.outline, evidence: [])
+            return try query.embeddings?.similarity(to: storage)
+        }
+        let context = AssistantRelatedContext(document: doc, source: source, root: root, included: [doc])
+        for models in [false, true] {
+            let result = try RelatedPassageIndex.scan(
+                context, focus: question, focusRange: range, forAssistant: false,
+                includeAdditional: true, useLanguageModels: models)
+            let pin = result.selection(in: doc, range: range, text: question, bytes: Data(source.utf8))
+            let rows = [pin] + result.matches
+            let checked = RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].quote }
+            XCTAssertEqual(checked, [storage])
+        }
+        try XCTSkipUnless(NLEmbedding.sentenceEmbedding(for: .english) != nil, "English embedding unavailable")
+        let expected = try XCTUnwrap(similarity(in: "# Visitor information\n\n" + question))
+        XCTAssertEqual(try similarity(in: source), expected)
+    }
+
+    func testImpactEmbedsTheCurrentSentenceWhenTheFocusIncludesDeletedWords() throws {
+        try XCTSkipUnless(NLEmbedding.sentenceEmbedding(for: .english) != nil, "English embedding unavailable")
+        let sentence = "The evening reception opens when the final train arrives."
+        let page = try PassageLibrary.Page(
+            file: URL(fileURLWithPath: "/events.md"), bytes: Data(sentence.utf8), source: sentence)
+        let change = RelatedPassageIndex.impact(
+            before: String(repeating: "Guests should call ahead to book breakfast. ", count: 18), current: sentence)
+        let query = PassageQuery(
+            source: sentence, subject: change.focus, range: try XCTUnwrap(change.anchor),
+            outline: page.outline, evidence: [])
+        let current = PassageQuery(
+            source: sentence, subject: sentence, range: nil, outline: page.outline, evidence: [])
+        let expected = try XCTUnwrap(current.embeddings?.similarity(to: sentence))
+        XCTAssertEqual(try query.embeddings?.similarity(to: sentence), expected)
+    }
+
     func testLateMatchInLongUnicodeLineIncludesTheWinningExcerptInBothSearches() throws {
         let root = try project()
         let doc = root.appendingPathComponent("guide.md")
@@ -146,7 +195,7 @@ final class PassageQueryTests: XCTestCase {
         let context = AssistantRelatedContext(document: doc, source: source, root: root, included: [doc])
         let search = try AssistantProjectSearch.scan(context, focus: nil)
         XCTAssertFalse(try XCTUnwrap(search.matches.first).suggested)
-        XCTAssertTrue(search.candidates(local: false, selection: []).isEmpty)
-        XCTAssertEqual(search.candidates(local: false, selection: [other]).count, 1)
+        XCTAssertTrue(search.candidates(selection: []).isEmpty)
+        XCTAssertEqual(search.candidates(selection: [other]).count, 1)
     }
 }

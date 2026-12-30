@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Literal anchors for local discovery. Equal values are clues, not evidence
 /// that two documents use the same setting, environment or policy.
@@ -36,16 +37,16 @@ struct PassageFacts: Sendable {
     }
 
     private static let anchors: NSRegularExpression? = {
-        let inline = #"`([\p{L}_][\p{L}\p{M}\p{N}_.:/-]{2,95})`"#
+        let inline = #"`([\p{L}_][\p{L}\p{M}\p{N}_.:/-]{2,}+)`"#
         let identifiers = [
-            #"[A-Za-z][A-Za-z0-9]{0,39}(?:_[A-Za-z0-9]{1,40}){1,8}"#,  // CONFIG_KEY
-            #"[A-Z]{2,16}-[0-9]{1,16}"#,  // ADR-002
-            #"[A-Z][A-Za-z0-9]{0,29}(?:-[A-Z][A-Za-z0-9]{0,29}){1,6}"#,  // X-Request-ID
+            #"[A-Za-z][A-Za-z0-9]*+(?:_[A-Za-z0-9]++)++"#,  // CONFIG_KEY
+            #"[A-Z]{2,}+-[0-9]++"#,  // ADR-002
+            #"[A-Z][A-Za-z0-9]*+(?:-[A-Z][A-Za-z0-9]*+)++"#,  // X-Request-ID
             #"[a-z]{2}-[a-z]{3,12}(?:-[0-9]{1,2})?"#,  // eu-west
         ].joined(separator: "|")
         let name = #"\b(?<!-)(?:\#(identifiers))\b(?!-)"#
         let time = #"\b(?<!:)(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\h?(?:UTC|GMT|Z))?(?![\dA-Za-z]|:\d)"#
-        let number = #"(?=[\d+−-])(?<![\dA-Za-z_.+−-])[-+−]?\d{1,12}(?:[.,]\d{1,8})?\h{0,3}"#
+        let number = #"(?=[\d+−-])(?<![\dA-Za-z_.+−-])[-+−]?\d++(?:[.,]\d++)?\h*+"#
         let measure = number + #"(?:[%％٪]|毫秒|秒|分間|分钟|\#(durationUnit)(?![\p{L}\p{N}_]))"#
         return try? NSRegularExpression(pattern: [inline, name, time, measure].joined(separator: "|"))
     }()
@@ -53,22 +54,24 @@ struct PassageFacts: Sendable {
     static func extract(_ text: String) -> [String] {
         // Most prose has no candidate. Avoid invoking ICU on those lines.
         guard let anchors,
-            text.unicodeScalars.prefix(8192).contains(where: {
+            text.unicodeScalars.contains(where: {
                 $0 == "-" || $0 == "_" || $0 == "`" || $0.properties.numericType == .decimal
             })
         else { return [] }
         let source = text as NSString
-        let span = NSRange(location: 0, length: min(source.length, 8192))
+        let span = NSRange(location: 0, length: source.length)
         var seen = Set<String>()
         var facts = [String]()
         anchors.enumerateMatches(in: text, options: .withTransparentBounds, range: span) { match, _, stop in
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
             guard let match else { return }
             let inline = match.range(at: 1)
             let range = inline.location == NSNotFound ? match.range : inline
-            guard range.length <= 96 else { return }
             let fact = source.substring(with: range)
             if seen.insert(fact).inserted { facts.append(fact) }
-            if facts.count == 32 { stop.pointee = true }
         }
         return facts
     }
@@ -103,14 +106,40 @@ extension PassageFacts {
     private static let translatedPattern = translatedUnits.keys.sorted()
         .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
 
+    // A hyphen can link a number to a spelled-out duration in an
+    // adjective. Keep it out of the unit and never treat it as a minus
+    // sign, a range, or a separator before a single-letter code.
+    private static let durationJoin = #"(?:(?<=\d)[‐‑-](?=(?i:days?|\#(translatedPattern))(?![\p{L}_])))?"#
+
     // Match value and unit together. A nearby duration, currency or time
     // zone does not establish a unit for every other number on the line.
     static let quantity = try? NSRegularExpression(
         pattern:
-            #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|(毫秒|秒|分間|分钟|時間|小时|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
+            #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|\#(durationJoin)(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
     )
 
+    // The second group holds the value. The other captures cover prefix
+    // currency symbols, percentages, durations and suffix units.
+    private static func unitRange(in token: NSTextCheckingResult) -> NSRange? {
+        for index in [1, 3, 4, 5] where token.range(at: index).location != NSNotFound {
+            return token.range(at: index)
+        }
+        return nil
+    }
+
+    // Compare measurements only for a subject independently corroborated
+    // by the question. A shared unit alone never admits a new source.
+    static func measurementLabels(_ body: String) -> Set<String> {
+        guard let regex = quantity, body.contains(where: \.isNumber) else { return [] }
+        let text = body as NSString
+        return Set(
+            regex.matches(in: body, range: NSRange(0..<text.length)).compactMap { match in
+                unitRange(in: match).map { text.substring(with: $0) }
+            })
+    }
+
     static func durationSymbol(_ duration: String) -> String? {
+        if duration == "天" { return "d" }
         if duration == "時間" || duration == "小时" { return UnitDuration.hours.symbol }
         return translatedUnits[duration.lowercased()] ?? units(in: "1 " + duration).first?.symbol
     }
@@ -136,10 +165,49 @@ extension PassageFacts {
         }
     }
 
-    private static func quantities(_ text: String) -> Set<String> {
+    private static func measurementText(_ text: String) -> String {
         let plain = text.replacingOccurrences(of: #"[\x60*_]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\b(\d{1,2})\h?h\h?(\d{2})\b"#, with: "$1:$2", options: .regularExpression)
-        let normalized = normalizeClocks(plain)
+        return normalizeClocks(plain)
+    }
+
+    /// A model can ask for a missing unit even when the quoted value carries
+    /// one. Only veto that question if every occurrence of the specified
+    /// number has a recognized unit. Another value's unit is never sufficient.
+    static func hasExplicitUnit(for number: String, in excerpt: String, source: String? = nil) -> Bool {
+        guard !number.isEmpty, !excerpt.isEmpty, let quantity else { return false }
+        let target = measurementText(number).trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        let span = NSRange(0..<target.length)
+        guard let match = quantity.firstMatch(in: target as String, range: span), match.range == span
+        else { return false }
+        let value = target.substring(with: match.range(at: 2))
+        func occurrences(in line: String) -> [NSTextCheckingResult] {
+            let text = measurementText(line) as NSString
+            return quantity.matches(in: text as String, range: NSRange(0..<text.length)).filter {
+                text.substring(with: $0.range(at: 2)) == value
+            }
+        }
+        let quoted = occurrences(in: excerpt)
+        guard !quoted.isEmpty else { return false }
+        // A verbatim excerpt can stop immediately before a unit or omit a
+        // leading currency sign. Check complete matching lines only, and never
+        // use an unrelated line to resolve an ambiguous occurrence.
+        guard let source else { return quoted.allSatisfy { unitRange(in: $0) != nil } }
+        let text = source as NSString
+        var offset = 0
+        while offset < text.length {
+            let match = text.range(of: excerpt, options: .literal, range: NSRange(offset..<text.length))
+            guard match.location != NSNotFound else { break }
+            let line = text.lineRange(for: match)
+            let values = occurrences(in: text.substring(with: line))
+            guard !values.isEmpty, values.allSatisfy({ unitRange(in: $0) != nil }) else { return false }
+            offset = line.upperBound
+        }
+        return offset > 0
+    }
+
+    private static func quantities(_ text: String) -> Set<String> {
+        let normalized = measurementText(text)
         let source = normalized as NSString
         let matches = quantity?.matches(in: normalized, range: NSRange(0..<source.length)) ?? []
         return Set(
@@ -162,8 +230,27 @@ extension PassageFacts {
                 } else {
                     unit = value(5)
                 }
+                // Monetary amounts can change decimal punctuation and
+                // symbol position in translation. Never guess whether a
+                // three-digit group denotes thousands or a fraction.
+                let currency = value(1).isEmpty ? unit : value(1)
+                if currency.count == 1, currency.unicodeScalars.first?.properties.generalCategory == .currencySymbol,
+                    value(1).isEmpty || unit.isEmpty,
+                    number.wholeMatch(of: #/[+-]?[0-9]+[.,][0-9]{1,2}/#) != nil
+                {
+                    return currency + number.replacingOccurrences(of: ",", with: ".")
+                }
                 return value(1) + number + unit
             })
+    }
+
+    /// Never let a bare count in another passage corroborate an adjective.
+    static func durationQualifier(_ term: String) -> String? {
+        let span = NSRange(term.startIndex..., in: term)
+        guard let match = quantity?.firstMatch(in: term, range: span),
+            match.range == span, match.range(at: 4).location != NSNotFound
+        else { return nil }
+        return quantities(term).first
     }
 
     static func matchesBareDuration(_ claim: String, value: String) -> Bool {
@@ -174,20 +261,127 @@ extension PassageFacts {
         return quantities(claim) == [number + duration.symbol]
     }
 
-    /// Only join explicit assignments and definitions with identical names.
-    /// No semantic similarity, inferred conversions or matches on a shared noun.
+    /// One assignment plus one explicit definition can support one measurement.
+    /// Keep the original value available for a quoted or separately cited restatement.
+    struct DefinedDuration {
+        private let bare: String
+        private let measured: String
+        private let subject: Set<String>
+        private let definition: String
+
+        init?(value: String, definition: String) {
+            // Match prose without folding case-sensitive parameter names. Require
+            // complete assertions to avoid joining a negation or a qualified rule.
+            guard
+                let assignment = value.wholeMatch(
+                    of:
+                        #/(?i:set (?:the )?|setze (?:die |den |das )?)?([\p{L}_][\p{L}\p{M}_ ’'-]*?)(?: (?i:to|auf) |\h*[:：=]\h*)(\d+(?:[.,]\d+)?)[.。]?/#
+                )
+            else { return nil }
+
+            let patterns: [Regex<(Substring, Substring, Substring)>] = [
+                #/(?i:the )?([\p{L}_][\p{L}\p{M}_ ’'-]*?) (?i:is (?:measured|expressed|specified) in|uses) (\p{L}+)\.?/#,
+                #/(?i:der |die |das )?([\p{L}_][\p{L}\p{M}_ ’'-]*?) (?i:wird|ist) in (\p{L}+) (?i:angegeben|gemessen|ausgedrückt)\.?/#,
+                #/(?i:le |la |el |il |l['’])?([\p{L}_][\p{L}\p{M}_ ’'-]*?) (?i:se mesure en|est (?:mesuré|exprimé)e? en|se (?:mide|expresa) en|si misura in) (\p{L}+)\.?/#,
+                #/([\p{L}_][\p{L}\p{M}_ -]*?)(?:の単位は|的单位是|的单位为)(\p{L}+?)(?:です)?。?/#,
+            ]
+            guard let declaration = patterns.lazy.compactMap({ definition.wholeMatch(of: $0) }).first,
+                assignment.1 == declaration.1
+            else { return nil }
+            // Explicit declarations can name a canonical symbol like s or ms.
+            // Do not turn bare pronouns or country codes like “us” into µs.
+            let unit = String(declaration.2)
+            guard
+                !unit.allSatisfy(\.isASCII) || durationSymbol(unit) == unit
+                    || translatedUnits[unit.lowercased()] != nil || !units(in: unit).isEmpty,
+                let number = quantities(String(assignment.2)).first,
+                let duration = durationQualifier("\(assignment.2) \(unit)")
+            else { return nil }
+            bare = number
+            measured = duration
+            subject = Set(assignment.1.lowercased().split { !$0.isLetter }.map(String.init))
+            self.definition = definition
+        }
+
+        func supports(_ claim: String) -> Bool {
+            let values = quantities(claim)
+            guard values.contains(measured), values.isSubset(of: [bare, measured]) else { return false }
+
+            // Quantity sets intentionally collapse repeats. For a joined value,
+            // inspect each occurrence before allowing another assertion to reuse it.
+            let text = measurementText(claim)
+            let span = text.startIndex..<text.endIndex
+            let mentions = quantity?.matches(in: text, range: NSRange(span, in: text)) ?? []
+            let repeated = mentions.filter { $0.range(at: 4).location != NSNotFound }.count > 1
+
+            // A translation need not literally name the original setting. Without
+            // a common language never extend a join to another measurement.
+            guard let language = NLLanguageRecognizer.dominantLanguage(for: definition),
+                NLLanguageRecognizer.dominantLanguage(for: text) == language
+            else { return !repeated }
+
+            let tagger =
+                NLTagger.availableTagSchemes(for: .word, language: language).contains(.lexicalClass)
+                ? NLTagger(tagSchemes: [.lexicalClass]) : nil
+            tagger?.string = text
+            tagger?.setLanguage(language, range: span)
+            var start = text.startIndex
+            for mention in mentions {
+                guard let range = Range(mention.range, in: text) else { return false }
+                let clause = start..<range.lowerBound
+                start = range.upperBound
+                // A new clause cannot inherit the name attached to an earlier
+                // quantity. Keep subjectless restatements such as “that is …”.
+                var name = Set<String>()
+                if let tagger {
+                    // Preserve modifiers of the last noun. Two distinct settings
+                    // may have the same head noun but different qualifiers.
+                    var phrase = Set<String>()
+                    tagger.enumerateTags(
+                        in: clause, unit: .word, scheme: .lexicalClass, options: [.omitWhitespace]
+                    ) { tag, span in
+                        if tag == .conjunction || tag == .sentenceTerminator {
+                            name.removeAll()
+                        }
+                        if tag == .noun || tag == .adjective {
+                            phrase.insert(text[span].lowercased())
+                            if tag == .noun { name = phrase }
+                        } else {
+                            phrase.removeAll()
+                        }
+                        return true
+                    }
+                } else {
+                    let words = text[clause].lowercased().split { !$0.isLetter }.map(String.init)
+                    if let word = words.last(where: subject.contains) ?? words.last { name.insert(word) }
+                }
+                if !name.isEmpty {
+                    guard name.isSubset(of: subject) else { return false }
+                } else if repeated && mention.range(at: 4).location != NSNotFound {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
     static func supportsDefinedDuration(_ claim: String, value: String, definition: String) -> Bool {
-        // Match prose keywords without folding case-sensitive parameter names.
-        let assignment = value.wholeMatch(
-            of: #/(?i:set (?:the )?)?([\p{L}_][\p{L}_ -]*?)(?: (?i:to) |\h*[:=]\h*)(\d+(?:[.,]\d+)?)\.?/#)
-        let declaration = definition.wholeMatch(
-            of: #/(?i:the )?([\p{L}_][\p{L}_ -]*?) (?i:is (?:measured|expressed|specified) in|uses) (\p{L}+)\.?/#)
-        guard let assignment, let declaration, assignment.1 == declaration.1,
-            !units(in: String(declaration.2)).isEmpty
-        else { return false }
-        // An explanation can also repeat the original number without the unit.
-        let combined = quantities("\(assignment.2) \(declaration.2)")
-        return quantities(claim).subtracting(quantities(value)) == combined
+        DefinedDuration(value: value, definition: definition)?.supports(claim) == true
+    }
+
+    /// Distinct quantities in separate passages need individual attribution.
+    /// A shared number alone does not establish semantic agreement.
+    static func competingValues(_ excerpts: [String]) -> [Set<String>] {
+        let values = excerpts.map(quantities)
+        let numeric = values.filter { !$0.isEmpty }
+        guard let first = numeric.first, numeric.count > 1 else { return [] }
+        let shared = numeric.dropFirst().reduce(first) { $0.intersection($1) }
+        let differences = values.map { $0.subtracting(shared) }
+        return differences.filter { !$0.isEmpty }.count > 1 ? differences : []
+    }
+
+    static func mentionsAny(_ values: Set<String>, in text: String) -> Bool {
+        !values.isDisjoint(with: quantities(text))
     }
 
     /// Reject ungrounded precision, without guessing a conversion or turning

@@ -1,11 +1,29 @@
 import AppKit
+import ReaderRendering
 
 extension ReaderWindow {
     var hasDocumentTab: Bool { documentURL != nil || writer != nil || reviewContent != nil }
 
     func showDocumentTabs() {
-        guard hasDocumentTab, let window, window.isVisible, window.tabGroup?.isTabBarVisible == false else { return }
-        window.toggleTabBar(nil)
+        guard hasDocumentTab, let window, window.isVisible else { return }
+        if window.tabGroup?.isTabBarVisible == false { window.toggleTabBar(nil) }
+        updateTabCloseButton()
+    }
+
+    // AppKit supplies close buttons only when there are sibling tabs.
+    // Use the window's normal close path so draft confirmation still applies.
+    private func updateTabCloseButton() {
+        guard let window else { return }
+        let tab = window.tab
+        guard hasDocumentTab, window.tabGroup?.windows.count == 1 else {
+            if tab.accessoryView != nil { tab.accessoryView = nil }
+            return
+        }
+        guard tab.accessoryView == nil else { return }
+        let button = NSButton(title: "", target: window, action: #selector(NSWindow.performClose(_:)))
+        ReaderChrome.configureAction(button, title: localized("Close Tab"), symbol: "xmark")
+        button.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        tab.accessoryView = button
     }
 
     func keepFolderAfterLastTab() {
@@ -22,17 +40,75 @@ extension ReaderWindow {
         return other
     }
 
+    /// Leave the chat, citations and pending decisions in their original
+    /// controller. A background source tab preserves the passage without
+    /// stealing focus when the analysis finishes after a tab switch.
+    func keepDocumentBesideFindings() {
+        guard isReadingPassage, !exploreActive, activePull == nil, workspaceDestination == .work,
+            let url = documentURL, let source = readingSource, let onKeepSourceTab
+        else { return }
+        let existing = fileTab(for: url)
+        let position = existing == nil ? PassagePosition.capture(reader) : nil
+        guard let tab = existing ?? onKeepSourceTab(url), siblingTab(tab) != nil else { return }
+        guard sharesProject(with: tab), tab.readingSource?.utf8.elementsEqual(source.utf8) == true else {
+            if existing == nil { tab.close() }
+            return
+        }
+        findingsSource = tab
+        tab.findingsTab = self
+        position?.restore(in: tab.reader)
+    }
+
+    // A return destination is navigation only. Stale findings remain available for
+    // inspection and rechecking, but can never authorize an edit or a send.
+    var findingsDestination: ReaderWindow? {
+        guard let result = siblingTab(findingsTab), result.findingsSource === self,
+            result.documentURL == documentURL, sharesProject(with: result),
+            result.isReadingPassage, !result.exploreActive
+        else { return nil }
+        return result.activeAssistant?.hasMountedSummary == true ? result : pairedFindings
+    }
+
+    var pairedFindings: ReaderWindow? {
+        guard let result = siblingTab(findingsTab), result.findingsSource === self,
+            result.documentURL == documentURL, sharesProject(with: result),
+            result.workspaceDestination == .work, result.activeAssistant?.hasSummary == true,
+            result.isReadingPassage, !result.exploreActive, let source = readingSource,
+            result.readingSource?.utf8.elementsEqual(source.utf8) == true
+        else { return nil }
+        return result
+    }
+
+    @discardableResult
+    func revealPairedFindings() -> Bool {
+        guard let result = findingsDestination, let tab = result.window, let assistant = result.activeAssistant,
+            result.canVisitWorkspaceSource, assistant.hasMountedSummary || assistant.canReopenSummary
+        else { return false }
+        if result.workspaceDestination != .work { result.showWorkspace(.work) }
+        if let papers = result.evidenceContent { result.dismissEvidence(papers) }
+        tab.tabGroup?.selectedWindow = tab
+        tab.makeKeyAndOrderFront(nil)
+        if result.reviewContent == nil { assistant.reopenSummary() }
+        return true
+    }
+
     var showsLocalFile: Bool {
-        reviewContent == nil && !exploreActive && activePull == nil && !comparison.isPreviewingHistory
+        reviewContent == nil && findingsSource?.findingsDestination !== self && !exploreActive && activePull == nil
+            && !comparison.isPreviewingHistory
             && (!comparison.isActive || comparison.baseline == .workingTree)
+    }
+
+    /// Two tabs can hold the same path under different folder permissions.
+    func sharesProject(with other: ReaderWindow) -> Bool {
+        other.treeRoot == treeRoot && other.openedProjectRoot == openedProjectRoot
+            && other.projectIdentity == projectIdentity && (openedProjectRoot == nil || projectAccessCurrent)
     }
 
     func fileTab(for url: URL, requiresReading: Bool = false) -> ReaderWindow? {
         for tab in window?.tabGroup?.windows ?? [] {
             guard let owner = tab.windowController as? ReaderWindow, owner !== self, owner.documentURL == url,
                 owner.showsLocalFile, owner.window?.attachedSheet == nil,
-                owner.treeRoot == treeRoot, owner.openedProjectRoot == openedProjectRoot,
-                owner.projectIdentity == projectIdentity, openedProjectRoot == nil || projectAccessCurrent,
+                sharesProject(with: owner),
                 !requiresReading || (owner.writer == nil && owner.isReadingPassage)
             else { continue }
             return owner
@@ -142,8 +218,10 @@ extension ReaderWindow {
 
     func updateTabTitle() {
         guard let window else { return }
+        updateTabCloseButton()
         let destination =
-            visibleReviewTitle ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
+            visibleReviewTitle ?? (findingsSource?.pairedFindings === self ? assistantString("Findings") : nil)
+            ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
         let location = documentURL.flatMap { tabTitles?.location(for: $0) }
         let edited = window.isDocumentEdited
         let tab = window.tab

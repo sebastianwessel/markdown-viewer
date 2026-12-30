@@ -35,8 +35,6 @@
                 else { return nil }
                 target.inheritProjectAccess(from: owner)
                 guard target.projectAccessCurrent else { return nil }
-                target.localReview.cancel()
-                target.localReview.ready = { false }
                 target.relatedPassages.chatServices = owner.relatedPassages.chatServices
                 target.writingSessions = sessions
                 target.onEditMarkdown = { _, _, _ in }

@@ -38,6 +38,8 @@
 "bullet" = "Aufzählung";
 "numbered" = "Nummerierte Liste";
 "task" = "Aufgabenliste";
+"completeTasks" = "Ausgewählte Aufgaben erledigen";
+"reopenTasks" = "Ausgewählte Aufgaben wieder öffnen";
 "completeTask" = "Aufgabe als erledigt markieren";
 "reopenTask" = "Aufgabe als offen markieren";
 "quote" = "Zitat";

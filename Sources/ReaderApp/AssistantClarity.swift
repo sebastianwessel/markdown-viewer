@@ -210,19 +210,39 @@ extension AssistantClarity {
 
     private struct Review {
         var partial = false
-        var lines = 0
         var candidates: [Candidate] = []
         var definitions: [Key: [Unit: Passage]] = [:]
         var proseDeclarations = Set<Int>()
         var values: [Value] = []
-        var seen = Set<String>()
+        // A long configuration line can participate in many comparisons.
+        // Intern it once so grouping neither copies nor hashes it for each value.
+        private struct Identity: Hashable {
+            let code: String
+            let passage: Int
+            let support: Int?
+        }
+
+        private var seen = Set<Identity>()
+        private var idsByText = [String: Int]()
+        private var idsByRange = [NSRange: Int]()
+
+        init(partial: Bool = false) { self.partial = partial }
+
+        private mutating func id(for passage: Passage) -> Int {
+            let range = NSRange(location: passage.start, length: passage.text.utf16.count)
+            if let id = idsByRange[range] { return id }
+            let id = idsByText[passage.text] ?? idsByText.count
+            idsByText[passage.text] = id
+            idsByRange[range] = id
+            return id
+        }
 
         mutating func add(
             _ kind: Kind, _ phrase: Passage, support: Passage? = nil, label: String? = nil,
             replacement: String? = nil
         ) {
             let code = label ?? kind.rawValue
-            let identity = code + "\n" + phrase.text + "\n" + (support?.text ?? "")
+            let identity = Identity(code: code, passage: id(for: phrase), support: support.map { id(for: $0) })
             guard seen.insert(identity).inserted else { return }
             candidates.append(
                 Candidate(
@@ -244,7 +264,7 @@ extension AssistantClarity {
                 }
                 return (rank(lhs), lhs.passages[0].start) < (rank(rhs), rhs.passages[0].start)
             }
-            let issues = sorted.prefix(128).map { item in
+            let issues = sorted.map { item in
                 func copy(_ field: String) -> String { localized(item.label + "." + field, table: "AssistantClarity") }
                 let refs = item.passages.map { passage in
                     defer { next += 1 }
@@ -254,7 +274,7 @@ extension AssistantClarity {
                     kind: item.kind, message: copy("title"), explanation: copy("detail"),
                     question: copy("question"), evidence: refs, replacement: item.replacement)
             }
-            return Report(issues: issues, partial: partial || candidates.count > issues.count)
+            return Report(issues: issues, partial: partial)
         }
 
         private static let hint = Pattern(
@@ -262,10 +282,7 @@ extension AssistantClarity {
         )
 
         mutating func read(_ source: String, base: Int) {
-            let limit = 256 * 1024
-            let clipped = source.utf8.count > limit
-            if clipped { partial = true }
-            let text = (clipped ? String(decoding: source.utf8.prefix(limit), as: UTF8.self) : source) as NSString
+            let text = source as NSString
             var headings: [Int: Scope] = [0: Scope()]
             var step: (Int, Passage)?
             var table: [String] = []
@@ -276,20 +293,14 @@ extension AssistantClarity {
             var inComment = false
             var cursor = 0
             while cursor < text.length {
-                guard !Task.isCancelled, lines < 8192, values.count < 512, candidates.count < 512 else {
+                guard !Task.isCancelled else {
                     partial = true
                     break
                 }
-                lines += 1
                 var end = 0
                 var stop = 0
                 text.getLineStart(nil, end: &end, contentsEnd: &stop, for: NSRange(location: cursor, length: 0))
                 defer { cursor = end }
-                if clipped && end == text.length { break }
-                guard stop - cursor <= 2048 else {
-                    partial = true
-                    continue
-                }
                 let raw = text.substring(with: NSRange(cursor..<stop))
                 let line = raw.trimmingCharacters(
                     in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{feff}")))
@@ -387,7 +398,8 @@ extension AssistantClarity {
             }
         }
 
-        private static let stepPattern = Pattern(#"^(\d{1,3})[.)]\h+"#)
+        // CommonMark ordered list markers have one through nine digits.
+        private static let stepPattern = Pattern(#"^([0-9]{1,9})[.)]\h+"#)
         private static let prerequisite = Pattern(
             #"\b(?:prerequisites?|requirements?|voraussetzungen?)\h*:\h*(?:tbd|todo|…|\?+|offen|$)"#)
         private static let vague = Pattern(
@@ -456,11 +468,11 @@ extension AssistantClarity {
         // Match a named parameter, never an arbitrary number elsewhere on the line.
         private static let parameter = try? NSRegularExpression(
             pattern:
-                #"(?i)\b((?:[\p{L}][\w-]{0,60}?(?:time-?out|delay|deadline|interval|ttl|attempts|retries|_port)|(?:(?!(?:the|a|an|in|to|is|set|configure|of|for|das|der|die|den|mit|auf|production|staging)\b)[\p{L}][\w-]{0,30}\h+)?(?:time-?out|delay|deadline|interval|ttl|wartezeit|retries|port))(?:[_-]?(?:ms|seconds|milliseconds|minutes|sec|s))?)\b"#
+                #"(?i)(?<![\w-])((?:[\p{L}][\w-]*?(?:time-?out|delay|deadline|interval|ttl|attempts|retries|_port)|(?:(?!(?:the|a|an|in|to|is|set|configure|of|for|das|der|die|den|mit|auf|production|staging)\b)[\p{L}][\w-]*\h+)?(?:time-?out|delay|deadline|interval|ttl|wartezeit|retries|port))(?:[_-]?(?:ms|seconds|milliseconds|minutes|sec|s))?)\b"#
         )
         private static let assignment = try? NSRegularExpression(
             pattern:
-                #"(?i)^\h*(?:is\h+set\h+to|defaults?\h+to|set\h+to|[:=]|to|is|of|auf|beträgt|ist)\h*([0-9]{1,10}(?:[.,]\d{1,6})?)(?:\h*([a-z]+))?"#
+                #"(?i)^\h*(?:is\h+set\h+to|defaults?\h+to|set\h+to|[:=]|to|is|of|auf|beträgt|ist)\h*([0-9]++(?:[.,][0-9]++)?)(?:\h*([a-z]+))?"#
         )
 
         private static let schema = Pattern(#"(?i)\bunits?["']?\h*[:=]\h*["']?([a-z]+)"#)
@@ -477,6 +489,10 @@ extension AssistantClarity {
 
         private func schemaUnit(_ line: String) -> Unit? {
             Self.schema.capture(line).flatMap { Unit($0.value) }
+        }
+
+        private static func significand(_ digits: String) -> String {
+            digits.filter(\.isNumber).trimmingCharacters(in: CharacterSet(charactersIn: "0"))
         }
 
         private func canonical(_ key: String) -> String {
@@ -509,7 +525,11 @@ extension AssistantClarity {
             let masked = original.replacingOccurrences(of: #"[`*"']"#, with: " ", options: .regularExpression)
             let text = masked as NSString
             let matches = parameter.matches(in: masked, range: NSRange(0..<text.length))
-            for match in matches.prefix(8) {
+            for (index, match) in matches.enumerated() {
+                guard !Task.isCancelled else {
+                    partial = true
+                    return
+                }
                 var rawKey = text.substring(with: match.range)
                 var unit: Unit?
                 if let suffix = Self.suffix.capture(rawKey) ?? Self.camel.capture(rawKey) {
@@ -518,7 +538,10 @@ extension AssistantClarity {
                 }
                 let key = Key(name: canonical(rawKey), scope: scope)
                 let time = Self.duration.matches(key.name)
-                var rest = text.substring(from: NSMaxRange(match.range))
+                // Read disjoint fields. A schema unit on a later setting must
+                // never qualify an earlier one, even on a single JSON line.
+                let end = index + 1 < matches.count ? matches[index + 1].range.location : text.length
+                var rest = text.substring(with: NSRange(match.range.upperBound..<end))
                 if let defined = Self.measure.capture(rest), let declared = Unit(defined.value) {
                     unit = declared
                     rest = (rest as NSString).substring(from: defined.range.upperBound)
@@ -545,14 +568,18 @@ extension AssistantClarity {
                     Self.thousands.matches(literal)
                     ? literal.replacing(",", with: "")
                     : literal.replacing(",", with: ".")
-                guard let amount = Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX")) else { continue }
+                // Decimal can silently round a long literal. Verify its
+                // significant digits before comparing values or proposing an edit.
+                guard let amount = Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX")),
+                    !amount.isNaN, Self.significand(digits) == Self.significand(amount.description)
+                else { continue }
                 if entry.range(at: 2).location != NSNotFound,
                     let explicit = Unit(tail.substring(with: entry.range(at: 2)))
                 {
                     unit = explicit
                 }
-                let offset = text.length - tail.length + entry.range(at: 1).upperBound
-                let before = text.substring(to: match.range.location).lowercased()
+                let offset = end - tail.length + entry.range(at: 1).upperBound
+                let before = !code && matches.count == 1 ? text.substring(to: match.range.location).lowercased() : ""
                 let imperative = Self.instruction.matches(before)
                 let german = Self.german.matches(before)
                 let insert =
@@ -566,9 +593,14 @@ extension AssistantClarity {
         }
 
         mutating func compare() {
+            guard !partial else { return }
             var first: [Key: Value] = [:]
             var conflicting = Set<Key>()
             for value in values {
+                guard !Task.isCancelled else {
+                    partial = true
+                    return
+                }
                 let key = value.key
                 guard let prior = first[key] else {
                     first[key] = value
@@ -668,28 +700,43 @@ extension AssistantClarity {
         /// is a definition we cannot verify, do not claim the unit is absent.
         func unqualified(in linked: [Self]) -> [RelatedPassage] {
             guard !review.partial, linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            let defined = Set(linked.flatMap { $0.review.definitions.keys })
             return instructions().compactMap { value, source in
-                guard linked.allSatisfy({ $0.review.definitions[value.key] == nil }) else { return nil }
+                guard !defined.contains(value.key) else { return nil }
                 return source
             }
         }
 
         func fixes(using linked: [Self]) -> [KnowledgeFix] {
-            guard linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            guard !review.partial, linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            // Index once per connected group. Checking every definition and
+            // every saved value for each instruction scales quadratically.
+            var references = [Key: [Int]]()
+            for (index, file) in linked.enumerated() {
+                for key in file.review.definitions.keys { references[key, default: []].append(index) }
+            }
+            var amounts = [Key: Set<Decimal>]()
+            for file in [self] + linked {
+                for other in file.review.values {
+                    guard !Task.isCancelled else { return [] }
+                    guard let matches = references[other.key], matches.count == 1,
+                        let rules = linked[matches[0]].review.definitions[other.key], rules.count == 1,
+                        let unit = rules.keys.first
+                    else { continue }
+                    amounts[other.key, default: []].insert(other.number * (other.unit ?? unit).scale)
+                }
+            }
             return instructions().compactMap { value, source in
-                let matches = linked.filter { $0.review.definitions[value.key] != nil }
-                guard matches.count == 1, let reference = matches.first,
-                    [nil, "approved", "accepted", "active", "current"].contains(reference.page.status),
+                guard let matches = references[value.key], matches.count == 1, amounts[value.key]?.count == 1 else {
+                    return nil
+                }
+                let reference = linked[matches[0]]
+                guard [nil, "approved", "accepted", "active", "current"].contains(reference.page.status),
                     let rules = reference.review.definitions[value.key], rules.count == 1,
                     let (unit, definition) = rules.first, reference.review.proseDeclarations.contains(definition.start),
                     Self.declaration.matches(definition.text),
                     let evidence = reference.excerpt(definition), let replacement = value.replacement(using: unit)
                 else { return nil }
-                for file in [self] + linked {
-                    for other in file.review.values where other.key == value.key {
-                        if other.number * (other.unit ?? unit).scale != value.number * unit.scale { return nil }
-                    }
-                }
                 return KnowledgeFix(source: source, evidence: evidence, replacement: replacement)
             }
         }

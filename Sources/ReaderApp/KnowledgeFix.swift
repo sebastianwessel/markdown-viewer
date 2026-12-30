@@ -18,14 +18,15 @@ struct KnowledgeFix: Sendable {
     /// Explore already read and validated the pinned origin. Its inventory
     /// excludes that file so the same document never ranks as its own match.
     /// Use the overlay only for a saved, explicitly selected instruction.
-    static func selected(in library: PassageLibrary, anchor: ExploreAnchor, passages: [RelatedPassage]) throws
-        -> KnowledgeFix?
-    {
+    static func selected(
+        in library: PassageLibrary, directory: PassageLibrary.Directory? = nil, anchor: ExploreAnchor,
+        passages: [RelatedPassage]
+    ) throws -> KnowledgeFix? {
         guard !anchor.previous, !anchor.isDraft, anchor.root == library.root, anchor.range.length > 0,
             let page = library.pages[anchor.document], page.bytes.elementsEqual(anchor.source.utf8),
             AssistantClarity.Durations.mayContainInstruction(anchor.source)
         else { return nil }
-        let matches = try find(in: library, origin: page).filter { fix in
+        let matches = try find(in: library, directory: directory, origin: page).filter { fix in
             NSIntersectionRange(fix.source.range, anchor.range).length > 0
                 && passages.contains { passage in
                     passage.reason != .ambiguous && passage.url == fix.evidence.url
@@ -37,10 +38,10 @@ struct KnowledgeFix: Sendable {
     }
 
     static func find(
-        in library: PassageLibrary, origin: PassageLibrary.Page?,
+        in library: PassageLibrary, directory: PassageLibrary.Directory? = nil, origin: PassageLibrary.Page?,
         missingUnit: ((RelatedPassage) -> Void)? = nil
     ) throws -> [KnowledgeFix] {
-        let directory = PassageLibrary.Directory(library)
+        let directory = directory ?? PassageLibrary.Directory(library)
         let admitted = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.file, $0.data) })
         var parsed = [URL: AssistantClarity.Durations]()
         func durations(_ page: PassageLibrary.Page) -> AssistantClarity.Durations {
@@ -60,7 +61,7 @@ struct KnowledgeFix: Sendable {
             }
         for page in pages {
             try Task.checkCancellation()
-            guard !page.isRetired, !TeamQuestions.isRecord(page.url, bytes: page.bytes),
+            guard !page.isRetired, !LegacyDiscussion.isRecord(page.url, bytes: page.bytes),
                 !page.links.isEmpty || missingUnit != nil,
                 !page.partial, !ReaderMedia.isMermaidFile(page.url)
             else { continue }
@@ -86,7 +87,7 @@ struct KnowledgeFix: Sendable {
                     unchecked = true
                     break
                 }
-                if reference.isRetired || TeamQuestions.isRecord(target, bytes: reference.bytes) { continue }
+                if reference.isRetired || LegacyDiscussion.isRecord(target, bytes: reference.bytes) { continue }
                 // A known different scope is irrelevant. An unreadable one
                 // might contain a competing definition for the same audience.
                 guard let scope = page.ruleScope, let other = reference.ruleScope else {

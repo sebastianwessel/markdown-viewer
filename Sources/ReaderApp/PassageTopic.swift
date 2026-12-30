@@ -55,7 +55,7 @@ struct PassageTopic {
             return Set(zip(words, words.dropFirst()).map { String($0) + " " + String($1) })
         }
 
-        private static func han(_ scalar: Unicode.Scalar) -> Bool {
+        static func han(_ scalar: Unicode.Scalar) -> Bool {
             (0x3400...0x9FFF).contains(scalar.value)
         }
 
@@ -104,7 +104,10 @@ struct PassageTopic {
     // A close lexical match can be about a different object. For competing
     // documents, look for subject evidence beyond a repeated action. Apply
     // this only to a bounded shortlist and leave weaker matches accessible.
-    func rerank(_ matches: inout [RelatedPassage], task: Bool, useLanguageModels: Bool) throws {
+    func rerank(
+        _ matches: inout [RelatedPassage], task: Bool, useLanguageModels: Bool,
+        embeddingProvider: LocalEmbeddingProvider = .apple
+    ) throws {
         guard focus.terms.count >= 4 || focus.pairs.count >= 2 else { return }
         let choices = matches.indices.filter {
             let item = matches[$0]
@@ -203,7 +206,7 @@ struct PassageTopic {
         // on two independent heading words using installed language assets.
         // This only breaks ties between already supported results.
         if !headingSupport, title.beginnings.count >= 2, support.values.filter({ $0 >= 2 }).count >= 2,
-            let language, let model = NLEmbedding.wordEmbedding(for: language)
+            let language, let model = embeddingProvider.wordDistances(language)
         {
             let topic = title.terms.filter { $0.count >= 5 && model.contains($0) }.sorted().prefix(6)
             for index in choices.prefix(8) where (support[index] ?? 0) >= 2 && topic.count >= 2 {
@@ -214,7 +217,7 @@ struct PassageTopic {
                 var agreements = 0
                 for word in topic {
                     guard
-                        let best = terms.map({ ($0, model.distance(between: word, and: $0)) })
+                        let best = terms.map({ ($0, model.distance(word, $0)) })
                             .min(by: { $0.1 < $1.1 }), best.1 < 1
                     else { continue }
                     terms.removeAll { $0 == best.0 }
@@ -250,6 +253,13 @@ struct PassageTopic {
                 matches[index].score = 6
             }
         }
+    }
+
+    /// A pair of cross-field matches can support a question even when
+    /// neither compound appears verbatim in the other paragraph.
+    func hasReciprocalEvidence(in passage: RelatedPassage) -> Bool {
+        guard let heading = passage.heading else { return false }
+        return title.compoundBridge(to: Field(passage.quote), focus: focus, page: Field(heading))
     }
 
     func compare(_ text: String, under heading: Field?, prepared: Field? = nil) -> Evidence {

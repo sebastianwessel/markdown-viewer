@@ -26,6 +26,15 @@ final class ReaderSettingsTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         let buttons = descendants(content).compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
         for button in buttons {
+            // A restored window can be shorter than the grouped form. Controls
+            // must still fit horizontally and scroll fully into view.
+            let initial = button.convert(button.bounds, to: content)
+            XCTAssertGreaterThanOrEqual(initial.minX, content.bounds.minX, button.title)
+            XCTAssertLessThanOrEqual(initial.maxX, content.bounds.maxX, button.title)
+            if !content.bounds.contains(initial) {
+                button.scrollToVisible(button.bounds)
+                content.layoutSubtreeIfNeeded()
+            }
             let frame = button.convert(button.bounds, to: content)
             XCTAssertTrue(content.bounds.contains(frame), "\(button.title) \(frame) in \(content.bounds)")
             XCTAssertGreaterThan(button.frame.width, 0)
@@ -97,9 +106,6 @@ final class ReaderSettingsTests: XCTestCase {
             XCTAssertEqual(rescan.title, assistantString("Rescan"))
             XCTAssertTrue(rescan.keyEquivalent.isEmpty)
             XCTAssertEqual(local.stringValue, availability.hint)
-            let prepare = try XCTUnwrap(buttons.first { $0.title == localized("prepareLocal", table: "Settings") })
-            XCTAssertTrue(prepare.isEnabled)
-            XCTAssertEqual(prepare.state, .on)
             _ = try controls(settings, .assistant)
             XCTAssertGreaterThanOrEqual(local.bounds.height, local.intrinsicContentSize.height)
             #if APP_STORE
@@ -114,8 +120,10 @@ final class ReaderSettingsTests: XCTestCase {
                     let status = try XCTUnwrap(fields.first { $0.accessibilityLabel() == provider.title })
                     let found = provider == .codex && availability == .available
                     let source = AssistantInstallation.source(of: provider, executable: found ? tool.executable : nil)
-                    XCTAssertEqual(status.stringValue, source?.label ?? localized("notFound", table: "Settings"))
-                    XCTAssertEqual(status.toolTip, found ? tool.executable.path : nil)
+                    let missing =
+                        provider == .opencode ? openCodeString("missing") : localized("notFound", table: "Settings")
+                    XCTAssertEqual(status.stringValue, source?.label ?? missing)
+                    XCTAssertEqual(status.toolTip, found ? tool.executable?.path : nil)
                     XCTAssertGreaterThanOrEqual(status.frame.width, status.intrinsicContentSize.width)
                 }
             #endif
@@ -123,28 +131,47 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
     }
 
-    func testSummaryPreferenceCanBeDisabledBeforeLocalModelBecomesAvailable() throws {
-        _ = NSApplication.shared
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = ReadingPreferences(defaults: defaults)
-        let settings = ReaderSettings(preferences: preferences)
-        defer { settings.window.close() }
-        let title = localized("prepareLocal", table: "Settings")
-        let toggle = try XCTUnwrap(controls(settings, .assistant).first { $0.title == title })
-        XCTAssertEqual(toggle.state, .on)
-        toggle.performClick(nil)
-        XCTAssertFalse(LocalDocumentReview.preferred(in: defaults))
-        let reopened = ReaderSettings(preferences: preferences)
-        defer { reopened.window.close() }
-        let restored = try XCTUnwrap(controls(reopened, .assistant).first { $0.title == title })
-        XCTAssertEqual(restored.state, .off)
-        restored.performClick(nil)
-        XCTAssertTrue(LocalDocumentReview.preferred(in: defaults))
-    }
-
     #if !APP_STORE
+        func testSessionKeyActionIsReachableAtMinimumSizeWithoutConnecting() async throws {
+            _ = NSApplication.shared
+            let settings = ReaderSettings()
+            defer { settings.window.close() }
+            settings.scan = { (.unsupported, []) }
+            try mountAtMinimumSize(settings.window)
+            settings.navigation.visit(.assistant)
+            await settings.discovery?.value
+            let buttons = try controls(settings, .assistant)
+            let access = try XCTUnwrap(buttons.compactMap { $0 as? OpenCodeAccessButton }.first)
+            XCTAssertEqual(access.title, openCodeString("add"))
+            XCTAssertEqual(access.accessibilityHelp(), openCodeString("cost"))
+            XCTAssertNil(OpenCodeSession.shared.installation)
+        }
+
+        func testSessionChangesOnlyScanWhileAssistantIsShown() async throws {
+            _ = NSApplication.shared
+            let settings = ReaderSettings()
+            defer { settings.window.close() }
+            var scans = 0
+            settings.scan = { @MainActor in
+                scans += 1
+                return (.unsupported, [])
+            }
+            settings.navigation.visit(.assistant)
+            let change = { NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil) }
+            XCTAssertFalse(settings.window.isVisible)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 0)
+            settings.window.orderBack(nil)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 1)
+            settings.navigation.visit(.reading)
+            change()
+            await settings.discovery?.value
+            XCTAssertEqual(scans, 1)
+        }
+
         func testNewChatStatusRespectsMissingAndBlockedProviders() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
@@ -291,7 +318,7 @@ final class ReaderSettingsTests: XCTestCase {
                     $0.accessibilityLabel() == localized("defaultAssistant", table: "Settings")
                 } as? NSPopUpButton)
             XCTAssertEqual(picker.titleOfSelectedItem, localized("lastUsed", table: "Settings"))
-            XCTAssertEqual(picker.numberOfItems, 4)
+            XCTAssertEqual(picker.numberOfItems, AssistantProvider.allCases.count + 2)
             for provider in AssistantProvider.allCases {
                 picker.selectItem(withTitle: provider.title)
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
@@ -357,6 +384,8 @@ final class ReaderSettingsTests: XCTestCase {
                 XCTAssertEqual(permission.mode, .connected)
                 let panel = settings.window
                 panel.setContentSize(NSSize(width: panel.contentMinSize.width, height: content.bounds.height))
+                content.layoutSubtreeIfNeeded()
+                button.scrollToVisible(button.bounds)
                 content.layoutSubtreeIfNeeded()
                 let frame = button.convert(button.bounds, to: content)
                 XCTAssertTrue(content.bounds.contains(frame), "\(frame) outside \(content.bounds)")

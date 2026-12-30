@@ -26,7 +26,7 @@
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: directory) }
             let env = ProcessInfo.processInfo.environment
-            let version = env["MD_RELEASE_VERSION"] ?? "0.4.0"
+            let version = env["MD_RELEASE_VERSION"] ?? "0.5.0"
             let name = ReleaseDownload.filename
             let bytes: Data
             let digest: String
@@ -50,12 +50,19 @@
                     ]
                 ],
             ])
-            guard
-                case .available(let offered, let download) = try ReleaseCheck.evaluate(
-                    metadata, status: 200, installed: "0.3.0")
-            else { return XCTFail("Expected an upgrade") }
-            XCTAssertEqual(offered, version)
-            let asset = try XCTUnwrap(download)
+            func upgrade(from installed: String) throws -> ReleaseDownload? {
+                guard
+                    case .available(let offered, let download) = try ReleaseCheck.evaluate(
+                        metadata, status: 200, installed: installed)
+                else {
+                    XCTFail("Expected an upgrade from \(installed)")
+                    return nil
+                }
+                XCTAssertEqual(offered, version)
+                return download
+            }
+            let asset = try XCTUnwrap(upgrade(from: "0.4.0"))
+            XCTAssertEqual(try upgrade(from: "0.3.0"), asset)
             let saved = try await asset.download(to: directory) { bytes }
             XCTAssertEqual(try Data(contentsOf: saved), bytes)
             XCTAssertNotNil(try saved.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties)

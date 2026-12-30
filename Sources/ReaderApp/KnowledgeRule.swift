@@ -203,8 +203,11 @@ struct KnowledgeRule {
         let words = rowKey.map(Self.terms) ?? (singleClause ? Self.terms(body) : [])
         let required = !words.isDisjoint(with: Self.mandates)
         let optional = !words.isDisjoint(with: Self.exceptions)
-        let only = !words.isDisjoint(with: Self.restricted)
-        let any = !words.isDisjoint(with: Self.unrestricted)
+        // A list introduction can name the scope of a procedure without saying
+        // who may perform it. Compare permissions in the individual steps.
+        let introducesList = body.last == ":" || body.last == "："
+        let only = !introducesList && !words.isDisjoint(with: Self.restricted)
+        let any = !introducesList && !words.isDisjoint(with: Self.unrestricted)
         guard required || optional || only || any || body.contains(where: \.isNumber) else { return nil }
 
         var context = scope

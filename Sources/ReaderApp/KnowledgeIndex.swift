@@ -34,7 +34,6 @@ struct KnowledgeIndex: Sendable {
     var root: URL { library.root }
     let issues: [Issue]
     let fixes: [KnowledgeFix]
-    let team: TeamQuestions
     let coverage: KnowledgeCoverage
     var skippedFiles: [String] { inventory.skipped }
     let partialFiles: [String]
@@ -150,7 +149,7 @@ struct KnowledgeIndex: Sendable {
         for (index, doc) in documents.enumerated() {
             try Task.checkCancellation()
             if index > 0, index.isMultiple(of: 16) { progress?(index) }
-            guard let page = library.pages[doc.file], !TeamQuestions.isRecord(page, root: root) else { continue }
+            guard let page = library.pages[doc.file], !LegacyDiscussion.isRecord(page, root: root) else { continue }
             let links = try review.checkLinks(of: page, in: inventory, directory: directory)
             try topics.index(page, links: links, review: &review)
         }
@@ -161,10 +160,10 @@ struct KnowledgeIndex: Sendable {
             return $0.source.range.location < $1.source.range.location
         }
         let incomplete = library.pages.values.filter(\.partial).map {
-            $0.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            $0.url.path(below: root)
         }.sorted()
         return Self(
-            issues: issues, fixes: fixes, team: TeamQuestions(library: library), coverage: review.coverage,
+            issues: issues, fixes: fixes, coverage: review.coverage,
             partialFiles: incomplete, dependents: review.dependents, window: window, inventory: inventory,
             library: library)
     }
@@ -216,7 +215,7 @@ extension KnowledgeIndex {
             }
             func key(_ row: RelatedPassage) -> [String] {
                 [
-                    row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"),
+                    row.url.path(below: root),
                     row.heading ?? "", row.quote,
                 ]
             }
@@ -281,11 +280,9 @@ extension KnowledgeIndex {
                     if file != page.url { dependents[file.path, default: []].insert(page.url.path) }
                     var position: Int?
                     if let anchor = link.fragment, !anchor.isEmpty {
-                        let found =
-                            target.outline.range(for: anchor)
-                            ?? target.outline.headings.first { $0.title == anchor }.flatMap {
-                                target.outline.range(for: $0.id)
-                            }
+                        let found = target.outline.heading(named: anchor).flatMap {
+                            target.outline.range(for: $0.id)
+                        }
                         if let found {
                             position = found.location
                         } else {
@@ -339,24 +336,6 @@ actor KnowledgeSession {
         identity = expected
         cached = result
         return result
-    }
-
-    /// Do not parse a folder just because someone looked at private notes.
-    /// Only root-level records can be discussions. In a project with such
-    /// records, use the same validated inventory and version checks as review.
-    func questions(in root: URL, authorizedBy expected: ProjectFolderIdentity) throws -> [TeamQuestion] {
-        try Task.checkCancellation()
-        guard ProjectFolderIdentity(root) == expected, AssistantProjectSearch.canSuggest(in: root),
-            let names = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: [], options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
-        else { throw CocoaError(.fileReadNoPermission) }
-        for case let file as URL in names {
-            try Task.checkCancellation()
-            if TeamQuestions.hasRecordName(file) {
-                return try reconcile(root, authorizedBy: expected).team.records
-            }
-        }
-        return []
     }
 
     /// Only parsed, saved pages cross tab boundaries. The next search

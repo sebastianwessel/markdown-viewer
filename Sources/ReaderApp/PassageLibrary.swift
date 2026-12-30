@@ -33,6 +33,22 @@ struct PassageLibrary: Sendable {
         self.coverage = coverage
     }
 
+    /// Without the overlay. A draft or historical origin must not outlive its lookup.
+    var savedOnly: Self {
+        let files = Set(documents.map(\.file))
+        return Self(
+            root: root, documents: documents, pages: pages.filter { files.contains($0.key) }, coverage: coverage)
+    }
+
+    private init(
+        root: URL, documents: [RelatedPassageInventory.Document], pages: [URL: Page], coverage: KnowledgeCoverage
+    ) {
+        self.root = root
+        self.documents = documents
+        self.pages = pages
+        self.coverage = coverage
+    }
+
     func matches(_ admitted: [RelatedPassageInventory.Document]) -> Bool {
         documents.elementsEqual(admitted, by: { $0.file == $1.file && $0.data == $1.data })
     }
@@ -44,6 +60,7 @@ struct PassageLibrary: Sendable {
         let facts: [String]
         let prepared: PassageQuery.Prepared?
         let canSample: Bool
+        var overlapsComment = false
     }
 
     struct Link: Hashable, Sendable {
@@ -136,6 +153,7 @@ struct PassageLibrary: Sendable {
                 || source.localizedCaseInsensitiveContains("id=")
             var found = [Line]()
             var truncated = false
+            var insideComment = false
             var number = 0
             let raw = source as NSString
             var start = 0
@@ -150,6 +168,16 @@ struct PassageLibrary: Sendable {
                 // Score the same exact excerpt that can later be inspected or shared.
                 // Keep UTF-16 offsets even when a long paragraph contains emoji.
                 let line = raw.substring(with: NSRange(start..<end))
+                // Keep comments available for deliberate inspection, but never
+                // preselect a line containing hidden text, even across chunks.
+                let overlapsComment = insideComment || line.contains("<!--")
+                if overlapsComment {
+                    var tail = line[...]
+                    while let delimiter = tail.range(of: insideComment ? "-->" : "<!--") {
+                        insideComment.toggle()
+                        tail = tail[delimiter.upperBound...]
+                    }
+                }
                 var rest = line[...]
                 var location = start
                 while !rest.isEmpty {
@@ -172,7 +200,8 @@ struct PassageLibrary: Sendable {
                                 text: text, facts: PassageFacts.extract(text),
                                 prepared: prepare ? PassageQuery.Prepared(text) : nil,
                                 canSample: !text.hasPrefix("#") && !text.hasPrefix("|")
-                                    && text.lazy.filter(\.isLetter).prefix(16).count == 16))
+                                    && text.lazy.filter(\.isLetter).prefix(16).count == 16,
+                                overlapsComment: overlapsComment))
                     }
                     location += length
                     rest = rest[chunk.endIndex...]
@@ -256,7 +285,8 @@ struct PassageLibrary: Sendable {
         func excerpt(_ line: Line, reason: RelatedPassage.Reason = .possible) -> RelatedPassage {
             RelatedPassage(
                 url: url, bytes: bytes, range: line.range, quote: line.text, heading: heading(at: line.range.location),
-                metadata: metadata, reason: reason, score: 0, sourceLine: line.number)
+                metadata: metadata, reason: reason, score: 0, sourceLine: line.number,
+                overlapsComment: line.overlapsComment, isRetired: isRetired)
         }
 
         func excerpt(at position: Int?, reason: RelatedPassage.Reason = .linked) -> RelatedPassage? {
@@ -276,7 +306,7 @@ struct PassageLibrary: Sendable {
             root = library.root
             pages = library.pages
             for page in pages.values {
-                let path = page.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+                let path = page.url.path(below: root)
                 paths[path] = page.url
                 let stem = (path as NSString).deletingPathExtension
                 for label in [path, stem] {

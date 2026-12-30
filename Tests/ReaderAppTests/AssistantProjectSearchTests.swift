@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class AssistantProjectSearchTests: XCTestCase {
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("No UI update")
+    }
+
     private func sample() throws -> AssistantRelatedContext {
         let temporary = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -67,6 +75,36 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertFalse(first.current)
     }
 
+    func testLocalFocusStaysWholeAndExternalCheckStopsBeforeAnIncompleteSentence() throws {
+        let context = try sample()
+        let sentence = "The publishing team owns the handbook."
+        let focus = sentence + " " + String(repeating: "確認事項 ", count: 160) + "Local ending."
+        let search = try AssistantProjectSearch.scan(context, focus: focus)
+        let file = try XCTUnwrap(search.matches.first)
+        let local = try AssistantProjectSearch.Check(search, local: true, selection: [file.id])
+        let external = try AssistantProjectSearch.Check(search, local: false, selection: [file.id])
+        XCTAssertTrue(local.prompt.contains(focus))
+        XCTAssertTrue(external.prompt.contains(sentence))
+        XCTAssertFalse(external.prompt.contains("確認事項"))
+        XCTAssertFalse(external.prompt.contains("Local ending"))
+        for check in [local, external] {
+            XCTAssertTrue(check.prompt.contains(file.excerpt))
+            XCTAssertFalse(check.prompt.contains(context.root.path))
+        }
+    }
+
+    func testLongModelResponseRetainsValidReasonsWithoutTrustingExtraIDsOrControlCharacters() throws {
+        let search = try AssistantProjectSearch.scan(sample(), focus: "ATLAS_TIMEOUT")
+        let file = try XCTUnwrap(search.matches.first)
+        let check = try AssistantProjectSearch.Check(search, local: true, selection: [file.id])
+        let detail = String(repeating: "この規則も確認してください。", count: 40)
+        var reasons = (2...40).map { AssistantProjectSearch.Check.Suggestion(id: $0, reason: detail) }
+        reasons.append(.init(id: 1, reason: "Hidden\u{0007}control"))
+        reasons.append(.init(id: 1, reason: detail))
+        let response = String(decoding: try JSONEncoder().encode(reasons), as: UTF8.self)
+        XCTAssertEqual(try check.suggestions(response), [file.id: detail])
+    }
+
     #if !APP_STORE
         func testManualInclusionRechecksGitAndKeepsIgnoredFilesOutOfChat() async throws {
             _ = NSApplication.shared
@@ -119,6 +157,50 @@ final class AssistantProjectSearchTests: XCTestCase {
                 try await request.validate(in: context)
                 XCTFail("Sharing stale results after ignore rules changed")
             } catch {}
+        }
+
+        func testConnectedRelatedCheckUsesOnlyChosenExcerptsWithoutAnotherPrompt() async throws {
+            _ = NSApplication.shared
+            let context = try sample()
+            let chat = try XCTUnwrap(
+                ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
+            let window = NSWindow(
+                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            defer {
+                chat.close()
+                window.close()
+            }
+            chat.relatedRoot = { context.root }
+            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            chat.services.availability = { .unavailable }
+            chat.services.discover = {
+                [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
+            }
+            chat.services.confirm = { _, _ in
+                XCTFail("Already connected")
+                return .cancel
+            }
+            var prompts = [String]()
+            chat.services.answer = { prompt, installation in
+                XCTAssertEqual(installation.provider, .codex)
+                prompts.append(prompt)
+                return "[]"
+            }
+            chat.present(in: window)
+            try await wait { chat.panel.ready }
+            chat.findRelated()
+            let sheet = try XCTUnwrap(chat.searchSheet)
+            try await wait { sheet.search != nil }
+            sheet.selection = [context.root.appendingPathComponent("ops/budget.md")]
+            let check = try XCTUnwrap(sheet.search?.checks(local: false, selection: sheet.selection).first)
+            XCTAssertTrue(prompts.isEmpty)
+            sheet.check()
+            try await wait { !sheet.checking }
+            XCTAssertEqual(prompts, [check.prompt])
+            XCTAssertNil(chat.project)
         }
 
         func testExternalExcerptCheckRequiresSeparateApprovalAndRevalidatesAfterConfirmation() async throws {
@@ -421,6 +503,52 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertEqual(added, [budget])
     }
 
+    func testFailedCheckExplainsProviderFailuresAndKeepsTheSelection() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let budget = context.root.appendingPathComponent("ops/budget.md")
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 490, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        var cases: [(Error, String)] = [
+            (AppleAssistant.Failure.busy, AppleAssistant.Failure.busy.message),
+            (AppleAssistant.Failure.context, AppleAssistant.Failure.context.message),
+        ]
+        #if !APP_STORE
+            cases += [
+                (AssistantRunner.Failure.signIn, assistantString("setup.signIn")),
+                (AssistantRunner.Failure.timeout, assistantString("response.timeout")),
+                (AssistantRunner.Failure.unsupportedModel, assistantString("model.rejected")),
+                (
+                    AssistantRunner.Failure.usageLimit,
+                    assistantString("Usage limit reached. Try later or choose another assistant.")
+                ),
+                (AssistantRunner.Failure.process, relatedString("assessmentFailed")),
+            ]
+        #endif
+        cases.append((CocoaError(.fileReadCorruptFile), relatedString("assessmentFailed")))
+        var failure: Error = CancellationError()
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .external(.codex), reply: false, assess: { _, _ in throw failure },
+            include: { _ in false })
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: nil) {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        sheet.selection = [budget]
+        for (error, message) in cases {
+            failure = error
+            sheet.check()
+            for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(sheet.error, message)
+            XCTAssertTrue(sheet.canCheck)
+            XCTAssertEqual(sheet.selection, [budget])
+        }
+    }
+
     func testStoppingCheckKeepsChoicesAndLateResultCannotRetireRetry() async throws {
         _ = NSApplication.shared
         let context = try sample()
@@ -514,12 +642,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertNil(chat.project)
         XCTAssertTrue(sheet.selection.isEmpty)
         let file = try XCTUnwrap(sheet.reasons?.keys.first)
-        let available = AssistantProject.maxItems - context.included.count
-        sheet.selection = Set((0..<available).map { context.root.appendingPathComponent("page-\($0).md") })
-        XCTAssertFalse(sheet.canToggle(file))
-        let chosen = try XCTUnwrap(sheet.selection.first)
-        XCTAssertTrue(sheet.canToggle(chosen))
-        sheet.selection.remove(chosen)
+        XCTAssertFalse(sheet.canToggle(context.root.appendingPathComponent("unknown.md")))
         XCTAssertTrue(sheet.canToggle(file))
         sheet.selection = [file]
         try await captureExploreWindow(sheet.window, named: "related-search")
@@ -568,19 +691,12 @@ final class AssistantProjectSearchTests: XCTestCase {
             sent.append(prompt)
             return "A short answer."
         }
-        chat.services.localAnalysis = { prompt in
+        chat.services.inference.analysis = { prompt, _ in
             sent.append(prompt)
             return "Pilot\n[question] Which unit? [[cite:ATLAS_TIMEOUT to 30 seconds.]]"
         }
         let panel = chat.panel
         chat.present(in: host)
-        func wait(_ done: () -> Bool) async throws {
-            for _ in 0..<500 {
-                if done() { return }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTFail("No UI update")
-        }
         try await wait { panel.ready && panel.related.options == [console] }
         XCTAssertTrue(sent.isEmpty)
         panel.question.string = "What is the setting?"

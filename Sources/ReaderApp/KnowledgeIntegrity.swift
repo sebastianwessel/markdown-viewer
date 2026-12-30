@@ -34,9 +34,11 @@ struct KnowledgeIntegrity: Sendable {
     /// Check completed writes against the actual saved library. Only overlay
     /// prior bytes on admitted files or on a confirmed deletion. An unrelated
     /// edit in another window must not be attributed to this save.
-    static func check(root: URL, changes: [Change], previous: Self? = nil) throws -> Self {
+    static func check(
+        root: URL, changes: [Change], previous: Self? = nil, latest current: KnowledgeIndex? = nil
+    ) throws -> Self {
         let prior = previous?.index.root == root ? previous : nil
-        let latest = try KnowledgeIndex.scan(root: root, previous: prior?.index)
+        let latest = try current ?? KnowledgeIndex.scan(root: root, previous: prior?.index)
         var files = Dictionary(uniqueKeysWithValues: latest.library.documents.map { ($0.file, $0.data) })
         var entries = latest.inventory.entries
         var omitted = Set<URL>()
@@ -360,7 +362,7 @@ extension KnowledgeIndex {
         for file in library.documents where readers.contains(file.file.path) {
             try Task.checkCancellation()
             guard let page = library.pages[file.file], let old = prior.library.pages[file.file],
-                !page.partial, !old.partial, !TeamQuestions.isRecord(page, root: root)
+                !page.partial, !old.partial, !LegacyDiscussion.isRecord(page, root: root)
             else { continue }
             for link in page.links where !link.target.isEmpty {
                 try Task.checkCancellation()
@@ -407,8 +409,7 @@ extension PassageLibrary.Page {
             return (nil, !lines.isEmpty, lines.last.map { NSMaxRange($0.range) } ?? 0)
         }
         guard
-            let heading = outline.headings.first(where: { $0.id == fragment })
-                ?? outline.headings.first(where: { $0.title == fragment }),
+            let heading = outline.heading(named: fragment),
             let span = outline.range(for: heading.id),
             let row = excerpt(at: span.location)
         else { return nil }

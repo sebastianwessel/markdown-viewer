@@ -1,5 +1,10 @@
 import AppKit
 
+struct PullEditorReload: LocalizedError {
+    let prepare: PullUpdateSheet.Prepare
+    var errorDescription: String? { pullUpdateString("editorChanged") }
+}
+
 enum PullPublication {
     case create, update
 
@@ -41,7 +46,7 @@ final class PullPublicationReview {
 
     init?(
         owner: ReaderWindow, action: PullPublication, topic: String?, comments: [CommentItem]?,
-        includedFiles: Set<URL>? = nil
+        includedFiles: Set<URL>? = nil, client: GitHubReviewClient? = nil
     ) {
         guard let root = owner.repositoryRoot else { return nil }
         let document = owner.documentURL
@@ -59,7 +64,7 @@ final class PullPublicationReview {
         preferred = owner.writer?.reviewPull ?? owner.activePull
         editorID = owner.writer.map(ObjectIdentifier.init)
         sessions = owner.writingSessions ?? WritingSessions()
-        client = GitHubReviewClient(root: root)
+        self.client = client ?? GitHubReviewClient(root: root)
         integrity = ReviewSources.Scope(root: root, grant: owner.knowledgeRoot)
         scope = CommitTopics.Scope(
             folder: owner.projectAccessCurrent ? owner.openedProjectRoot : nil,
@@ -119,14 +124,42 @@ final class PullPublicationReview {
         return window
     }
 
+    private func savedEditor(at file: URL) async throws -> MarkdownDraft {
+        let saved = try await Task.detached(priority: .userInitiated) { [root] in
+            _ = try PullUpdateGit(root: root).path(of: file)
+            return try MarkdownDraft(contentsOf: file)
+        }.value
+        try Task.checkCancellation()
+        _ = try validate()
+        return saved
+    }
+
     private func prepare() async throws -> PullUpdatePreview {
         _ = try validate()
         let preview: PullUpdatePreview
-        switch action {
-        case .create: preview = try await client.prepareCreation(file: file, saved: expected)
-        case .update:
-            guard let file else { throw PullUpdateError.checkoutRequired }
-            preview = try await client.prepareUpdate(file: file, preferred: preferred, saved: expected)
+        do {
+            switch action {
+            case .create: preview = try await client.prepareCreation(file: file, saved: expected)
+            case .update:
+                guard let file else { throw PullUpdateError.checkoutRequired }
+                preview = try await client.prepareUpdate(file: file, preferred: preferred, saved: expected)
+            }
+        } catch PullUpdateError.updateChanged {
+            // A plain retry must never silently re-pin a different saved editor.
+            guard let file, let expected else { throw PullUpdateError.updateChanged }
+            let saved = try await savedEditor(at: file)
+            guard saved.savedBytes != expected else { throw PullUpdateError.updateChanged }
+            throw PullEditorReload { [self] in
+                // The disk can change again while the user is deciding.
+                let currentDisk = try await savedEditor(at: file)
+                guard currentDisk.savedBytes == saved.savedBytes else { return try await prepare() }
+                guard self.expected == expected, let writer = current?.writer,
+                    writer.editor.string.utf8.elementsEqual(writer.draft.text.utf8),
+                    writer.restoreSavedDraft(saved, action: pullUpdateString("reloadReview"))
+                else { throw PullUpdateError.unsavedDraft }
+                self.expected = saved.savedBytes
+                return try await prepare()
+            }
         }
         try Task.checkCancellation()
         let window = try validate()

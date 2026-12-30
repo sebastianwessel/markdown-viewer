@@ -6,10 +6,10 @@ func reviewSourceString(_ key: String, _ arguments: CVarArg...) -> String {
     return arguments.isEmpty ? value : String(format: value, arguments: arguments)
 }
 
-/// Kept next to the local decision record. Never included in exported requests,
+/// Held with the session’s review. Never included in exported requests,
 /// PR comments, assistant prompts or responses imported from another person.
-struct ReviewSources: Codable, Sendable {
-    struct Watch: Codable, Sendable {
+struct ReviewSources: Sendable {
+    struct Watch: Sendable {
         var originals: [String: String] = [:]
         var revisit: Date?
         var knownPaths: Set<String>?
@@ -17,13 +17,12 @@ struct ReviewSources: Codable, Sendable {
         var empty: Bool { originals.isEmpty && revisit == nil && knownPaths == nil }
     }
 
-    var version = 1
     var revision: UUID?
     var watches: [UUID: Watch] = [:]
 
     func validate(for checkpoint: ReviewCheckpoint) throws {
         let paths = watches.values.flatMap { $0.originals.keys }
-        guard version == 1, revision != nil,
+        guard revision != nil,
             Set(watches.keys).isSubset(of: Set(checkpoint.items.map { $0.note.id })),
             paths.count <= 12, paths.allSatisfy(CheckpointFile.valid),
             watches.values.allSatisfy({ ($0.knownPaths?.count ?? 0) <= 512 }),
@@ -86,8 +85,8 @@ struct ReviewSources: Codable, Sendable {
                 grantID == ProjectFolderIdentity(grant),
                 grant.resolvingSymlinksInPath().path == grant.path
             else { return nil }
-            if root.pathComponents.starts(with: grant.pathComponents) { return root }
-            return grant.pathComponents.starts(with: root.pathComponents) ? grant : nil
+            if root.isWithin(grant) { return root }
+            return grant.isWithin(root) ? grant : nil
         }
 
         func read(_ files: [URL]) throws -> [String: String] {
@@ -195,7 +194,7 @@ struct ReviewSources: Codable, Sendable {
                 var query: PassageQuery?
                 for file in inventory?.documents ?? [] {
                     if Task.isCancelled { return }
-                    guard !TeamQuestions.isRecord(file.file, bytes: file.data),
+                    guard !LegacyDiscussion.isRecord(file.file, bytes: file.data),
                         let path = CheckpointFile.path(of: file.file, in: scope.root),
                         !known.contains(PassageAnchor.fingerprint(path)), path != rows[i].path,
                         watch.originals[path] == nil

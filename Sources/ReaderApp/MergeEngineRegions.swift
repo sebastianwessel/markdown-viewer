@@ -1,6 +1,7 @@
 #if !APP_STORE
     import CryptoKit
     import Foundation
+    import ReaderRendering
 
     struct MergeConflict: Identifiable, Sendable {
         let id: String
@@ -85,7 +86,7 @@
                     let b = Self.locate(blocks[3], in: team, crlf: line.last == 13)
                 else { return nil }
                 let signature = [path, o.text, a.text, b.text].joined(separator: "\0")
-                let id = SHA256.hash(data: Data(signature.utf8)).map { String(format: "%02x", $0) }.joined()
+                let id = SHA256.hash(data: Data(signature.utf8)).hex
                 spans.append(blocks[0])
                 decisions.append(
                     .init(

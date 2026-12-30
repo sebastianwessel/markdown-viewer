@@ -81,7 +81,7 @@ struct ReviewSelection {
 
 @MainActor
 final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
-    private enum Row {
+    fileprivate enum Row: Equatable {
         case group(String)
         case request(Int, UUID, String, String, Bool?)
 
@@ -93,6 +93,14 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         var id: UUID? {
             if case .request(_, let id, _, _, _) = self { return id }
             return nil
+        }
+
+        var identifier: NSUserInterfaceItemIdentifier {
+            switch self {
+            case .group: .init("group")
+            case .request(_, _, _, _, nil): .init("change")
+            case .request: .init("request")
+            }
         }
     }
 
@@ -154,9 +162,21 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     private func update(_ entries: [Row], selected: Int?) {
         updating = true
         defer { updating = false }
+        let previous = rows
         rows = entries
-        reloadData()
+        let sameLayout = previous.map(\.identifier) == entries.map(\.identifier)
+        if sameLayout {
+            // Update rows in place so a checkbox keeps keyboard focus when it is toggled.
+            let changed = IndexSet(entries.indices.filter { previous[$0] != entries[$0] })
+            for row in changed {
+                (view(atColumn: 0, row: row, makeIfNecessary: false) as? ReviewWorkspaceCell)?.display(entries[row])
+            }
+            if !changed.isEmpty { noteHeightOfRows(withIndexesChanged: changed) }
+        } else {
+            reloadData()
+        }
         if let selected, let row = rows.firstIndex(where: { $0.index == selected }) {
+            guard !sameLayout || row != selectedRow else { return }
             selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             scrollRowToVisible(row)
         } else {
@@ -195,64 +215,85 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-        let cell = NSTableCellView()
-        func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
-            let field = NSTextField(labelWithString: text)
-            field.font = .systemFont(ofSize: size, weight: weight)
-            field.lineBreakMode = .byTruncatingTail
-            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            return field
-        }
+        let entry = rows[row]
+        let cell =
+            tableView.makeView(withIdentifier: entry.identifier, owner: self) as? ReviewWorkspaceCell
+            ?? ReviewWorkspaceCell(entry, target: self, action: #selector(toggle(_:)))
+        cell.display(entry)
+        return cell
+    }
+}
+
+private final class ReviewWorkspaceCell: NSTableCellView {
+    private let primary = NSTextField(labelWithString: "")
+    private let secondary = NSTextField(labelWithString: "")
+    private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+
+    init(_ row: ReviewWorkspaceList.Row, target: AnyObject, action: Selector) {
+        super.init(frame: .zero)
+        identifier = row.identifier
+        textField = primary
         let stack = NSStackView()
         stack.spacing = ReaderChrome.gap
         stack.distribution = .fill
-        switch rows[row] {
-        case .group(let path):
-            let field = label(path, size: 12, weight: .semibold)
-            field.lineBreakMode = .byTruncatingMiddle
-            field.textColor = .secondaryLabelColor
-            stack.addArrangedSubview(field)
-            cell.toolTip = path
-            cell.textField = field
-        case .request(_, let id, let title, let detail, let checked):
-            if let checked {
-                let button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
-                button.setAccessibilityLabel(title)
-                button.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
-                button.state = checked ? .on : .off
-                button.setContentHuggingPriority(.required, for: .horizontal)
-                stack.addArrangedSubview(button)
+        for field in [primary, secondary] {
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        secondary.textColor = .secondaryLabelColor
+        secondary.font = .systemFont(ofSize: 12)
+        switch row {
+        case .group:
+            primary.font = .systemFont(ofSize: 12, weight: .semibold)
+            primary.lineBreakMode = .byTruncatingMiddle
+            primary.textColor = .secondaryLabelColor
+            stack.addArrangedSubview(primary)
+        case .request(_, _, _, _, let checked):
+            if checked != nil {
+                checkbox.target = target
+                checkbox.action = action
+                checkbox.setContentHuggingPriority(.required, for: .horizontal)
+                stack.addArrangedSubview(checkbox)
             }
-            let primary = label(title, size: NSFont.systemFontSize, weight: .medium)
-            let secondary = label(detail, size: 12)
-            secondary.textColor = .secondaryLabelColor
+            primary.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            let lines = NSStackView(views: [primary, secondary])
+            lines.orientation = .vertical
+            lines.alignment = .leading
+            lines.spacing = 2
             for field in [primary, secondary] {
                 field.usesSingleLineMode = false
                 field.cell?.wraps = true
                 field.lineBreakMode = .byWordWrapping
                 field.cell?.truncatesLastVisibleLine = true
                 field.maximumNumberOfLines = 2
-            }
-            let lines = NSStackView(views: [primary, secondary])
-            lines.orientation = .vertical
-            lines.alignment = .leading
-            for field in [primary, secondary] {
                 field.widthAnchor.constraint(equalTo: lines.widthAnchor).isActive = true
             }
-            lines.spacing = 2
             stack.addArrangedSubview(lines)
-            cell.textField = primary
-            cell.toolTip = title + "\n" + detail
-            cell.setAccessibilityLabel(title + " · " + detail)
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(stack)
+        addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 3),
-            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -3),
-            stack.topAnchor.constraint(equalTo: cell.topAnchor, constant: 5),
-            stack.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -5),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
         ])
-        return cell
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func display(_ row: ReviewWorkspaceList.Row) {
+        switch row {
+        case .group(let path):
+            primary.stringValue = path
+            toolTip = path
+        case .request(_, let id, let title, let detail, let checked):
+            checkbox.setAccessibilityLabel(title)
+            checkbox.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
+            checkbox.state = checked == true ? .on : .off
+            primary.stringValue = title
+            secondary.stringValue = detail
+            toolTip = title + "\n" + detail
+            setAccessibilityLabel(title + " · " + detail)
+        }
     }
 }

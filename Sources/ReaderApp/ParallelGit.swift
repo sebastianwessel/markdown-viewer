@@ -51,7 +51,6 @@
             [.baseVersion] + zip(stages, results).compactMap { $1.conflict ? nil : $0 }
         }
 
-        var independentConflict: Bool { results.prefix(2).contains(where: \.conflict) }
         var orderDependent: Bool {
             guard results.count == 4 else { return false }
             let x = results[2]

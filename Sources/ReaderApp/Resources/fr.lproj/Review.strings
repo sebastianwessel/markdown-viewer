@@ -1,5 +1,4 @@
 "Annotations" = "Annotations";
-"No annotations" = "Aucune annotation";
 "Passage unavailable" = "Passage indisponible";
 "Add Comment…" = "Ajouter un commentaire…";
 "Edit Comment…" = "Modifier le commentaire…";
@@ -20,7 +19,7 @@
 "Change" = "Modification";
 "Preserve" = "À conserver";
 "Comment type" = "Type de commentaire";
-"For your eyes only. Excluded from reviews." = "Visible par vous seul. Exclue des révisions.";
+"For your eyes only. Excluded from reviews." = "Vous seul voyez cette note. Elle disparaît à la fermeture de l’app.";
 "Ask for clarification in your review." = "Demandez une précision dans votre révision.";
 "Describe the change you want to see." = "Décrivez la modification souhaitée.";
 "Explain what should stay as it is." = "Expliquez ce qui doit rester tel quel.";
@@ -41,4 +40,5 @@
 "Finding open requests…" = "Recherche des demandes ouvertes…";
 "No other open requests in this folder." = "Aucune autre demande ouverte dans ce dossier.";
 "prepareHelp" = "Sélectionnez les commentaires ouverts à transmettre.";
-"historyHelp" = "Comparez les fichiers avec une révision transmise pour voir les demandes traitées.";
+"historyHelp" = "Comparer avec un envoi de cette session.";
+"Import Earlier Private Notes" = "Importer les anciennes notes privées";

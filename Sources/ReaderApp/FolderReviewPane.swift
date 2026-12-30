@@ -26,10 +26,7 @@ struct FolderReviewPane: InspectorAppearance {
             }
             if let snapshot = model.snapshot {
                 if let index = model.issues.firstIndex(where: { $0.id == model.selection }) {
-                    FolderReviewDetail(
-                        model: model, item: model.issues[index], index: index,
-                        status: snapshot.team.status(for: model.issues[index])
-                    )
+                    FolderReviewDetail(model: model, item: model.issues[index], index: index)
                 } else {
                     overview(snapshot)
                 }
@@ -50,11 +47,13 @@ struct FolderReviewPane: InspectorAppearance {
         .environment(\.colorScheme, model.dark ? .dark : .light)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onExitCommand(perform: model.exitCurrentLevel)
+        .sheet(item: $model.questionDraft) { draft in
+            FolderQuestionSheet(model: model, draft: draft)
+        }
     }
 
     @ViewBuilder private func overview(_ snapshot: KnowledgeIndex) -> some View {
         let groups = model.results.sections
-        let questions = model.questions
         HStack(spacing: ReaderChrome.gap) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: model.title)
@@ -85,7 +84,7 @@ struct FolderReviewPane: InspectorAppearance {
                     integritySummary(focus)
                 }
                 if model.filter == .all && model.query.isEmpty {
-                    summary(groups, team: snapshot.team.count)
+                    summary(groups)
                 }
                 if model.canReset && model.filter != .integrity {
                     Button(knowledgeString("reset"), systemImage: "eye") { model.reset() }
@@ -94,13 +93,11 @@ struct FolderReviewPane: InspectorAppearance {
                 ForEach(FolderReview.Group.allCases, id: \.self) { group in
                     if let items = groups[group] {
                         section(
-                            group, items, team: snapshot.team,
+                            group, items,
                             expandable: groups.count > 1 && model.query.isEmpty && model.filter != .integrity)
                     }
                 }
-                if !questions.isEmpty {
-                    questionList(questions)
-                } else if groups.isEmpty, model.filter == .integrity && model.query.isEmpty {
+                if groups.isEmpty, model.filter == .integrity && model.query.isEmpty {
                     if !model.checking, model.checkedChanges == nil {
                         Text(passageString("updated")).foregroundStyle(detail)
                     }
@@ -117,14 +114,11 @@ struct FolderReviewPane: InspectorAppearance {
         }
         .scrollPosition(id: $scrollID, anchor: .top)
         .onAppear { scrollID = model.position }
-        .onChange(of: snapshot.generation) { _, _ in
-            if model.filter == .team, let position = model.position { scrollID = position }
-        }
         .onChange(of: model.filter) { _, _ in scrollID = model.position }
         .onChange(of: scrollID) { _, value in model.position = value }
     }
 
-    @ViewBuilder private func summary(_ groups: [FolderReview.Group: [KnowledgeIndex.Issue]], team: Int) -> some View {
+    @ViewBuilder private func summary(_ groups: [FolderReview.Group: [KnowledgeIndex.Issue]]) -> some View {
         Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
             .fixedSize(horizontal: false, vertical: true)
         // The group headings and filter already provide these actions. In
@@ -140,9 +134,6 @@ struct FolderReviewPane: InspectorAppearance {
                     if let items = groups[group], let first = items.first {
                         category(group.filter, count: items.count, symbol: group.symbol, color: first.kind.tint)
                     }
-                }
-                if team > 0 {
-                    category(.team, count: team, symbol: "person.2", color: .accentColor)
                 }
             }.padding(.vertical, 4).frame(minWidth: 2 * tile + gap)
             Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
@@ -202,8 +193,8 @@ struct FolderReviewPane: InspectorAppearance {
 
     @ViewBuilder private func integritySummary(_ focus: FolderIntegrity) -> some View {
         let report = focus.report
-        let files = report.unchecked.filter { $0.pathComponents.starts(with: model.root.pathComponents) }
-            .map { $0.pathComponents.dropFirst(model.root.pathComponents.count).joined(separator: "/") }
+        let files = report.unchecked.filter { $0.isWithin(model.root) }
+            .map { $0.path(below: model.root) }
         if focus.needsOutgoingRefresh {
             Label(knowledgeString("reviewOutgoingAgain"), systemImage: "arrow.clockwise")
                 .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
@@ -226,7 +217,7 @@ struct FolderReviewPane: InspectorAppearance {
     }
 
     @ViewBuilder private func section(
-        _ group: FolderReview.Group, _ items: [KnowledgeIndex.Issue], team: TeamQuestions, expandable: Bool
+        _ group: FolderReview.Group, _ items: [KnowledgeIndex.Issue], expandable: Bool
     ) -> some View {
         let caption = knowledgeString(group.rawValue)
         let open = !expandable || model.expandedGroups.contains(group)
@@ -258,19 +249,8 @@ struct FolderReviewPane: InspectorAppearance {
         }
         if open {
             ForEach(items) { issue in
-                row(issue, status: team.status(for: issue) ?? model.inlineStatus(for: issue))
+                row(issue, status: model.inlineStatus(for: issue))
             }
-        }
-    }
-
-    @ViewBuilder private func questionList(_ questions: [TeamQuestion]) -> some View {
-        Text(verbatim: maintenanceString("folderQuestions") + " · " + String(questions.count))
-            .font(.headline).accessibilityAddTraits(.isHeader)
-        Text(verbatim: maintenanceString("saved")).font(.callout).foregroundStyle(detail)
-        ForEach(questions) { question in
-            TeamQuestionRow(item: question, canShare: model.authorized && !model.checking) {
-                model.openQuestion(question)
-            }.id(question.id)
         }
     }
 
@@ -288,8 +268,6 @@ struct FolderReviewPane: InspectorAppearance {
                     if let first = model.issues.first {
                         model.selection = first.id
                         scrollID = first.id
-                    } else if let first = model.questions.first {
-                        model.openQuestion(first)
                     }
                 }
             let filters = Menu {
@@ -298,7 +276,6 @@ struct FolderReviewPane: InspectorAppearance {
                         if model.filter == filter
                             || (filter != .changes || !model.changed.isEmpty)
                                 && (filter != .integrity || model.checkedChanges != nil)
-                                && (filter != .team || model.snapshot?.team.isEmpty == false)
                                 && (filter != .clarification || model.snapshot?.fixes.isEmpty == false)
                         {
                             Text(verbatim: model.title(for: filter)).tag(filter)
@@ -475,5 +452,56 @@ extension KnowledgeIndex.Kind {
         case .task: "checklist"
         case .topic: "point.3.connected.trianglepath.dotted"
         }
+    }
+}
+
+private struct FolderQuestionSheet: View {
+    @ObservedObject var model: FolderReview
+    let draft: FolderReview.QuestionDraft
+    @State private var text: String
+    @State private var composing = false
+    @State private var focused = true
+    @State private var saving = false
+    @State private var failed = false
+
+    init(model: FolderReview, draft: FolderReview.QuestionDraft) {
+        self.model = model
+        self.draft = draft
+        _text = State(initialValue: draft.question.suggestedQuestion(for: draft.issue) ?? "")
+    }
+
+    var body: some View {
+        let current = model.isSelected(draft.issue)
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        VStack(alignment: .leading, spacing: 12) {
+            Label(maintenanceString("privateHint", model.path(draft.issue.source)), systemImage: "lock")
+                .lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary)
+            MarkdownComposer(text: $text, label: reviewString("Question"), focused: $focused, composing: $composing)
+                .frame(minHeight: 150).disabled(saving)
+            if saving {
+                ReviewActivityLine(maintenanceString("savingPrivate"))
+            } else if model.checking {
+                ReviewActivityLine(relatedString("localProgress"))
+            } else if failed || !current {
+                ReviewWarning(message: passageString("changed"))
+            }
+            HStack {
+                Spacer()
+                Button(reviewString("Cancel")) { model.questionDraft = nil }
+                    .keyboardShortcut(.cancelAction).disabled(saving)
+                Button(maintenanceString("savePrivate")) {
+                    saving = true
+                    Task { [text] in
+                        failed = !(await model.saveQuestion(draft, text: text))
+                        saving = false
+                    }
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                .disabled(saving || composing || model.checking || !current || empty)
+            }
+        }
+        .padding(18)
+        .frame(minWidth: 380, idealWidth: 490, idealHeight: 310)
+        .interactiveDismissDisabled(saving)
     }
 }

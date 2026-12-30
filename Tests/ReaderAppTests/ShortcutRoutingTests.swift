@@ -273,6 +273,24 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertNil(empty.activeAssistant)
     }
 
+    func testShortcutsLeaveCommentsAndItsInspectorAlone() throws {
+        let controller = try reader()
+        defer { controller.close() }
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let inspector = try XCTUnwrap(split.splitViewItems.last)
+        controller.showWorkspace(.comments)
+        XCTAssertEqual(controller.workspaceDestination, .comments)
+        XCTAssertTrue(inspector.isCollapsed)
+        for action in [ReaderShortcutAction.outline, .ask("Hello"), .summarize] {
+            XCTAssertFalse(Application.routeShortcut(action, in: controller.window))
+        }
+        XCTAssertTrue(inspector.isCollapsed)
+        XCTAssertNil(controller.activeAssistant)
+        controller.showWorkspace(.work)
+        XCTAssertTrue(Application.routeShortcut(.outline, in: controller.window))
+        XCTAssertFalse(inspector.isCollapsed)
+    }
+
     func testReaderWithOpenSheetRejectsShortcuts() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
         let controller = try reader()

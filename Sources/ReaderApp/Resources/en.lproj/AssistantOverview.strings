@@ -35,7 +35,6 @@
 "loading" = "Checking text locally…";
 "reply" = "Reply";
 "actions" = "More actions";
-"fileEdits" = "Review %ld edits…";
 "position" = "%ld of %ld";
 "unreview" = "Mark unreviewed";
 "lessDetail" = "Hide wording";

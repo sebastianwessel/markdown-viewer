@@ -17,7 +17,8 @@ struct ReaderLaunchWorkspace {
     func shouldShowFirstSteps(recentDocuments: [URL]) -> Bool {
         !defaults.bool(forKey: "ReaderHasOpenedWindow") && !hasSavedRoot && recentDocuments.isEmpty
             && defaults.object(forKey: "NSWindow Frame Reader") == nil
-            && defaults.object(forKey: "ReaderTheme") == nil && defaults.object(forKey: "ReaderTextSize") == nil
+            && defaults.object(forKey: ReadingPreferences.themeKey) == nil
+            && defaults.object(forKey: ReadingPreferences.textSizeKey) == nil
     }
 
     func recordLaunch() {
@@ -34,7 +35,7 @@ struct ReaderLaunchWorkspace {
     func remember(_ reader: ReaderWindow) {
         guard let folder = reader.treeRoot else { return }
         if let opened = reader.openedProjectRoot, reader.projectAccessCurrent,
-            folder.pathComponents.starts(with: opened.pathComponents)
+            folder.isWithin(opened)
         {
             // Search and review tabs may be rooted at a nested checkout.
             remember(opened, authorizedBy: reader.projectIdentity)

@@ -535,6 +535,260 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertNotNil(mapped.anchor)
     }
 
+    func testRefreshKeepsTheComparisonMountedAndMapsThePassageAfterASave() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Long.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 410))
+        var delivered = 0
+        session.onChangedFiles = { if $0 != nil { delivered += 1 } }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        let id = try XCTUnwrap(session.summaryInput?.id)
+        let current = session.focusedReader
+        let quote = "Additional step 7"
+        let selection = (current.textView.string as NSString).range(of: quote)
+        current.textView.setSelectedRange(selection)
+        current.revealRange(selection)
+        XCTAssertTrue(window.makeFirstResponder(current.textView))
+        let y = current.contentView.bounds.minY
+        XCTAssertGreaterThan(y, 0)
+
+        session.refresh(for: url, restore: .init(url: url, viewport: current.contentView.bounds.origin), root: root)
+        XCTAssertTrue(session.isLoading)
+        XCTAssertTrue(session.isReady, "The comparison stays visible while checking")
+        XCTAssertTrue(session.focusedReader === current)
+        try await waitForLoad(session)
+        XCTAssertEqual(session.summaryInput?.id, id)
+        XCTAssertEqual(current.textView.selectedRange(), selection)
+        XCTAssertEqual(current.contentView.bounds.minY, y, accuracy: 1)
+        XCTAssertTrue(window.firstResponder === current.textView)
+        XCTAssertNil(visibleLabel("comparison.loading", in: session.view))
+        XCTAssertEqual(delivered, 2)
+
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        try Data(saved.replacingOccurrences(of: "# Start\n", with: "# Start\n\nA new introduction.\n").utf8)
+            .write(to: url)
+        session.refresh(for: url, restore: .init(url: url, viewport: current.contentView.bounds.origin), root: root)
+        XCTAssertTrue(session.isReady)
+        try await waitForLoad(session)
+        XCTAssertNotEqual(session.summaryInput?.id, id)
+        XCTAssertTrue(current.textView.string.contains("A new introduction."))
+        let moved = (current.textView.string as NSString).range(of: quote)
+        XCTAssertNotEqual(moved, selection)
+        XCTAssertEqual(current.textView.selectedRange(), moved)
+        let line = try XCTUnwrap(current.verticalPosition(for: moved))
+        XCTAssertTrue(current.documentVisibleRect.minY...current.documentVisibleRect.maxY ~= line)
+
+        // An unsaved comment keeps the version it belongs to.
+        try Data((saved + "\nLater.\n").utf8).write(to: url)
+        session.canLeaveRevision = { false }
+        let commented = session.summaryInput?.id
+        session.refresh(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertEqual(session.summaryInput?.id, commented)
+        session.canLeaveRevision = nil
+
+        try FileManager.default.moveItem(
+            at: root.appendingPathComponent(".git"), to: root.appendingPathComponent("moved"))
+        session.refresh(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertFalse(session.isReady)
+        XCTAssertNotNil(visibleLabel("comparison.unavailable", in: session.view))
+    }
+
+    func testReviewRegressionRefreshRespectsBusyStateAfterProbe() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        var delivered = 0
+        session.onChangedFiles = { _ in delivered += 1 }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertEqual(delivered, 1)
+        let revision = try XCTUnwrap(session.summaryInput?.id)
+        try Data("# Current First\n\nSaved elsewhere".utf8).write(to: url)
+        var busy = false
+        session.refreshIfSourceChanged { !busy }
+        for _ in 0..<200 where !session.isLoading { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(session.isLoading)
+        XCTAssertEqual(session.summaryInput?.id, revision)
+        busy = true
+        try await waitForLoad(session)
+        XCTAssertEqual(session.summaryInput?.id, revision, "Automatic refresh must respect newly opened conversations")
+        XCTAssertEqual(delivered, 1)
+        busy = false
+        session.resumeDeferredRefresh()
+        for _ in 0..<200 where delivered < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 2)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
+
+        // The window can also become key with a composer already open.
+        try Data("# Current First\n\nNext external save".utf8).write(to: url)
+        busy = true
+        session.refreshIfSourceChanged { !busy }
+        XCTAssertFalse(session.isLoading)
+        busy = false
+        session.resumeDeferredRefresh()
+        for _ in 0..<200 where delivered < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 3)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Next external save"))
+    }
+
+    func testPendingTimelineChoiceWinsOverAutomaticRefresh() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        for _ in 0..<200 where !session.timeline.available { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(session.timeline.available)
+        try Data("# New external text".utf8).write(to: url)
+        session.refresh(for: url, root: root, automatic: { true })
+        session.timeline.select(0)
+        XCTAssertTrue(session.timeline.selectingRevision)
+        try await waitForLoad(session)
+        for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(session.timeline.selectedIndex, 0)
+        XCTAssertTrue(session.isHistorical)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Original text"))
+
+        // Returning to the latest slot must use the external save, not the
+        // working bytes cached when Compare was opened.
+        session.timeline.select(session.timeline.count - 1)
+        for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(session.isHistorical)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("New external text"))
+        XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: url))
+    }
+
+    func testReturningFromHistoryReloadsExternalSavesAndRespectsOpenDiscussion() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        for _ in 0..<200 where !session.timeline.available { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(session.timeline.available)
+        func select(_ slot: Int, blockAfterRequest: Bool = false) async throws {
+            session.timeline.canChange = { true }
+            session.timeline.select(slot)
+            if blockAfterRequest { session.timeline.canChange = { false } }
+            for _ in 0..<200 where session.timeline.selectingRevision { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertFalse(session.timeline.selectingRevision)
+        }
+        try await select(0)
+        XCTAssertTrue(session.isHistorical)
+        let saved = Data("# Saved while viewing history".utf8)
+        try saved.write(to: url)
+        try await select(session.timeline.count - 1, blockAfterRequest: true)
+        XCTAssertEqual(session.timeline.selectedIndex, 0)
+        XCTAssertTrue(session.isHistorical)
+        try await select(session.timeline.count - 1)
+        XCTAssertFalse(session.isHistorical)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, saved)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved while viewing history"))
+
+        // A revert removes the working slot. Returning to the latest version
+        // must still succeed, without selecting a vanished index.
+        let committed = try XCTUnwrap(session.summaryInput?.snapshot.old)
+        try await select(0)
+        try committed.write(to: url)
+        try await select(session.timeline.count - 1)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, committed)
+        XCTAssertFalse(session.timeline.available)
+        XCTAssertNil(session.timeline.bar.superview)
+    }
+
+    func testDiscussionProtectsMountedComparisonWhenGitBecomesUnavailable() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        let revision = try XCTUnwrap(session.summaryInput?.id)
+        let text = session.focusedReader.textView.string
+        try FileManager.default.moveItem(
+            at: root.appendingPathComponent(".git"), to: root.appendingPathComponent("backup"))
+        var allowed = true
+        session.refresh(for: url, root: root, automatic: { allowed })
+        allowed = false
+        try await waitForLoad(session)
+        XCTAssertTrue(session.isReady)
+        XCTAssertEqual(session.summaryInput?.id, revision)
+        XCTAssertEqual(session.focusedReader.textView.string, text)
+    }
+
+    func testReturningToTheAppReloadsOnlyAfterAnExternalSaveOrCommit() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let session = DocumentReviewSession(reader: ReaderView(), footer: ComparisonFooter())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        var delivered = 0
+        session.onChangedFiles = { _ in delivered += 1 }
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertEqual(delivered, 1)
+        session.refreshIfSourceChanged { true }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(delivered, 1)
+        try Data("# Current First\n\nSaved elsewhere".utf8).write(to: url)
+        // An open Assistant or comment keeps the revision it was started on.
+        var busy = true
+        session.refreshIfSourceChanged { !busy }
+        var asked = 0
+        session.refreshIfSourceChanged {
+            asked += 1
+            return asked == 1
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(delivered, 1)
+        XCTAssertEqual(asked, 2)
+        busy = false
+        session.refreshIfSourceChanged { !busy }
+        for _ in 0..<200 where delivered < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 2)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
+        let base = session.summaryInput?.snapshot.baseCommit
+        let git = GitInspection()
+        let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        _ = try git.run(identity + ["commit", "-qam", "external"], in: root)
+        session.refreshIfSourceChanged { true }
+        for _ in 0..<200 where delivered < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(delivered, 3)
+        // A clean file shows the change that was just committed.
+        let shown = try XCTUnwrap(session.summaryInput?.snapshot)
+        XCTAssertEqual(shown.currentCommit, try GitInspection().timelineSource(url).head)
+        XCTAssertEqual(shown.baseCommit, base)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Saved elsewhere"))
+        session.refreshIfSourceChanged { true }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(delivered, 3)
+    }
+
     func testStaleAndCancelledComparisonEntriesNeverReplaySelections() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

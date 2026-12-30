@@ -148,13 +148,10 @@
         func testAccountChangeRejectsStalePreviewAndKeepsChoicesPrivate() async throws {
             let fixture = try MergeDeliveryTests.Fixture(atlas: true)
             defer { try? FileManager.default.removeItem(at: fixture.folder) }
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
             let pull = try XCTUnwrap(fixture.pull)
             func load() async throws -> MergeReview {
                 let review = MergeReview(
-                    pull: pull, root: fixture.root, grant: fixture.root, defaults: defaults,
+                    pull: pull, root: fixture.root, grant: fixture.root,
                     delivery: fixture.delivery())
                 review.start(explicit: true)
                 try await wait { review.activity == nil }
@@ -179,21 +176,18 @@
             XCTAssertEqual(other.outstanding.first?.id, decision.id)
             fixture.account = original
             let resumed = try await load()
-            XCTAssertEqual(resumed.choices[decision.id], decision.team)
+            XCTAssertTrue(resumed.choices.isEmpty)
             XCTAssertNil(resumed.candidate)
             XCTAssertFalse(resumed.canSend)
             XCTAssertTrue(fixture.submitted.isEmpty)
         }
 
-        func testReopeningRestoresPrivateTextOnlyAfterVerifyingScopeAccountAndRevisions() async throws {
+        func testRefreshRestoresPrivateTextOnlyAfterVerifyingScopeAccountAndRevisions() async throws {
             let fixture = try MergeDeliveryTests.Fixture(atlas: true)
             defer { try? FileManager.default.removeItem(at: fixture.folder) }
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
             let pull = try XCTUnwrap(fixture.pull)
             let review = MergeReview(
-                pull: pull, root: fixture.root, grant: fixture.root, defaults: defaults, delivery: fixture.delivery())
+                pull: pull, root: fixture.root, grant: fixture.root, delivery: fixture.delivery())
             XCTAssertTrue(review.matchesScope(root: fixture.root, grant: fixture.root))
             XCTAssertFalse(review.matchesScope(root: fixture.root, grant: nil))
             XCTAssertFalse(
@@ -238,11 +232,8 @@
             defer { try? FileManager.default.removeItem(at: fixture.folder) }
             let pull = try XCTUnwrap(fixture.pull)
             let file = fixture.root.appendingPathComponent("operations/rollback.md")
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
             let review = MergeReview(
-                pull: pull, root: fixture.root, grant: fixture.root, defaults: defaults, delivery: fixture.delivery())
+                pull: pull, root: fixture.root, grant: fixture.root, delivery: fixture.delivery())
             review.start(explicit: true)
             try await wait { review.activity == nil }
             let conflict = try XCTUnwrap(review.outstanding.first)
@@ -260,8 +251,6 @@
             let window = try XCTUnwrap(owner.window)
             let tab = try XCTUnwrap(sibling.window)
             for reader in [owner, sibling] {
-                reader.localReview.cancel()
-                reader.localReview.ready = { false }
                 reader.window?.setFrameAutosaveName("")
                 reader.window?.setContentSize(NSSize(width: 1280, height: 800))
             }
@@ -307,9 +296,6 @@
             let pull = try XCTUnwrap(fixture.pull)
             let file = fixture.root.appendingPathComponent("operations/rollback.md")
             let bytes = try Data(contentsOf: file)
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
             let source = GitComparisonBranch(
                 ref: "refs/pull/42/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
             let target = GitComparisonBranch(
@@ -319,7 +305,7 @@
                 context: GitComparisonOptions(root: fixture.root, source: nil, branches: []))
             let report = PullReviewReport(pull: pull, input: .init(id: UUID(), snapshot: snapshot))
             let review = MergeReview(
-                pull: pull, root: fixture.root, grant: fixture.root, defaults: defaults, delivery: fixture.delivery())
+                pull: pull, root: fixture.root, grant: fixture.root, delivery: fixture.delivery())
             report.merge = review
             var inspected: EvidencePages?
             review.inspect = { pages in inspected = pages }

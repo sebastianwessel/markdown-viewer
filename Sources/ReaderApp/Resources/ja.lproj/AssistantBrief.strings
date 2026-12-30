@@ -15,3 +15,11 @@
 "openCount" = "未確認 %ld 件";
 "nextOpen" = "次の未確認項目";
 "finished" = "このレビューに未確認の指摘はありません。編集後にもう一度文章を確認してください。";
+"handled" = "確認済み";
+"skip" = "後で確認";
+"previousOpen" = "前の未確認項目";
+"recheck" = "再確認";
+"keepDraft" = "ソースが変更されました。再確認する前にメッセージをコピーして消去してください。";
+"commentSaved" = "終了までコメントを保持";
+"resumeReply" = "返信を続ける";
+"draftOpened" = "下書きを開きました";

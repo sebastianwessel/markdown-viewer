@@ -7,7 +7,7 @@ func relatedString(_ key: String, _ arguments: CVarArg...) -> String {
 
 /// An ephemeral index for one explicit search. Paths and file identities never come from the model.
 struct AssistantProjectSearch: Sendable {
-    struct Match: Identifiable, Sendable {
+    struct Match: Identifiable, Equatable, Sendable {
         let id: URL
         let bytes: Data
         let excerpt: String
@@ -21,10 +21,12 @@ struct AssistantProjectSearch: Sendable {
 
     let checkout: URL?
     let topic: String
+    private let localTopic: String
     let matches: [Match]
     let semantic: Bool
     let coverage: KnowledgeCoverage
     let sampled: Bool
+    let availableBytes: Int
     var partial: Bool { coverage.partial || sampled }
 
     static func inventory(_ root: URL, limitingTo links: [URL]? = nil) throws -> Set<String>? {
@@ -73,39 +75,67 @@ struct AssistantProjectSearch: Sendable {
         }
     }
 
-    static func scan(_ context: AssistantRelatedContext, focus: String?, limit: Int = 512, evidence: [String] = [])
-        throws -> Self
-    {
+    static func scan(
+        _ context: AssistantRelatedContext, focus: String?, limit: Int = .max, evidence: [String] = [],
+        embeddingProvider: LocalEmbeddingProvider = .apple
+    ) throws -> Self {
         let checkout = GitInspection.root(containing: context.root)
         let index = try RelatedPassageIndex.scan(
-            context, focus: focus, limit: limit, forAssistant: true, evidence: evidence)
+            context, focus: focus, limit: limit, forAssistant: true, evidence: evidence,
+            embeddingProvider: embeddingProvider)
         let matches = index.matches.map { passage in
             Match(
-                id: passage.url, bytes: passage.bytes, excerpt: String(passage.quote.prefix(320)),
+                id: passage.url, bytes: passage.bytes, excerpt: passage.quote,
                 score: Double(passage.score), suggested: passage.score >= 8 && passage.reason != .ambiguous)
         }
+        let topic = topicExcerpt(focus ?? context.source)
         return Self(
-            checkout: checkout, topic: String((focus ?? context.source).prefix(600)), matches: matches,
-            semantic: index.semantic, coverage: index.coverage, sampled: index.sampled)
+            checkout: checkout, topic: topic, localTopic: focus ?? topic, matches: matches,
+            semantic: index.semantic, coverage: index.coverage, sampled: index.sampled,
+            availableBytes: context.boundary(allowMermaid: false)?.remaining ?? 0)
+    }
+
+    /// Keep the existing disclosure boundary for the one-time external check.
+    /// A check without a focused passage uses the same excerpt on either device.
+    /// Candidate text is already the precise passage displayed by the chooser.
+    private static func topicExcerpt(_ text: String) -> String {
+        let prefix = text.prefix(600)
+        guard prefix.endIndex != text.endIndex else { return text }
+        var boundary: String.Index?
+        text.enumerateSubstrings(in: text.startIndex..., options: [.bySentences, .substringNotRequired]) {
+            _, range, _, stop in
+            if range.upperBound <= prefix.endIndex {
+                boundary = range.upperBound
+            } else {
+                stop = true
+            }
+        }
+        if let end = boundary ?? prefix.lastIndex(where: \.isNewline),
+            prefix[..<end].contains(where: { !$0.isWhitespace })
+        {
+            return String(prefix[..<end])
+        }
+        return String(prefix)
     }
 
     private static let localBatchSize = 8
 
-    func candidates(local: Bool, selection: Set<URL>) -> [Match] {
+    func candidates(selection: Set<URL>) -> [Match] {
         if !selection.isEmpty { return matches.filter { selection.contains($0.id) } }
-        return Array(matches.lazy.filter { $0.score > 0 }.prefix(local ? Self.localBatchSize : 24))
+        return matches.filter { $0.score > 0 }
     }
 
     /// Keep each on-device prompt within its existing excerpt budget. An explicit
     /// selection can exceed that budget. Remote checks remain one approved request.
     func checks(local: Bool, selection: Set<URL>) throws -> [Check] {
-        guard local, selection.count > Self.localBatchSize else {
-            return [try Check(self, local: local, selection: selection)]
+        let files = candidates(selection: selection)
+        let selected = !selection.isEmpty
+        guard local, files.count > Self.localBatchSize else {
+            return [try Check(self, local: local, files: files, selected: selected)]
         }
-        let files = candidates(local: true, selection: selection)
         return try stride(from: 0, to: files.count, by: Self.localBatchSize).map { offset in
             let batch = files.dropFirst(offset).prefix(Self.localBatchSize)
-            return try Check(self, local: true, selection: Set(batch.map(\.id)))
+            return try Check(self, local: true, files: Array(batch), selected: selected)
         }
     }
 
@@ -136,9 +166,15 @@ struct AssistantProjectSearch: Sendable {
         let checkout: URL?
         let selected: Bool
         init(_ search: AssistantProjectSearch, local: Bool, selection: Set<URL> = []) throws {
-            selected = !selection.isEmpty
+            try self.init(
+                search, local: local, files: search.candidates(selection: selection),
+                selected: !selection.isEmpty)
+        }
+
+        fileprivate init(_ search: AssistantProjectSearch, local: Bool, files: [Match], selected: Bool) throws {
+            self.selected = selected
             checkout = search.checkout
-            candidates = search.candidates(local: local, selection: selection)
+            candidates = files
             struct Excerpt: Encodable {
                 let id: Int
                 let excerpt: String
@@ -149,7 +185,7 @@ struct AssistantProjectSearch: Sendable {
             let data = try encoder.encode(snippets)
             prompt =
                 AssistantLanguage.instruction + " " + relatedString("instructions") + "\n"
-                + String(decoding: try encoder.encode(search.topic), as: UTF8.self)
+                + String(decoding: try encoder.encode(local ? search.localTopic : search.topic), as: UTF8.self)
                 + "\n" + String(decoding: data, as: UTF8.self)
         }
 
@@ -158,14 +194,14 @@ struct AssistantProjectSearch: Sendable {
         }
 
         func suggestions(_ response: String) throws -> [URL: String] {
-            guard response.utf8.count < 32768, let start = response.firstIndex(of: "["),
+            guard let start = response.firstIndex(of: "["),
                 let end = response.lastIndex(of: "]"), start < end
             else { throw CocoaError(.fileReadCorruptFile) }
             let results = try JSONDecoder().decode([Suggestion].self, from: Data(response[start...end].utf8))
             var reasons = [URL: String]()
             for result in results {
                 let reason = result.reason.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard result.id > 0, result.id <= candidates.count, !reason.isEmpty, reason.count <= 280,
+                guard result.id > 0, result.id <= candidates.count, !reason.isEmpty,
                     reason.rangeOfCharacter(from: .controlCharacters) == nil
                 else { continue }
                 let file = candidates[result.id - 1].id

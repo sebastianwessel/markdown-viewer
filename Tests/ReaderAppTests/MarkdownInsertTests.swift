@@ -49,6 +49,13 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(grid.source.markdown, text)
     }
 
+    func testShortTableRowReopensAndLongRowDoesNot() throws {
+        let table = try XCTUnwrap(MarkdownInsertTable.selected("| A | B |\n| - | - |\n| 1 |\n| 2 | 3 |"))
+        XCTAssertEqual(table.cells, [["A", "B"], ["1", ""], ["2", "3"]])
+        XCTAssertNil(MarkdownInsertTable.selected("| A | B |\n| - | - |\n| 1 | 2 | 3 |"))
+        XCTAssertNil(MarkdownInsertTable.selected("| A |\n| - | - |\n| 1 | 2 |"))
+    }
+
     func testTableReflectsAlignmentInExistingAndAddedCells() throws {
         _ = NSApplication.shared
         let text = "| Name | Score |\n| :---: | ---: |\n| A | 8 |"
@@ -153,7 +160,7 @@ final class MarkdownInsertTests: XCTestCase {
         for key in ["Flowchart", "Sequence", "State"] {
             let source = insertString(key + " Example")
             let markdown = try XCTUnwrap(MarkdownInsertDiagram.markdown(source))
-            XCTAssertEqual(MarkdownInsertDiagram.selected(markdown), source)
+            XCTAssertEqual(EditableFence(markdown)?.body, source)
             let preview = MarkdownInsertPreview.diagram(source, appearance: NSApp.effectiveAppearance)
             XCTAssertNotNil(preview.image)
             XCTAssertNil(preview.diagnostic)
@@ -225,7 +232,7 @@ final class MarkdownInsertTests: XCTestCase {
     func testNarrowEditorKeepsInsertionControlsAndConfirmationVisible() async throws {
         _ = NSApplication.shared
         let available = NSSize(width: 520, height: 340)
-        for kind in [MarkdownInsertController.Kind.link, .image, .table, .mermaid] {
+        for kind in [MarkdownInsertController.Kind.link, .image, .table, .mermaid, .codeBlock] {
             let sheet = InsertSheet(kind, url: nil, selection: "", available: available)
             defer { sheet.panel.orderOut(nil) }
             await sheet.rendering?.value
@@ -260,26 +267,37 @@ final class MarkdownInsertTests: XCTestCase {
                 let fields = try XCTUnwrap(grid.firstField?.superview).subviews.compactMap { $0 as? NSTextField }
                 XCTAssertEqual(fields.count, 9)
                 XCTAssertLessThanOrEqual(fields[2].frame.maxX, grid.scroll.contentSize.width)
+            case .codeBlock:
+                let field = try XCTUnwrap(sheet.code.enclosingScrollView)
+                let form = try XCTUnwrap(field.superview as? NSStackView)
+                XCTAssertEqual(field.bounds.width, form.bounds.width - form.edgeInsets.left - form.edgeInsets.right)
+                XCTAssertNil(sheet.preview.superview)
             case .mermaid:
                 try checkDiagramSplit(sheet, in: root)
             }
         }
     }
 
-    func testSheetGeometryAndSelection() throws {
+    func testSheetGeometryAndSelection() async throws {
         _ = NSApplication.shared
-        for kind: MarkdownInsertController.Kind in [.mermaid, .link, .image, .table] {
+        for kind: MarkdownInsertController.Kind in [.mermaid, .link, .image, .table, .codeBlock] {
             let sheet = InsertSheet(kind, url: nil, selection: "A title")
+            await sheet.rendering?.value
             let root = try XCTUnwrap(sheet.panel.contentView)
             root.layoutSubtreeIfNeeded()
             XCTAssertTrue(root.bounds.contains(sheet.confirm.convert(sheet.confirm.bounds, to: root)))
             XCTAssertGreaterThanOrEqual(sheet.confirm.bounds.width, sheet.confirm.intrinsicContentSize.width)
-            XCTAssertEqual(sheet.confirm.isEnabled, kind == .mermaid || kind == .table)
+            XCTAssertEqual(sheet.confirm.isEnabled, kind == .mermaid || kind == .table || kind == .codeBlock)
             switch kind {
             case .image, .link:
                 XCTAssertEqual(sheet.label.stringValue, "A title")
                 XCTAssertGreaterThanOrEqual(sheet.address.bounds.width, sheet.address.intrinsicContentSize.width)
                 XCTAssertGreaterThanOrEqual(sheet.label.bounds.width, sheet.label.intrinsicContentSize.width)
+            case .codeBlock:
+                let field = try XCTUnwrap(sheet.code.enclosingScrollView)
+                let form = try XCTUnwrap(field.superview as? NSStackView)
+                XCTAssertEqual(field.bounds.width, form.bounds.width - form.edgeInsets.left - form.edgeInsets.right)
+                XCTAssertNil(sheet.preview.superview)
             case .mermaid:
                 try checkDiagramSplit(sheet, in: root)
             case .table:

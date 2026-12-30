@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import ReaderApp
 
 final class ReaderHistoryTests: XCTestCase {
@@ -19,19 +20,23 @@ final class ReaderHistoryTests: XCTestCase {
         XCTAssertTrue(history.navigate(to: guideTop, leaving: nil) { $0 == guideTop })
         XCTAssertTrue(history.navigate(to: guideSection, leaving: guideTopViewport) { $0 == guideSection })
         XCTAssertTrue(history.navigate(to: setupSection, leaving: examplesViewport) { $0 == setupSection })
-        XCTAssertTrue(history.goBack(leaving: installViewport) {
-            $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: examplesViewport)
-        })
-        XCTAssertTrue(history.goBack(leaving: revisitedExamplesViewport) {
-            $0 == ReaderHistory.Entry(url: self.guide, viewport: guideTopViewport)
-        })
+        XCTAssertTrue(
+            history.goBack(leaving: installViewport) {
+                $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: examplesViewport)
+            })
+        XCTAssertTrue(
+            history.goBack(leaving: revisitedExamplesViewport) {
+                $0 == ReaderHistory.Entry(url: self.guide, viewport: guideTopViewport)
+            })
         XCTAssertFalse(history.canGoBack)
-        XCTAssertTrue(history.goForward(leaving: guideTopViewport) {
-            $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: revisitedExamplesViewport)
-        })
-        XCTAssertTrue(history.goForward(leaving: revisitedExamplesViewport) {
-            $0 == ReaderHistory.Entry(url: self.setup, fragment: "install", viewport: installViewport)
-        })
+        XCTAssertTrue(
+            history.goForward(leaving: guideTopViewport) {
+                $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: revisitedExamplesViewport)
+            })
+        XCTAssertTrue(
+            history.goForward(leaving: revisitedExamplesViewport) {
+                $0 == ReaderHistory.Entry(url: self.setup, fragment: "install", viewport: installViewport)
+            })
         XCTAssertFalse(history.canGoForward)
     }
 
@@ -48,16 +53,18 @@ final class ReaderHistoryTests: XCTestCase {
 
         let current = history.current
         let failedViewport = CGPoint(x: 0, y: 300)
-        XCTAssertFalse(history.navigate(to: .init(url: setup, fragment: "missing"), leaving: failedViewport) { _ in false })
+        XCTAssertFalse(
+            history.navigate(to: .init(url: setup, fragment: "missing"), leaving: failedViewport) { _ in false })
         XCTAssertFalse(history.goBack(leaving: failedViewport) { _ in false })
         XCTAssertFalse(history.goForward(leaving: failedViewport) { _ in false })
         XCTAssertEqual(history.current, current)
         XCTAssertTrue(history.canGoBack)
         XCTAssertTrue(history.canGoForward)
         XCTAssertTrue(history.goForward(leaving: middleViewport) { $0 == end })
-        XCTAssertTrue(history.goBack(leaving: nil) {
-            $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: middleViewport)
-        })
+        XCTAssertTrue(
+            history.goBack(leaving: nil) {
+                $0 == ReaderHistory.Entry(url: self.guide, fragment: "examples", viewport: middleViewport)
+            })
         XCTAssertTrue(history.goBack(leaving: middleViewport) { $0 == start })
     }
 
@@ -71,10 +78,11 @@ final class ReaderHistoryTests: XCTestCase {
         history.goBack(leaving: nil) { _ in true }
 
         let equivalentURL = URL(fileURLWithPath: "/docs/subdirectory/../Guide.md")
-        XCTAssertTrue(history.navigate(to: .init(url: equivalentURL), leaving: nil) { _ in
-            XCTFail("An identical destination should not load again")
-            return false
-        })
+        XCTAssertTrue(
+            history.navigate(to: .init(url: equivalentURL), leaving: nil) { _ in
+                XCTFail("An identical destination should not load again")
+                return false
+            })
         XCTAssertFalse(history.canGoBack)
         XCTAssertTrue(history.canGoForward)
 

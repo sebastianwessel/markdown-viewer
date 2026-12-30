@@ -201,9 +201,7 @@ final class ReaderPassageSheet: NSObject, NSTextViewDelegate {
         issue.stringValue = message
         issue.textColor = .systemRed
         issue.isHidden = false
-        NSAccessibility.post(
-            element: issue, notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        NSAccessibility.announce(message, from: issue)
     }
 
     @objc private func confirmAction() {

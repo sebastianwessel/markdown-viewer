@@ -4,7 +4,7 @@ import ReaderRendering
 /// Sparse passage neighborhoods. Relationships to a seed do not imply
 /// relationships to each other. A shared landing page contributes no votes.
 struct KnowledgeTopics {
-    // A portable discussion accepts one source and up to eight supporting passages.
+    // Keep the primary passage and its supporting evidence together in the review.
     private static let supportingPassages = 8
 
     private struct Entry {

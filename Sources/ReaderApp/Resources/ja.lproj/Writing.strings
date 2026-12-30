@@ -38,6 +38,8 @@
 "bullet" = "箇条書き";
 "numbered" = "番号付きリスト";
 "task" = "タスクリスト";
+"completeTasks" = "選択したタスクを完了にする";
+"reopenTasks" = "選択したタスクを未完了に戻す";
 "completeTask" = "タスクを完了にする";
 "reopenTask" = "タスクを未完了にする";
 "quote" = "引用ブロック";

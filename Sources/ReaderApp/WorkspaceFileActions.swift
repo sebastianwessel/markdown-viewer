@@ -169,14 +169,14 @@ final class WorkspaceFileActions {
 
     static func folderLabel(for file: URL, in root: URL) -> String {
         let parent = file.deletingLastPathComponent()
-        guard parent.pathComponents.starts(with: root.pathComponents), root.path != "/" else { return parent.path }
+        guard parent.isWithin(root), root.path != "/" else { return parent.path }
         return parent.pathComponents.dropFirst(root.pathComponents.count - 1).joined(separator: "/")
     }
 
     private func fileContext(_ file: WorkspaceFile, in folder: URL, reader: ReaderWindow) async -> String? {
         let location = String(format: title("folder"), Self.folderLabel(for: file.url, in: folder))
         guard let root = reader.knowledgeRoot, let grant = reader.projectIdentity,
-            file.url.pathComponents.starts(with: root.pathComponents)
+            file.url.isWithin(root)
         else { return location }
         var summary: String?
         let checked = await reader.activity.check(knowledgeFixString("checking"), on: reader.comparison.view) {
@@ -262,7 +262,6 @@ final class WorkspaceFileActions {
             for sheet in sheets { sheet.sheetParent?.endSheet(sheet) }
             isMoving = false
         }
-        var cleanupFailed = false
         var original: Data?
         let scopes = Set(readers().compactMap { $0.integrityScope(for: file.url) })
         do {
@@ -278,8 +277,6 @@ final class WorkspaceFileActions {
             }
         } catch ReviewStore.MoveFailure.occupied {
             throw WorkspaceFile.Failure.retainedNotes
-        } catch ReviewStore.MoveFailure.cleanup {
-            cleanupFailed = true
         }
         for scope in scopes {
             if let original {
@@ -292,7 +289,6 @@ final class WorkspaceFileActions {
         }
         for reader in readers() { reader.fileMoved(from: file.url, to: target) }
         if let target { NSDocumentController.shared.noteNewRecentDocumentURL(target) }
-        if cleanupFailed { throw WorkspaceFile.Failure.cleanup }
     }
 }
 

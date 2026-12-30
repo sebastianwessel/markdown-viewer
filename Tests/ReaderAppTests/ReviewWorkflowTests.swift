@@ -46,7 +46,7 @@ final class ReviewWorkflowTests: XCTestCase {
         XCTAssertNil(editor)
     }
 
-    /// Drive the same target/actions as the window toolbar and the passage marker.
+    /// Drive the same target/actions as the Review menu and the passage marker.
     func testAddEditAndReopenCommentOnFormattedSelection() async throws {
         try XCTSkipIf(
             CGSessionCopyCurrentDictionary() == nil, "Presenting AppKit popovers requires a logged-in desktop session.")
@@ -66,15 +66,18 @@ final class ReviewWorkflowTests: XCTestCase {
         let sidebar = try XCTUnwrap(split.splitViewItems.first)
         sidebar.isCollapsed = true
         window.contentView?.layoutSubtreeIfNeeded()
-        let toolbarItem = try XCTUnwrap(window.toolbar?.items.first { $0.label == reviewString("Add Comment") })
-        XCTAssertFalse(toolbarItem.isEnabled)
+        let menu = NSMenu()
+        controller.populateReviewMenu(menu)
+        let command = try XCTUnwrap(menu.item(withTitle: reviewString("Add Comment…")))
+        let review = try XCTUnwrap(controller.review)
+        XCTAssertFalse(review.validateMenuItem(command))
         let passage = (reader.textView.string as NSString).range(of: "ridge 🦊 at dawn")
         reader.textView.setSelectedRange(passage)
-        XCTAssertTrue(toolbarItem.isEnabled)
+        XCTAssertTrue(review.validateMenuItem(command))
         let store = ReviewStore(document: url)
 
-        let action = try XCTUnwrap(toolbarItem.action)
-        XCTAssertTrue(NSApp.sendAction(action, to: toolbarItem.target, from: toolbarItem))
+        let action = try XCTUnwrap(command.action)
+        XCTAssertTrue(NSApp.sendAction(action, to: command.target, from: command))
         let (field, save) = try await composer()
         XCTAssertNil(window.attachedSheet)
         XCTAssertFalse(save.isEnabled)

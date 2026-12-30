@@ -5,6 +5,8 @@ import ReaderRendering
 final class ReadingPreferences: NSObject, NSMenuItemValidation {
     static let shared = ReadingPreferences()
     static let changed = Notification.Name("ReadingPreferences.changed")
+    static let themeKey = "ReaderTheme"
+    static let textSizeKey = "ReaderTextSize"
     let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -34,10 +36,10 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
     }
 
     private var theme: Theme {
-        Theme(rawValue: defaults.string(forKey: "ReaderTheme") ?? "") ?? .system
+        Theme(rawValue: defaults.string(forKey: Self.themeKey) ?? "") ?? .system
     }
     var textSize: ReaderTextSize {
-        ReaderTextSize(rawValue: defaults.integer(forKey: "ReaderTextSize")) ?? .standard
+        ReaderTextSize(rawValue: defaults.integer(forKey: Self.textSizeKey)) ?? .standard
     }
     var sizeChanged: ((ReaderTextSize) -> Void)?
 
@@ -92,7 +94,7 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
     @objc private func chooseTheme(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String, let choice = Theme(rawValue: value) else { return }
         if theme != choice {
-            defaults.set(choice.rawValue, forKey: "ReaderTheme")
+            defaults.set(choice.rawValue, forKey: Self.themeKey)
             applyAppearance()
             NotificationCenter.default.post(name: Self.changed, object: self)
         }
@@ -117,7 +119,7 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
 
     private func setSize(_ size: ReaderTextSize) {
         guard size != textSize else { return }
-        defaults.set(size.rawValue, forKey: "ReaderTextSize")
+        defaults.set(size.rawValue, forKey: Self.textSizeKey)
         sizeChanged?(size)
         NotificationCenter.default.post(name: Self.changed, object: self)
     }

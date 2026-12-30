@@ -1,6 +1,5 @@
 "Outline" = "Outline";
 "Notes" = "Notes";
-"Sidebar view" = "Sidebar view";
 "Show files" = "Show files";
 "All files" = "All files";
 "Changed files" = "Changed files";
@@ -8,7 +7,6 @@
 "No notes yet." = "No notes yet.";
 "Highlight" = "Private Highlight";
 "Heading level %d" = "Heading level %d";
-"Return to reading to edit notes." = "Return to reading to edit notes.";
 "Favorites" = "Favorites";
 "Favorite" = "Favorite";
 "Recents" = "Recents";
@@ -31,7 +29,6 @@
 "Files changed since handoff" = "Files changed since handoff";
 "Preview feedback…" = "Preview feedback…";
 "Resolved" = "Resolved";
-"Select text and press ⇧⌘M to add a note or request a change." = "Select text and press ⇧⌘M to add a note or request a change.";
 "Finish without requests?" = "Finish without requests?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Return a short acknowledgment. No notes or document content will be sent.";
 "Finish Review" = "Finish Review";

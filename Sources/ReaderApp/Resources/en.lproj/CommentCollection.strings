@@ -13,3 +13,4 @@
 "more" = "Comment actions";
 "unavailable" = "Couldn’t load your comments. Check access and refresh.";
 "updateFailed" = "Couldn’t update this comment. Check the latest version and try again.";
+"session" = "This session";

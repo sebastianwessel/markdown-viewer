@@ -20,7 +20,7 @@ private final class ReviewBackground: NSView {
 @MainActor
 final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private let prefersGitHub: Bool
-    var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
+    var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft], Bool) -> Void) -> Void)?
     var onReturnFeedback: ((String) throws -> Void)?
     var onCompare: ((NSWindow, ReviewCheckpoint, ReviewEvidence) -> Void)?
     var onDecision: ((ReviewItem, ReviewDecision) throws -> Void)?
@@ -540,12 +540,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         guard let window, !checking, handoff == nil, !selection.included.isEmpty else { return }
         do {
             try ReviewDraft.validate(selection.selected)
-            onGitHub?(window, selection.selected) { [weak self] delivered in
+            onGitHub?(window, selection.selected) { [weak self] delivered, pending in
                 guard let self, !checking, !delivered.isEmpty else { return }
                 selection.excludeDelivered(delivered)
                 selection.removeStaleRequests()
                 prepare()
-                message(workspaceString("GitHub review sent."))
+                message(pending ? gitHubReviewString("created") : workspaceString("GitHub review sent."))
             }
         } catch {
             selection.removeStaleRequests()
@@ -562,17 +562,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     ) {
         guard handoff == nil else { return }
         if let followUp {
-            do {
-                guard try store.staleRequests(in: followUp).isEmpty else { throw ReviewHint.changed }
-            } catch {
-                loadHistory(preferred: followUp.id)
-                report(ReviewHint.changed)
-                return
+            checkFollowUp(followUp) { owner, _ in
+                do {
+                    try operation()
+                    owner.message(success)
+                } catch { owner.report(error) }
             }
-            do {
-                try operation()
-                message(success)
-            } catch { report(error) }
             return
         }
         guard !checking, !selection.included.isEmpty else { return }
@@ -651,12 +646,11 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         progress.indicate(workspaceString("Checking files…"))
         loading = Task { [weak self, store] in
             let read = Task.detached(priority: .userInitiated) {
-                var unreadable = 0
-                var saved = try store.history { unreadable += 1 }
+                var saved = try store.history()
                 try Task.checkCancellation()
                 let index = saved.firstIndex { $0.id == preferred } ?? 0
                 let rows = saved.isEmpty ? [] : store.verify(&saved[index])
-                return (saved, index, rows, unreadable)
+                return (saved, index, rows)
             }
             let result = await withTaskCancellationHandler(
                 operation: { await read.result }, onCancel: { read.cancel() })
@@ -665,7 +659,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             dates.removeAllItems()
             updateHistoryControls(available: false)
             do {
-                let (saved, index, rows, unreadable) = try result.get()
+                let (saved, index, rows) = try result.get()
                 for row in rows {
                     for source in row.sources.sources {
                         reviewedFiles.insert(selection.root.appendingPathComponent(source.path))
@@ -698,7 +692,6 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                 updateHistoryControls(available: true)
                 for control in [dates, responses, trash] { control.isEnabled = true }
                 showChange(rows.firstIndex(where: { $0.id == request }) ?? unchecked ?? 0)
-                if unreadable > 0 { message(workspaceString("Some reviews could not be loaded.")) }
             } catch {
                 display(workspaceString("Review history unavailable"), error.localizedDescription)
             }
@@ -798,20 +791,52 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         } catch { report(error) }
     }
 
+    /// Recheck the evidence both when opening a follow-up and when sharing
+    /// its preview. Markdown and tracked sources can change independently
+    /// of the session's comments, including while a Save panel is open.
+    private func checkFollowUp(
+        _ snapshot: ReviewCheckpoint, then action: @escaping @MainActor (ReviewWorkspace, Set<UUID>) -> Void
+    ) {
+        guard handoff == nil else { return }
+        let sharing = following
+        let isCurrent: @Sendable () -> Bool = { [store, evidence] in
+            let current = store.verify(snapshot, discover: false)
+            guard !current.isEmpty else { return false }
+            return current.elementsEqual(evidence) {
+                $0.id == $1.id && $0.line == $1.line && $0.fingerprint == $1.fingerprint
+            }
+        }
+        checkSources(isCurrent) { owner, result in
+            guard owner.checking, owner.checkpoint?.id == snapshot.id, sharing == owner.following else { return }
+            // Read the latest comment visibility and review revision after
+            // the asynchronous checks. Never change an approved preview.
+            guard (try? result.get()) == true,
+                let stale = try? owner.store.staleRequests(in: snapshot, evidence: owner.evidence),
+                !sharing || stale.isEmpty
+            else {
+                owner.loadHistory(preferred: snapshot.id)
+                owner.report(ReviewHint.changed)
+                return
+            }
+            action(owner, stale)
+        }
+    }
+
     @objc private func toggleFollowUp() {
-        guard var snapshot = checkpoint, let current else { return }
+        guard let snapshot = checkpoint, let current, handoff == nil else { return }
         if following {
             showChange(current)
             return
         }
+        checkFollowUp(snapshot) { owner, stale in
+            owner.showFollowUp(snapshot, excluding: stale)
+        }
+    }
+
+    private func showFollowUp(_ checkpoint: ReviewCheckpoint, excluding stale: Set<UUID>) {
+        var snapshot = checkpoint
         // Exclusions belong to this preview only. Never change a saved decision
         // just because a note was edited, made private or removed elsewhere.
-        let stale: Set<UUID>
-        do { stale = try store.staleRequests(in: snapshot) } catch {
-            loadHistory(preferred: snapshot.id)
-            report(ReviewHint.changed)
-            return
-        }
         for id in stale { snapshot.decisions[id] = .dismissed }
         let body = snapshot.followUp(evidence)
         if !stale.isEmpty {
@@ -954,7 +979,7 @@ extension ReviewWorkspace {
         alert.messageText = reviewSourceString("track")
         alert.informativeText = reviewSourceString("privacy", selection.root.lastPathComponent) + "\n\n" + path
         alert.addButton(withTitle: reviewSourceString("track"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .alertFirstButtonReturn else { return }
             track(.add([selection.root.appendingPathComponent(path)]))
@@ -989,7 +1014,7 @@ extension ReviewWorkspace {
         alert.messageText = reviewSourceString("remind")
         alert.accessoryView = picker
         alert.addButton(withTitle: reviewSourceString("setDate"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { [weak self] result in
             if result == .alertFirstButtonReturn {
                 self?.track(.revisit(Calendar.current.startOfDay(for: picker.dateValue)))
@@ -1019,6 +1044,7 @@ extension ReviewWorkspace {
     ) {
         let controls: [NSControl] = [
             list, mode, responses, trash, refresh, dates, keep, resolve, follow, next, sourceMenu, done, compare,
+            copy, export,
         ]
         let enabled = controls.filter(\.isEnabled)
         for control in enabled { control.isEnabled = false }

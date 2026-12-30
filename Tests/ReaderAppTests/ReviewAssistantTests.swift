@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -287,7 +288,7 @@ final class ReviewAssistantTests: XCTestCase {
         let chat = try await localChat(markdown: source)
         defer { chat.close() }
         var count = 0
-        chat.services.localAnalysis = { text in
+        chat.services.inference.analysis = { text, _ in
             count += 1
             XCTAssertTrue(text.contains(assistantString("analysis.language")))
             return """
@@ -324,7 +325,7 @@ final class ReviewAssistantTests: XCTestCase {
         let chat = try await localChat(markdown: "Atlas\n\nShip Friday.\n\nStop after 30 seconds.")
         defer { chat.close() }
         var requests = 0
-        chat.services.localAnalysis = { _ in
+        chat.services.inference.analysis = { _, _ in
             requests += 1
             return """
                 Check the plan.
@@ -365,7 +366,7 @@ final class ReviewAssistantTests: XCTestCase {
     func testProgressStaysVisibleDuringDraftAndPendingFollowUp() async throws {
         let chat = try await localChat(markdown: "Atlas")
         defer { chat.close() }
-        chat.services.localAnalysis = { _ in
+        chat.services.inference.analysis = { _, _ in
             """
             Atlas
             [question] Who owns it? [[cite:Deploy Friday.]]
@@ -427,7 +428,7 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertFalse(check.isEnabled)
     }
 
-    func testPrimaryCommandSendsOnlyTheExcerptUsedByLocalAnalysis() async throws {
+    func testLocalAnalysisUsesAnExcerptOnlyAfterTheFullRequestDoesNotFit() async throws {
         let chat = try await localChat(markdown: "Here. " + String(repeating: "abc", count: 3000) + "Outside.")
         defer { chat.close() }
         let panel = chat.panel
@@ -435,19 +436,38 @@ final class ReviewAssistantTests: XCTestCase {
         try press(panel.source)
         XCTAssertTrue(panel.transcript.textView.string.isEmpty)
         var requests = [String]()
-        chat.services.localAnalysis = { text in
+        chat.services.inference.analysis = { text, _ in
             requests.append(text)
+            if text.contains("Outside.") { throw AppleAssistant.Failure.context }
             return "[fact] First line [[cite:Here.]]"
         }
         try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
         try await wait { panel.ready }
-        XCTAssertEqual(requests.count, 1)
-        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(try XCTUnwrap(requests.first).contains("Outside."))
+        let request = try XCTUnwrap(requests.last)
         XCTAssertTrue(request.contains(AssistantConversation.Scope.excerpt.summaryQuestion))
         XCTAssertFalse(request.contains("Outside."))
         XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document excerpt"))
         XCTAssertTrue(chat.analysis.findings.partial)
         XCTAssertTrue(panel.question.string.isEmpty)
+    }
+
+    func testLocalAnalysisKeepsLongDocumentsThatFit() async throws {
+        let chat = try await localChat(
+            markdown: String(repeating: "Public instruction.\n", count: 500) + "Final point.")
+        defer { chat.close() }
+        chat.services.inference.analysis = { text, _ in
+            XCTAssertTrue(text.contains("Final point."))
+            return "[fact] End [[cite:Final point.]]"
+        }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document"))
+        XCTAssertFalse(chat.analysis.findings.partial)
     }
 
     func testGroupReviewPreservesUnicodeAndSkipsUnchangedGaps() throws {
@@ -557,10 +577,10 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertTrue(chat.analysis.isAnalysis)
         }
 
-        func testSensitiveSourcesRequireConfirmationEvenWhenConnectedAndRecheckRevision() async throws {
+        func testLegacyFilePermissionStillConfirmsNotesAndRechecksRevision() async throws {
             let chat = try await makeChat([codex], selection: nil)
             let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
-            permission.mode = .connected
+            permission.mode = .always
             var latest = "Private comment"
             var calls = 0
             var approvals = 0
@@ -826,6 +846,96 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
     }
 
+    func testReviewRegressionOverflowDoesNotResendIdenticalPrompt() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        var prompts = [String]()
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            if prompt.contains("Newer question") { throw AppleAssistant.Failure.context }
+            return String(repeating: "abc ", count: 4608)
+        }
+        for question in ["Oldest question", "Middle question"] {
+            type(question, in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+        }
+        type("Newer question", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 3, "The latest exchange was the only one already included")
+        XCTAssertEqual(panel.status.stringValue, AppleAssistant.Failure.context.message)
+        XCTAssertEqual(panel.question.string, "Newer question")
+    }
+
+    func testLocalOverflowKeepsTheLatestExchangeInsteadOfBlockingTheChat() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        var prompts = [String]()
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            if prompt.contains("Oldest question") && prompt.contains("Newer question") {
+                throw AppleAssistant.Failure.context
+            }
+            return "Reply \(prompts.count)."
+        }
+        for question in ["Oldest question", "Middle question"] {
+            type(question, in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+        }
+        type("Newer question", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 4)
+        let retry = try XCTUnwrap(prompts.last)
+        XCTAssertTrue(retry.contains("Middle question"))
+        XCTAssertTrue(retry.contains("Newer question"))
+        XCTAssertTrue(retry.contains("Private document"))
+        XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Reply 4."))
+        XCTAssertTrue(panel.transcript.textView.string.contains("Oldest question"))
+
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            throw AppleAssistant.Failure.context
+        }
+        type("Too long", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 6, "Retry once only")
+        XCTAssertEqual(panel.status.stringValue, AppleAssistant.Failure.context.message)
+        XCTAssertEqual(panel.question.string, "Too long")
+        chat.services.localAnswer = { prompt in
+            prompts.append(prompt)
+            throw AppleAssistant.Failure.busy
+        }
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(prompts.count, 7, "Only an exhausted window can drop history")
+    }
+
+    func testRejectedLocalEvidenceSaysTheAnswerCouldNotBeVerified() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        chat.services.inference.evidence = { _ in
+            .init(points: [.init(detail: "Day", sources: [1], answer: "Deploy on day 99.")])
+        }
+        type("When?", in: chat)
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.status.stringValue, passageString("unverifiedExplanation"))
+        XCTAssertFalse(panel.transcript.textView.string.contains("99"))
+        XCTAssertEqual(panel.question.string, "When?")
+        XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
+    }
+
     func testRescanNeverMovesALocalDraftToAnExternalProvider() async throws {
         let chat = try await localChat()
         defer { chat.close() }
@@ -854,16 +964,429 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.question.string, "Local question")
     }
 
+    func testRemainingProposalsValidatePrivateCommentsWithoutResendingThem() throws {
+        let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString + ".md")
+        try Data("Send the confirmation.".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let comment = "Wait for approval."
+        let original = try XCTUnwrap(AssistantProject([file], documentComments: comment))
+        let resumed = try XCTUnwrap(AssistantProject(resuming: original))
+        XCTAssertNotEqual(resumed.revision, original.revision)
+        XCTAssertNil(resumed.documentComments)
+        XCTAssertFalse(resumed.source.contains(comment))
+        XCTAssertTrue(resumed.commentsAreCurrent(comment))
+        XCTAssertFalse(resumed.commentsAreCurrent(nil))
+        XCTAssertFalse(resumed.commentsAreCurrent("No approval needed."))
+        let fresh = try XCTUnwrap(AssistantProject([file]))
+        XCTAssertNotEqual(resumed.revision, fresh.revision)
+        XCTAssertTrue(fresh.commentsAreCurrent(nil))
+    }
+
     #if !APP_STORE
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
 
-        func testExpandingAnExcerptDraftRequiresApprovalEvenWithAConnectedProvider() async throws {
+        func testCommentResolvedInAnotherWindowDuringConfirmationIsNeverSent() async throws {
+            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
+            _ = NSApplication.shared
+            let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(UUID().uuidString + ".md")
+            try Data("Send the confirmation.".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let store = ReviewStore(document: file)
+            let note = ReviewNote(anchor: .document, comment: "Wait for approval.", isDocument: true)
+            try store.update { $0 = [note] }
+            defer { _ = try? store.update { $0.removeAll() } }
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
+            AssistantPermission(provider: .codex, defaults: defaults).mode = .ask
+            let owner = try ReaderWindow(url: file)
+            defer { owner.close() }
+            owner.assistantServices.defaults = defaults
+            owner.assistantServices.availability = { .unsupported }
+            owner.assistantServices.discover = { [codex] in [codex] }
+            let window = try XCTUnwrap(owner.window)
+            window.makeKeyAndOrderFront(nil)
+            owner.openAssistant(automatic: true)
+            let chat = try XCTUnwrap(owner.activeAssistant)
+            try await wait { chat.panel.ready }
+            var confirmed = false
+            chat.services.confirm = { [weak chat] _, _ in
+                XCTAssertTrue(chat?.sharedContent.contains(note.comment) == true)
+                do {
+                    try store.update { $0[0].resolved = true }
+                } catch {
+                    XCTFail("Could not resolve comment: \(error)")
+                    return .cancel
+                }
+                confirmed = true
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { _, _ in
+                XCTFail("Resolved comment sent to provider")
+                return ""
+            }
+            let menu = try XCTUnwrap(chat.panel.scopeMenu.menu)
+            chat.menuNeedsUpdate(menu)
+            let command = try XCTUnwrap(menu.item(withTitle: knowledgeFixString("summarizeComments")))
+            XCTAssertFalse(command.isHidden)
+            try press(command)
+            try await wait { chat.analysis.stale }
+            XCTAssertTrue(confirmed)
+            XCTAssertNil(chat.currentSource?(.notes))
+            XCTAssertFalse(chat.analysis.isAnalysis)
+        }
+
+        func testOpenCodeModelSwitchClearsHistoryAndRequiresAnotherApproval() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let models = AssistantModelOptions.suggestedModels(for: .opencode)
+            let first = try XCTUnwrap(models.first)
+            let second = try XCTUnwrap(models.first { $0 != first })
+            XCTAssertTrue(AssistantModelOptions(model: first).save(for: .opencode, defaults: defaults))
+            let chat = try await makeChat(
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())],
+                defaults: defaults)
+            let panel = chat.panel
+            let sharing = AssistantPermission(provider: .opencode, defaults: defaults)
+            var confirmations = 0
+            var destinations = [String]()
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { prompt, selected in
+                destinations.append(try XCTUnwrap(selected.options.model))
+                XCTAssertFalse(prompt.contains("Earlier response"))
+                return "Earlier response"
+            }
+            type("Private question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            try press(XCTUnwrap(panel.modelPicker.menu?.item(withTitle: second)))
+            XCTAssertFalse(panel.transcript.textView.string.contains("Earlier response"))
+            type("A different question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 2)
+            sharing.mode = .connected
+            let settings = AssistantModelPicker()
+            settings.configure(provider: .opencode, defaults: defaults)
+            type("Unsent text", in: chat)
+            try press(XCTUnwrap(settings.menu?.item(withTitle: first)))
+            XCTAssertEqual(sharing.mode, .ask)
+            XCTAssertFalse(panel.transcript.textView.string.contains("Earlier response"))
+            XCTAssertEqual(panel.question.string, "Unsent text")
+            XCTAssertEqual(destinations, [first, second])
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 3)
+            XCTAssertEqual(destinations, [first, second, first])
+        }
+
+        func testOpenCodeModelSwitchDuringConfirmationCannotSendOldApproval() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let models = AssistantModelOptions.suggestedModels(for: .opencode)
+            let first = try XCTUnwrap(models.first)
+            let second = try XCTUnwrap(models.first { $0 != first })
+            XCTAssertTrue(AssistantModelOptions(model: first).save(for: .opencode, defaults: defaults))
+            let chat = try await makeChat(
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())],
+                defaults: defaults)
+            let settings = AssistantModelPicker()
+            settings.configure(provider: .opencode, defaults: defaults)
+            let choice = try XCTUnwrap(settings.menu?.item(withTitle: second))
+            let change = try XCTUnwrap(choice.action)
+            var confirmations = 0
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                XCTAssertTrue(NSApp.sendAction(change, to: settings, from: choice))
+                return .alertFirstButtonReturn
+            }
+            type("Unsent draft", in: chat)
+            try press(chat.panel.submit)
+            try await wait { chat.panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertEqual(chat.panel.question.string, "Unsent draft")
+            XCTAssertEqual(chat.panel.modelPicker.options.model, second)
+        }
+
+        func testChangingOpenCodeSessionRetiresOldAnswersAndApproval() async throws {
+            let chat = try await localChat()
+            defer { chat.close() }
+            let panel = chat.panel
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .opencode).first)
+            XCTAssertTrue(AssistantModelOptions(model: model).save(for: .opencode, defaults: chat.services.defaults))
+            chat.services.discover = {
+                [.init(provider: .opencode, executable: nil, sessionID: UUID())]
+            }
+            chat.rescan()
+            try await wait { panel.ready }
+            panel.providers.selectItem(withTitle: AssistantProvider.opencode.title)
+            try press(panel.providers)
+            var confirmations = 0
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            var prompts = [String]()
+            chat.services.answer = { prompt, selected in
+                XCTAssertEqual(selected.provider, .opencode)
+                prompts.append(prompt)
+                return "Old account answer."
+            }
+            type("Old account question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertTrue(panel.transcript.textView.string.contains("Old account answer."))
+            type("Unsent text", in: chat)
+            NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil)
+            try await wait { panel.ready }
+            XCTAssertEqual(panel.question.string, "Unsent text")
+            XCTAssertFalse(panel.transcript.textView.string.contains("Old account answer."))
+            XCTAssertEqual(prompts.count, 1)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(prompts.count, 2)
+            XCTAssertEqual(confirmations, 2)
+            XCTAssertFalse(try XCTUnwrap(prompts.last).contains("Old account"))
+        }
+
+        func testNewConsoleConnectionAppearsAfterAnotherProvidersReplyFinishes() async throws {
+            for failure in [nil, AssistantRunner.Failure.usageLimit] {
+                let chat = try await makeChat([codex])
+                let panel = chat.panel
+                var release: CheckedContinuation<Void, Never>?
+                chat.services.answer = { _, _ in
+                    await withCheckedContinuation { release = $0 }
+                    if let failure { throw failure }
+                    return "Finished."
+                }
+                type("Question", in: chat)
+                try press(panel.submit)
+                try await wait { release != nil }
+                chat.services.discover = { [codex] in
+                    [codex, .init(provider: .opencode, executable: nil, sessionID: UUID())]
+                }
+                NotificationCenter.default.post(name: .openCodeSessionChanged, object: nil)
+                XCTAssertFalse(panel.providers.itemTitles.contains(AssistantProvider.opencode.title))
+                release?.resume()
+                try await wait { panel.providers.itemTitles.contains(AssistantProvider.opencode.title) && panel.ready }
+                XCTAssertEqual(panel.providers.titleOfSelectedItem, "Codex")
+                XCTAssertEqual(panel.transcript.textView.string.contains("Finished."), failure == nil)
+                if failure != nil {
+                    XCTAssertEqual(panel.question.string, "Question")
+                    XCTAssertEqual(
+                        panel.status.stringValue,
+                        assistantString("Usage limit reached. Try later or choose another assistant."))
+                }
+            }
+        }
+
+        func testConsoleWithoutAModelAsksForAChoiceInsteadOfReportingAFailure() async throws {
+            let console = AssistantInstallation(provider: .opencode, executable: nil, sessionID: UUID())
+            let chat = try await makeChat([console])
+            let panel = chat.panel
+            type("Which model?", in: chat)
+            XCTAssertEqual(panel.status.stringValue, assistantString("model.invalid"))
+            XCTAssertFalse(panel.submit.isEnabled)
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .opencode).first)
+            try press(XCTUnwrap(panel.modelPicker.menu?.items.first { $0.title == model }))
+            XCTAssertTrue(panel.submit.isEnabled)
+            XCTAssertTrue(panel.status.isHidden)
+        }
+
+        func testReturnDuringDiscoverySendsOnceThroughTheUsualPermission() async throws {
+            let chat = try await makeChat([codex, claude])
+            let panel = chat.panel
+            var confirmations = 0
+            var prompts = [String]()
+            chat.services.confirm = { _, _ in
+                confirmations += 1
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { prompt, selected in
+                XCTAssertEqual(selected.provider, .codex)
+                prompts.append(prompt)
+                return "Reply"
+            }
+            func enter() { panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+            panel.providers.selectItem(withTitle: "Codex")
+            try press(panel.providers)
+            type("Ready question", in: chat)
+            chat.rescan()
+            XCTAssertTrue(panel.submit.isEnabled)
+            enter()
+            XCTAssertEqual(confirmations, 0)
+            XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+            enter()
+            try await wait { prompts.count == 1 && panel.question.isEditable }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertTrue(panel.question.string.isEmpty)
+
+            // Every change of mind leaves an ordinary unsent question.
+            for change in ["edit", "stop", "scope", "missing", "blocked"] {
+                chat.services.discover = { [codex, claude] in [codex, claude] }
+                type("Private question", in: chat)
+                if change == "missing" { chat.services.discover = { [claude] in [claude] } }
+                chat.rescan()
+                enter()
+                switch change {
+                case "edit": type("Private question, edited", in: chat)
+                case "stop": try press(panel.submit)
+                case "scope":
+                    panel.source.selectItem(withTitle: assistantString("Current"))
+                    try press(panel.source)
+                case "blocked":
+                    AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .never
+                default: break
+                }
+                try await wait { panel.ready }
+                try await Task.sleep(for: .milliseconds(30))
+                XCTAssertEqual(prompts.count, 1, change)
+                XCTAssertEqual(confirmations, 1, change)
+                XCTAssertTrue(panel.question.string.hasPrefix("Private question"), change)
+                if change == "missing" {
+                    chat.services.discover = { [codex, claude] in [codex, claude] }
+                    chat.rescan()
+                    try await wait { panel.ready }
+                }
+            }
+        }
+
+        func testQuestionSentBeforeARecipientIsShownWaitsForSendAgain() async throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set("codex", forKey: AssistantModel.defaultKey)
+            AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
+            let chat = try XCTUnwrap(
+                ReviewAssistant(
+                    document: document, markdown: nil, diff: "-old\n+new", selection: "Only this passage",
+                    current: "New document", previous: "Old document"))
+            chat.services.defaults = defaults
+            chat.services.availability = { .unsupported }
+            chat.services.discover = { [codex] in [codex] }
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                return "Reply"
+            }
+            let parent = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            parent.isReleasedWhenClosed = false
+            chat.present(in: parent)
+            addTeardownBlock { @MainActor in
+                chat.close()
+                parent.close()
+            }
+            // Send does not name Codex yet, so the reader has not chosen it.
+            XCTAssertFalse(chat.panel.ready)
+            type("Early question", in: chat)
+            chat.panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            try await wait { chat.panel.ready }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, "Codex")
+            XCTAssertEqual(requests, 0)
+            XCTAssertEqual(chat.panel.question.string, "Early question")
+            try press(chat.panel.submit)
+            try await wait { requests == 1 }
+        }
+
+        func testWideningAccessKeepsAnAnswerInFlightButNeverAllowStopsIt() async throws {
+            for blocked in [false, true] {
+                let chat = try await makeChat([codex])
+                let panel = chat.panel
+                let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+                var release: CheckedContinuation<Void, Never>?
+                chat.services.answer = { _, _ in
+                    await withCheckedContinuation { release = $0 }
+                    return "Finished."
+                }
+                type("Question", in: chat)
+                try press(panel.submit)
+                try await wait { release != nil }
+                permission.mode = blocked ? .never : .connected
+                XCTAssertEqual(panel.question.isEditable, blocked)
+                release?.resume()
+                try await wait { panel.question.isEditable }
+                try await Task.sleep(for: .milliseconds(30))
+                XCTAssertEqual(panel.transcript.textView.string.contains("Finished."), !blocked)
+                XCTAssertEqual(panel.question.string, blocked ? "Question" : "")
+            }
+        }
+
+        func testAnyPolicyChangeRetiresAnOpenPermissionSheet() async throws {
+            let chat = try await makeChat([codex])
+            let panel = chat.panel
+            var release: CheckedContinuation<NSApplication.ModalResponse, Never>?
+            chat.services.confirm = { _, _ in await withCheckedContinuation { release = $0 } }
+            type("Question", in: chat)
+            try press(panel.submit)
+            try await wait { release != nil }
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            XCTAssertTrue(panel.question.isEditable)
+            release?.resume(returning: .alertFirstButtonReturn)
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertEqual(panel.question.string, "Question")
+        }
+
+        func testLocalRetryPreservesTheQuestionAndLeavesExternalHistoryBehind() async throws {
+            let chat = try await localChat()
+            defer { chat.close() }
+            let panel = chat.panel
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            panel.providers.selectItem(withTitle: codex.provider.title)
+            try press(panel.providers)
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                if requests == 1 { return "External history." }
+                throw AssistantRunner.Failure.usageLimit
+            }
+            var local = 0
+            chat.services.localAnswer = { prompt in
+                local += 1
+                XCTAssertTrue(prompt.contains("Deploy Friday."))
+                XCTAssertTrue(prompt.contains("Which day?"))
+                XCTAssertFalse(prompt.contains("Private document"))
+                XCTAssertFalse(prompt.contains("External history."))
+                XCTAssertFalse(prompt.contains("First question"))
+                return "Friday. [[cite:Deploy Friday.]]"
+            }
+            type("First question", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            type("  Which day?  ", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(local, 0)
+            XCTAssertFalse(panel.useLocal.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(panel.question.string, "  Which day?  ")
+            try press(panel.useLocal)
+            try await wait { panel.ready }
+            XCTAssertEqual(requests, 2)
+            XCTAssertEqual(local, 1)
+            XCTAssertEqual(panel.providers.titleOfSelectedItem, AssistantModel.onDevice.title)
+            XCTAssertTrue(panel.transcript.textView.string.contains("Friday."))
+            XCTAssertFalse(panel.transcript.textView.string.contains("External history."))
+        }
+
+        func testExpandingAnExcerptRequiresApprovalUnderLegacyFilePermission() async throws {
             let source = String(repeating: "Public instruction.\n", count: 500) + "Additional details."
             let chat = try await localChat(markdown: source)
             defer { chat.close() }
             let panel = chat.panel
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
             panel.providers.selectItem(withTitle: codex.provider.title)
             try press(panel.providers)
             panel.source.selectItem(withTitle: assistantString("Document excerpt"))
@@ -886,6 +1409,7 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertTrue(chat.sharedContent.contains("Additional details."))
 
             type("", in: chat)
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
             type("A new question about the whole document", in: chat)
             XCTAssertEqual(panel.sharing.accessibilityValue() as? String, AssistantPermission.Mode.connected.title)
             chat.services.answer = { request, _ in
@@ -1089,8 +1613,8 @@ final class ReviewAssistantTests: XCTestCase {
             defer { reader.close() }
             let parent = try XCTUnwrap(reader.window)
             parent.setContentSize(NSSize(width: 710, height: 460))
-            let item = try XCTUnwrap(parent.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
-            XCTAssertTrue(reader.validateToolbarItem(item))
+            let item = try assistantCommand(reader)
+            XCTAssertTrue(reader.validateMenuItem(item))
             let action = try XCTUnwrap(item.action)
             XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
             let panel = try XCTUnwrap(parent.childWindows?.compactMap { $0 as? AssistantPanel }.first)
@@ -1314,7 +1838,12 @@ final class ReviewAssistantTests: XCTestCase {
             let host = try XCTUnwrap(reader.window)
             host.setContentSize(NSSize(width: 1160, height: 700))
             host.contentView?.layoutSubtreeIfNeeded()
-            let item = try XCTUnwrap(host.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            let suite = UUID().uuidString
+            reader.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { reader.assistantServices.defaults.removePersistentDomain(forName: suite) }
+            reader.assistantServices.availability = { .unsupported }
+            reader.assistantServices.discover = { [codex] in [codex] }
+            let item = try assistantCommand(reader)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let chat = try XCTUnwrap(reader.activeAssistant)
             let panel = chat.panel
@@ -1323,19 +1852,11 @@ final class ReviewAssistantTests: XCTestCase {
             let split = try XCTUnwrap(host.contentViewController as? NSSplitViewController)
             let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
             XCTAssertTrue(inspector.showsChat)
-            let suite = UUID().uuidString
-            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { chat.services.defaults.removePersistentDomain(forName: suite) }
-            let installed = codex
-            chat.services.availability = { .unsupported }
-            chat.services.discover = { [installed] in [installed] }
             chat.services.confirm = { _, owner in
                 XCTAssertTrue(owner === host)
                 return .alertFirstButtonReturn
             }
             chat.services.answer = { _, _ in "End [[cite:Last passage]] and start [[cite:First passage]]." }
-            try await wait { panel.ready }
-            chat.rescan()
             try await wait { panel.ready }
             panel.providers.selectItem(withTitle: "Codex")
             try press(panel.providers)
@@ -1796,6 +2317,8 @@ final class ReviewAssistantTests: XCTestCase {
                 (.installation, "setup.changed"),
                 (.unsupportedCLI, "setup.update"),
                 (.unsupportedModel, "model.rejected"),
+                (.context, "response.context"),
+                (.responseTooLarge, "response.tooLarge"),
                 (.process, "No answer received. Try again or choose another assistant."),
             ]
             for (failure, message) in cases {
@@ -1899,9 +2422,9 @@ final class ReviewAssistantTests: XCTestCase {
             do {
                 _ = try await AssistantRunner.execute(
                     URL(fileURLWithPath: "/bin/cat"), arguments: [],
-                    input: String(repeating: "a", count: 2 * 1024 * 1024 + 1))
+                    input: String(repeating: "a", count: AssistantRunner.transportLimit + 1))
                 XCTFail("Expected failure")
-            } catch AssistantRunner.Failure.process {}
+            } catch AssistantRunner.Failure.responseTooLarge {}
         }
 
     #else

@@ -42,7 +42,7 @@ final class WritingNotes: NSObject, ObservableObject {
             return Row(note: entry.note, state: state, draft: draft)
         }
         if updated != rows { rows = updated }
-        if visible { paint() }
+        if visible, !painted { paint() }
     }
 
     func refresh(notes: [ReviewNote], saved: Data) {
@@ -75,6 +75,32 @@ final class WritingNotes: NSObject, ObservableObject {
 
     private static let highlight = NSAttributedString.Key("WritingNoteHighlight")
 
+    private var highlights: [WritingNoteTracker.Entry] {
+        entries.filter { $0.range.map { $0.length > 0 } == true }
+    }
+
+    // TextKit moves highlights along with edits. Only a note whose own text or
+    // state changed needs new ones.
+    private var highlighted: [Highlight] = []
+    private struct Highlight: Equatable {
+        let id: UUID
+        let state: WritingNoteTracker.State
+    }
+
+    private var painted: Bool {
+        guard let editor, let layout = editor.layoutManager, let length = editor.textStorage?.length,
+            highlights.map({ Highlight(id: $0.note.id, state: $0.state) }) == highlighted
+        else { return false }
+        return highlights.allSatisfy { entry in
+            guard let range = entry.range, range.upperBound <= length else { return false }
+            var span = NSRange()
+            let around = NSRange(max(0, range.location - 1)..<min(length, range.upperBound + 1))
+            return layout.temporaryAttribute(
+                Self.highlight, atCharacterIndex: range.location, longestEffectiveRange: &span, in: around) != nil
+                && span == range
+        }
+    }
+
     private func paint() {
         guard let editor, let layout = editor.layoutManager, let length = editor.textStorage?.length, length > 0 else {
             return
@@ -91,9 +117,10 @@ final class WritingNotes: NSObject, ObservableObject {
             }
             offset = max(offset + 1, NSMaxRange(span))
         }
+        highlighted = visible ? highlights.map { Highlight(id: $0.note.id, state: $0.state) } : []
         guard visible else { return }
-        for entry in entries {
-            guard let range = entry.range, range.length > 0, NSMaxRange(range) <= length else { continue }
+        for entry in highlights {
+            guard let range = entry.range, NSMaxRange(range) <= length else { continue }
             let color: NSColor = entry.state == .changed ? .systemOrange : .controlAccentColor
             layout.addTemporaryAttribute(Self.highlight, value: true, forCharacterRange: range)
             layout.addTemporaryAttribute(

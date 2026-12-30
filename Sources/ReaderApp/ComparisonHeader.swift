@@ -8,11 +8,13 @@ final class ComparisonHeader: NSView {
     private let path: NSView?
     private let controls: NSView
     private let glassGroup = NSView()
+    private var fileBar: DocumentFileBar?
+
     private enum Layout: Equatable {
-        case reading
+        case reading(Bool)
         case shared(CGFloat)
         case stacked
-        case accessory(Bool, Bool)
+        case accessory(split: Bool, wrap: Bool, shared: Bool)
     }
     @MainActor private struct Revision {
         let surface: NSView
@@ -71,6 +73,16 @@ final class ComparisonHeader: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    func installFileBar(_ bar: DocumentFileBar) {
+        fileBar = bar
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        glassGroup.addSubview(bar)
+        bar.onVisibilityChange = { [weak self] in
+            guard let self else { return }
+            updateLayout(for: bounds.width, split: revisions.first?.surface.isHidden == false)
+        }
+    }
+
     func installRevisions(
         _ left: NSTextField, _ first: NSSegmentedControl, _ right: NSTextField, _ second: NSSegmentedControl
     ) {
@@ -102,7 +114,6 @@ final class ComparisonHeader: NSView {
             let surface = ReaderChrome.glass(around: group, radius: 16)
             surface.translatesAutoresizingMaskIntoConstraints = false
             surface.isHidden = true
-            glassGroup.addSubview(surface)
             // AppKit can measure the segmented control as zero while the
             // accessory is hidden. Reserve both hit targets before showing it.
             let preferredWidth = surface.widthAnchor.constraint(equalToConstant: width)
@@ -121,13 +132,6 @@ final class ComparisonHeader: NSView {
                 choice.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -5),
             ])
         }
-        NSLayoutConstraint.activate([
-            revisions[0].surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReaderChrome.gap),
-            revisions[1].surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.gap),
-            revisions[0].surface.centerYAnchor.constraint(equalTo: revisions[1].surface.centerYAnchor),
-            revisions[0].surface.trailingAnchor.constraint(
-                lessThanOrEqualTo: revisions[1].surface.leadingAnchor, constant: -revisionGap),
-        ])
     }
 
     /// Draft and checkpoint comparisons can replace both revision titles.
@@ -155,32 +159,53 @@ final class ComparisonHeader: NSView {
         // that space to the breadcrumb before wrapping onto a second row.
         let controlsWidth: CGFloat = split ? 228 : 304
         let share = path != nil && width >= 304 + controlsWidth
+        let bar = fileBar.flatMap { $0.isHidden ? nil : $0 }
+        let modeSpace = (bar?.modeWidth ?? 0) + 2 * ReaderChrome.gap
         let mode: Layout
         if controls.superview == nil {
-            mode = .reading
+            mode = .reading(bar != nil)
         } else if !revisions.isEmpty {
             // The navigation controls stay centered over the gutter. Let
             // either translated revision label move the pair to its own row.
             let sideSpace = (width - controlsWidth) / 2
             let revisionWidth = max(revisions[0].preferredWidth.constant, revisions[1].preferredWidth.constant)
-            mode = .accessory(split, split && sideSpace < ReaderChrome.gap + revisionWidth + revisionGap)
+            let side = split ? ReaderChrome.gap + revisionWidth + revisionGap : 0
+            mode = .accessory(split: split, wrap: sideSpace < side, shared: bar != nil && sideSpace >= side + modeSpace)
         } else {
             mode = share ? .shared(controlsWidth) : .stacked
         }
         guard layoutMode != mode else { return }
         layoutMode = mode
-        for revision in revisions { revision.surface.isHidden = !split || controls.superview == nil }
         NSLayoutConstraint.deactivate(modeConstraints)
+        for revision in revisions {
+            ReaderChrome.setVisible(split && controls.superview != nil, surface: revision.surface, in: glassGroup)
+        }
         let pathBottom = path?.bottomAnchor ?? topAnchor
-        if case .accessory(let paired, let wrap) = mode {
+        var barWidth: CGFloat?
+        if case .accessory(let paired, let wrap, let shared) = mode {
+            // Reserve the first slot for the tab switch, keeping the change
+            // navigator centered on the gutter even as translations grow.
+            let extra: CGFloat = shared || bar == nil ? 0 : 38
+            if shared { barWidth = modeSpace }
             modeConstraints = [
-                heightAnchor.constraint(equalToConstant: wrap ? 76 : 44),
+                heightAnchor.constraint(equalToConstant: (wrap ? 76 : 44) + extra),
                 controls.centerXAnchor.constraint(equalTo: centerXAnchor),
-                controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22),
+                controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22 + extra),
                 controls.heightAnchor.constraint(equalToConstant: 32),
                 controls.widthAnchor.constraint(equalToConstant: controlsWidth),
-                revisions[0].surface.centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
             ]
+            if paired {
+                let left = revisions[0].surface
+                let right = revisions[1].surface
+                modeConstraints += [
+                    left.leadingAnchor.constraint(
+                        equalTo: leadingAnchor, constant: ReaderChrome.gap + (shared ? modeSpace : 0)),
+                    right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.gap),
+                    left.centerYAnchor.constraint(equalTo: right.centerYAnchor),
+                    left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -revisionGap),
+                    left.centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
+                ]
+            }
             if paired && !wrap {
                 modeConstraints += [
                     revisions[0].surface.trailingAnchor.constraint(
@@ -197,8 +222,8 @@ final class ComparisonHeader: NSView {
                 controls.heightAnchor.constraint(equalToConstant: 32),
                 bottomAnchor.constraint(equalTo: pathBottom),
             ]
-        } else if mode == .reading {
-            modeConstraints = [bottomAnchor.constraint(equalTo: pathBottom)]
+        } else if case .reading(let hasBar) = mode {
+            modeConstraints = [bottomAnchor.constraint(equalTo: pathBottom, constant: hasBar ? 44 : 0)]
             if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
         } else {
             modeConstraints = [
@@ -208,6 +233,15 @@ final class ComparisonHeader: NSView {
                 bottomAnchor.constraint(equalTo: controls.bottomAnchor, constant: 4),
             ]
             if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
+        }
+        if let bar {
+            modeConstraints += [
+                bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+                bar.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+                bar.heightAnchor.constraint(equalToConstant: 32),
+                barWidth.map { bar.widthAnchor.constraint(equalToConstant: $0) }
+                    ?? bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            ]
         }
         NSLayoutConstraint.activate(modeConstraints)
     }

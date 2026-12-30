@@ -132,7 +132,7 @@ struct IntegrityRepairChoices: View {
     }
 
     private func name(_ row: RelatedPassage) -> String {
-        row.url.pathComponents.dropFirst(plan.report.index.root.pathComponents.count).joined(separator: "/")
+        row.url.path(below: plan.report.index.root)
             + " · " + proposalReviewString("line", row.sourceLine ?? 1)
     }
 

@@ -36,15 +36,13 @@ final class ReaderAssistantSessionTests: XCTestCase {
         try Data((phrase + "\n\nProduction only.").utf8).write(to: second)
         let owner = try ReaderWindow(root: root, document: first)
         defer { owner.close() }
-        owner.localReview.cancel()
-        owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1200, height: 720))
         window.contentView?.layoutSubtreeIfNeeded()
 
         let toolbar = try XCTUnwrap(window.toolbar)
-        let item = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == ReaderToolbar.assistantID })
+        let item = try assistantCommand(owner)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         let original = try XCTUnwrap(owner.activeAssistant)
         XCTAssertTrue(original.isDocked)

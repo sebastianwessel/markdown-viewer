@@ -6,6 +6,22 @@ func pullRequestString(_ key: String) -> String {
     localized(key, table: "PullRequestWorkspace")
 }
 
+extension NSWindow {
+    /// Never drop a failed handoff. Offer the address to copy instead.
+    @discardableResult
+    func openGitHubPage(_ url: URL, using open: (URL) -> Bool = { NSWorkspace.shared.open($0) }) -> Bool {
+        if open(url) { return true }
+        guard attachedSheet == nil else { return false }
+        let alert = ProblemReporter.browserError(url)
+        let done = alert.addButton(withTitle: gitHubReviewString("Done"))
+        alert.layout()
+        alert.window.defaultButtonCell = nil
+        done.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self)
+        return false
+    }
+}
+
 /// A failed browser handoff must not replace the status of a GitHub write.
 /// Keep the receipt on the original sheet and offer just the destination to copy.
 @MainActor
@@ -15,14 +31,7 @@ final class PullRequestPanel: NSPanel {
     @discardableResult
     func openGitHubPage(_ url: URL) -> Bool {
         guard sheetParent != nil, attachedSheet == nil else { return false }
-        if openInBrowser(url) { return true }
-        let alert = ProblemReporter.browserError(url)
-        let done = alert.addButton(withTitle: gitHubReviewString("Done"))
-        alert.layout()
-        alert.window.defaultButtonCell = nil
-        done.keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: self)
-        return false
+        return openGitHubPage(url, using: openInBrowser)
     }
 }
 
@@ -802,6 +811,10 @@ final class PullRequestWorkspace: NSObject, NSSearchFieldDelegate, NSWindowDeleg
                 browser.isHidden = false
             } catch GitHubReviewError.stale {
                 status.report(GitHubReviewError.stale.message)
+            } catch GitHubReviewError.rejected {
+                // GitHub answered, so nothing was created. The title or description may be the reason.
+                editable = true
+                status.report(pullRequestString("publishFailed"))
             } catch {
                 if let reason = GitHubReviewError.retryableReadMessage(error) {
                     editable = true

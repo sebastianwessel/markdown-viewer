@@ -33,6 +33,7 @@ struct MarkdownMath {
         guard body.contains("$") else { return parsed }
         var lines = MarkdownSourceLines(body)
         var bytes = [UInt8]()
+        let delimiter = #/\\.|\$++/#
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
             guard !block.code else { continue }
@@ -54,7 +55,7 @@ struct MarkdownMath {
                 // Scan lazily so a long line of shell variables or escapes
                 // never allocates a collection of every possible delimiter.
                 var remaining = body[raw]
-                while let match = remaining.firstMatch(of: #/\\.|\$++/#) {
+                while let match = remaining.firstMatch(of: delimiter) {
                     remaining = remaining[match.range.upperBound...]
                     guard match.output.first == "$" else { continue }
                     let width = match.output.utf8.count

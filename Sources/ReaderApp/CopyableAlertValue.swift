@@ -44,8 +44,6 @@ final class CopyableAlertValue: NSStackView {
             systemSymbolName: copied ? "checkmark" : "exclamationmark.triangle",
             accessibilityDescription: nil)
         button.toolTip = status
-        NSAccessibility.post(
-            element: button, notification: .announcementRequested,
-            userInfo: [.announcement: status, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        NSAccessibility.announce(status, from: button)
     }
 }

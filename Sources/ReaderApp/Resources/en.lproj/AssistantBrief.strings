@@ -15,3 +15,11 @@
 "openCount" = "%ld open";
 "nextOpen" = "Next open item";
 "finished" = "No open findings in this review. Recheck the text after editing.";
+"handled" = "Handled";
+"skip" = "Skip for now";
+"previousOpen" = "Previous open item";
+"recheck" = "Recheck";
+"keepDraft" = "Source changed. Copy and clear your message before rechecking.";
+"commentSaved" = "Comment kept until you quit";
+"resumeReply" = "Continue reply";
+"draftOpened" = "Draft opened";

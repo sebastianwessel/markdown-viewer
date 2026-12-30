@@ -28,17 +28,16 @@ final class RelatedPassageMap: NSTableCellView {
         self.isSource = reason == .selection
         self.endsHere = last
         self.inferred = [.possible, .semantic, .ambiguous].contains(reason)
-        let symbol: String
         switch reason {
-        case .selection: (tone, symbol) = (.controlAccentColor, "doc.text.fill")
-        case .linked: (tone, symbol) = (.systemBlue, "link")
-        case .backlink: (tone, symbol) = (.systemTeal, "arrow.uturn.backward")
-        case .possible: (tone, symbol) = (.systemIndigo, "text.magnifyingglass")
-        case .semantic: (tone, symbol) = (.systemPurple, "point.3.connected.trianglepath.dotted")
-        case .ambiguous: (tone, symbol) = (.systemOrange, "questionmark")
+        case .selection: tone = .controlAccentColor
+        case .linked: tone = .systemBlue
+        case .backlink: tone = .systemTeal
+        case .possible: tone = .systemIndigo
+        case .semantic: tone = .systemPurple
+        case .ambiguous: tone = .systemOrange
         }
         super.init(frame: .zero)
-        node.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        node.image = NSImage(systemSymbolName: reason.symbol, accessibilityDescription: nil)
         node.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
         node.setAccessibilityElement(false)
         let location = "⁨" + path + "⁩"

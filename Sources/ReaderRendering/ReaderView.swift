@@ -37,6 +37,32 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public var allowsCodeCopy = true
     public var allowsRemoteImages = true
     public var showsInlineDocumentProperties = true
+    private var header: ReadDocumentHeader? { (textView as? MediaTextView)?.documentHeader }
+    package var propertiesButton: DocumentHeaderButton? { header?.button }
+    package var propertiesPreview: NSTextView? { header?.preview }
+    package var propertiesExpanded = false {
+        didSet {
+            if oldValue != propertiesExpanded { updateReadingColumn() }
+        }
+    }
+
+    /// Document windows opt in. Embedded, printed and comparison surfaces keep
+    /// their own presentation of metadata.
+    package func enablePropertiesHeader(title: String) {
+        guard let host = textView as? MediaTextView, host.documentHeader == nil else { return }
+        showsInlineDocumentProperties = false
+        let button = DocumentHeaderButton(title: title, target: self, action: #selector(toggleProperties))
+        host.addSubview(button)
+        host.documentHeader = ReadDocumentHeader(button: button)
+    }
+
+    @objc private func toggleProperties() {
+        guard propertiesButton?.isHidden == false else { return }
+        propertiesExpanded.toggle()
+        textView.scrollToBeginningOfDocument(nil)
+        NSAccessibility.post(element: textView, notification: .layoutChanged)
+    }
+
     public var documentProperties: ReaderDocumentProperties? { document?.documentProperties }
     /// The exact Markdown used to render this view, even if the file has since changed.
     public var rawMarkdown: String? { document?.source }
@@ -70,6 +96,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     private var paragraphPresentation: ReaderParagraphPresentation?
     private var tableColumnWidth: CGFloat?
     private var document: MarkdownDocument?
+
+    package func loadedImage(for url: URL, in file: URL) -> NSImage? {
+        guard file == fileURL, allowsRemoteImages else { return nil }
+        return document?.downloads.first { $0.url == url }?.attachment.resolvedImage
+    }
     private(set) var imageLoad: Task<Void, Never>?
 
     public init() {
@@ -133,7 +164,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             $0.frame.minY < $1.frame.minY
         }
         let controls = selectionToolbar?.buttons ?? []
-        return native + media + copies + comments + controls
+        let properties: [NSView] = [propertiesButton, propertiesPreview].compactMap { $0 }.filter { !$0.isHidden }
+        return properties + native + media + copies + comments + controls
     }
 
     public override func tile() {
@@ -141,15 +173,49 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         updateReadingColumn()
     }
 
+    package static var commentMarginWidth: CGFloat { CommentMarkerButton.size.width + 6 }
+
     private func updateReadingColumn() {
         let width = contentSize.width
         guard width > 0 else { return }
         // The first saved comment must not rewrap either pane and invalidate
         // the change connectors. Reserve the lane as soon as review is available.
         let interactive = selectionActions != nil || (textView as? MediaTextView)?.commentMargin.isEmpty == false
-        let margin = interactive ? CommentMarkerButton.size.width + 6 : 0
-        let inset = textSize.columnInsets(for: width, minimumMargin: margin)
-        if textView.textContainerInset != inset { textView.textContainerInset = inset }
+        let margin = interactive ? Self.commentMarginWidth : 0
+        var inset = textSize.columnInsets(for: width, minimumMargin: margin)
+        let host = textView as? MediaTextView
+        let previousHeight = host?.headerHeight
+        if let host, let header {
+            if let document, let metadata = document.detachedFrontMatter {
+                host.headerHeight = header.layout(
+                    in: host, source: document.source, header: metadata,
+                    size: textSize, inset: inset, width: width, expanded: propertiesExpanded)
+            } else {
+                host.headerHeight = 0
+                header.button.isHidden = true
+                header.close()
+            }
+            inset.height += host.headerHeight / 2
+        }
+        // TextKit skips paragraphSpacingBefore at the start of the document.
+        // Reserve that space for the code header painted above its first glyph.
+        if let text = document?.text, text.length > 0,
+            text.attribute(ReaderTextStyle.codeBlock, at: 0, effectiveRange: nil) != nil,
+            let first = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        {
+            inset.height += first.paragraphSpacingBefore * CGFloat(textSize.rawValue) / ReaderTextStyle.bodySize
+        }
+        if textView.textContainerInset != inset {
+            textView.textContainerInset = inset
+            textView.needsDisplay = true
+            textView.needsLayout = true
+        }
+        // TextKit may keep drawing the old viewport even though the new
+        // origin already appears in selection and hit-testing coordinates.
+        if previousHeight != host?.headerHeight, let layout = textView.textLayoutManager {
+            layout.invalidateLayout(for: layout.documentRange)
+            if textView.window != nil { layout.textViewportLayoutController.layoutViewport() }
+        }
         let column = width - 2 * inset.width
         if column != tableColumnWidth {
             tableColumnWidth = column
@@ -334,6 +400,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         dismissSelectionActions()
         clearAssistantHighlights()
         cancelImageLoading()
+        header?.close()
+        header?.button.isHidden = true
         document = nil
         fileURL = nil
         (textView.textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = nil
@@ -357,9 +425,12 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     private func install(_ next: MarkdownDocument, at url: URL, marks: [ReaderChangeMark] = []) {
+        let keepOpen = propertiesExpanded && fileURL == url && next.detachedFrontMatter != nil
         detachDocument()
         fileURL = url
         document = next
+        propertiesExpanded = keepOpen
+        updateReadingColumn()
         prepareMedia(in: next)
         (textView as? MediaTextView)?.setCodeBlocks(next.codeBlocks, allowsCopy: allowsCodeCopy)
         let manager = textView.textLayoutManager?.textContentManager as? NSTextContentStorage
@@ -429,7 +500,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func scrollToHeading(id: String) {
-        if let range = document?.destinations[id] {
+        if let document, let id = document.destination(forFragment: id), let range = document.destinations[id] {
             revealRange(range)
         }
     }
@@ -504,10 +575,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// A zero-length anchor in this pane's presentation. Resolve the heading
     /// without forcing layout so Compare can measure all landmarks together.
     package func headingAnchor(for id: String) -> NSRange? {
-        document?.destinations[id].map { NSRange(location: $0.location, length: 0) }
+        guard let document, let id = document.destination(forFragment: id) else { return nil }
+        return document.destinations[id].map { NSRange(location: $0.location, length: 0) }
     }
 
-    public func verticalPosition(forHeading id: String) -> CGFloat? {
+    package func verticalPosition(forHeading id: String) -> CGFloat? {
         headingAnchor(for: id).flatMap(verticalPosition(for:))
     }
 
@@ -589,8 +661,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             disclosures?.toggle(at: charIndex)
         } else if url.scheme == nil, url.host == nil, url.path.isEmpty, let fragment = url.fragment {
             let id = fragment.removingPercentEncoding ?? fragment
-            if onHeadingLink != nil, !id.hasPrefix("footnote:"), document?.destinations[id] != nil {
-                onHeadingLink?(id)
+            if let onHeadingLink, !id.hasPrefix("footnote:"), let heading = document?.destination(forFragment: id) {
+                onHeadingLink(heading)
             } else {
                 scrollToHeading(id: id)
             }

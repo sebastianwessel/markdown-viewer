@@ -66,7 +66,7 @@ struct ReviewDraft: Identifiable, Sendable {
         let git = GitInspection()
         for url in files.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
-            guard branch?.contains(url) != false, url.pathComponents.starts(with: root.pathComponents),
+            guard branch?.contains(url) != false, url.isWithin(root),
                 url.path != root.path,
                 url.standardizedFileURL.resolvingSymlinksInPath().path == url.path
             else { continue }

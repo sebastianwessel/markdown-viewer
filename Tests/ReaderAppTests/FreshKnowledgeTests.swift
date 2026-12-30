@@ -134,6 +134,10 @@ final class FreshKnowledgeTests: XCTestCase {
                 XCTAssertEqual(String(source[try XCTUnwrap(Range(row.range, in: source))]), row.quote)
                 return try sample.address(row.url, row.range)
             }
+            let scope = Set(RelatedPassageIndex.exploreRows(in: rows).map { addresses[$0] })
+            RetrievalRegression.check(
+                sample.id, required: sample.required, results: addresses.dropFirst(), selected: scope,
+                semantic: index.semantic)
             let first = Set(addresses.dropFirst().prefix(20))
             let chosen = Set(
                 try selected.map { try XCTUnwrap(addresses.indices.contains($0) ? addresses[$0] : nil) })
@@ -210,12 +214,8 @@ final class FreshKnowledgeTests: XCTestCase {
             guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
             let model = AssistantModel.external(.codex)
             defaults.set(model.preference, forKey: AssistantModel.defaultKey)
-            defaults.set(false, forKey: LocalDocumentReview.key)
             let owner = try ReaderWindow(root: folder, document: file)
             defer { owner.close() }
-            owner.localReview.cancel()
-            owner.localReview.defaults = defaults
-            owner.localReview.ready = { false }
             let controller = owner.relatedPassages
             controller.chatServices.defaults = defaults
             controller.chatServices.availability = { .available }
@@ -252,7 +252,8 @@ final class FreshKnowledgeTests: XCTestCase {
             let run = controller.chatServices.answer
             controller.chatServices.answer = { prompt, installation in
                 guard approved, !called, LiveCodex.permits(installation),
-                    prompt.utf8.elementsEqual(permittedPrompt.utf8), prompt.hasSuffix(expected)
+                    prompt.utf8.elementsEqual(permittedPrompt.utf8),
+                    prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: true))
                 else {
                     XCTFail("Unexpected provider, model or prompt scope")
                     throw CancellationError()
@@ -323,7 +324,7 @@ final class FreshKnowledgeTests: XCTestCase {
             let panel = chat.assistant.panel
             let primary = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
             guard !primary.isHiddenOrHasHiddenAncestor, primary.isEnabled,
-                chat.assistant.explorationProvider == .codex,
+                chat.assistant.explorationProvider == .external(.codex),
                 primary.title == passageString(list.selected.isEmpty ? "explainPin" : "explainPassages")
             else { throw CocoaError(.fileReadNoPermission) }
             XCTAssertFalse(called || approved || chat.hasConversation)

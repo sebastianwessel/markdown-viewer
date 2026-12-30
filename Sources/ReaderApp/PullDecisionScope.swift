@@ -38,7 +38,7 @@ struct PullDecisionScope: Sendable {
 
         func eligible(_ url: URL) -> Bool {
             var admission = boundary
-            return admission.accept(url) && !TeamQuestions.hasRecordName(url)
+            return admission.accept(url) && !LegacyDiscussion.hasRecordName(url)
                 && !url.path.contains("\\")
                 && !url.pathComponents.dropFirst(root.pathComponents.count).dropLast().contains {
                     ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased())
@@ -56,8 +56,8 @@ struct PullDecisionScope: Sendable {
 
         let folder = relatedRoot ?? root
         let canScan =
-            relatedRoot != nil && folder.pathComponents.starts(with: root.pathComponents)
-            && primary.pathComponents.starts(with: folder.pathComponents)
+            relatedRoot != nil && folder.isWithin(root)
+            && primary.isWithin(folder)
             && AssistantProjectSearch.canSuggest(in: folder)
             && GitInspection.root(containing: folder)?.path == root.path
         let context = AssistantRelatedContext(
@@ -97,7 +97,7 @@ struct PullDecisionScope: Sendable {
         var suggested: Set<URL> = [primary]
         var total = sizes[primary] ?? 0
         for file in files.dropFirst() where inPull.contains(file) && recommended.contains(file) {
-            guard suggested.count < AssistantProject.maxItems, let size = sizes[file],
+            guard let size = sizes[file],
                 size <= AssistantProject.maxBytes - total
             else {
                 partial = true
@@ -127,7 +127,7 @@ struct PullDecisionScope: Sendable {
     }
 
     func canSelect(_ selected: Set<URL>) -> Bool {
-        guard let primary = files.first, selected.contains(primary), selected.count <= AssistantProject.maxItems else {
+        guard let primary = files.first, selected.contains(primary) else {
             return false
         }
         var remaining = AssistantProject.maxBytes

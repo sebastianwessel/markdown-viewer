@@ -1,5 +1,4 @@
 #if !APP_STORE
-    import CryptoKit
     import Foundation
     import ReaderRendering
     import SwiftUI
@@ -25,12 +24,21 @@
         private let scope: ReviewSources.Scope
         private let rootID: ProjectFolderIdentity?
         private var pendingSelection: String?
-        private var suspendedInput: (MergePin, [String: String], String)?
+        /// A correction replaces a whole resolved file. It is valid only for
+        /// the exact simulated Git tree and the same conflict choices.
+        private struct ReviewInput {
+            let tree: String
+            let choices: [String: String]
+            let drafts: [String: String]
+            let summary: String
+            let corrections: [String: Data]
+        }
+        private var suspendedInput: (pin: MergePin, input: ReviewInput)?
+        // Decisions made before GitHub confirmed the account.
+        private var unverifiedInput: ReviewInput?
         private let delivery: MergeDelivery
-        private let defaults: UserDefaults
         private var work: Task<Void, Never>?
         private var generation = UUID()
-        private var persistedKey: String?
         private var explicitCheck = false
         var valid: () -> Bool = { true }
         var reopen: (() -> Void)?
@@ -53,7 +61,7 @@
         private(set) var drafts: [String: String] = [:]
 
         init(
-            pull: GitHubReviewClient.Pull, root: URL, grant: URL?, defaults: UserDefaults = .standard,
+            pull: GitHubReviewClient.Pull, root: URL, grant: URL?,
             delivery: MergeDelivery? = nil
         ) {
             self.pull = pull
@@ -61,7 +69,6 @@
             self.scope = ReviewSources.Scope(root: root, grant: grant)
             self.rootID = ProjectFolderIdentity(root)
             self.delivery = delivery ?? MergeDelivery(root: root, client: GitHubReviewClient(root: root))
-            self.defaults = defaults
             summary = mergeText("summary", pull.number)
         }
 
@@ -73,6 +80,10 @@
         var needsScope: Bool { !explicitCheck && scope.folder != root }
         var canDecide: Bool {
             valid() && !needsScope && !stale && receipt == nil && activity == nil && plan?.conflicts.isEmpty == false
+        }
+        /// The local comparison is ready, but GitHub has not confirmed who may update it.
+        var needsStatus: Bool {
+            plan != nil && readiness == nil && receipt == nil && activity == nil && !stale && !needsScope
         }
         var publishing: Bool { activity == .sending || activity == .confirming }
         var outstanding: [MergeConflict] { plan?.conflicts.filter { choices[$0.id] == nil } ?? [] }
@@ -92,7 +103,16 @@
             guard !needsScope else { return }
             // A refresh is an account boundary. Never show the previous
             // plan as clean while its integrity check has been cleared.
-            if let readiness { suspendedInput = (readiness.pin, drafts, summary) }
+            if let plan {
+                let input = ReviewInput(
+                    tree: plan.records.tree, choices: choices, drafts: drafts, summary: summary,
+                    corrections: corrections)
+                if let readiness {
+                    suspendedInput = (readiness.pin, input)
+                } else {
+                    unverifiedInput = input
+                }
+            }
             clearReview()
             launch(.checking) { review in
                 if let pending = try review.delivery.pending(pull: review.pull) {
@@ -124,6 +144,7 @@
                 review.plan = plan
                 review.impact = impact
                 review.check = check
+                review.restoreUnverified()
                 let ready = try await remote
                 try Task.checkCancellation()
                 guard review.valid(), !review.needsScope, ready.pin.matches(review.pull),
@@ -131,6 +152,29 @@
                 else { throw GitHubReviewError.stale }
                 review.bind(ready)
             }
+        }
+
+        private func restoreUnverified() {
+            guard let input = unverifiedInput, let plan, input.tree == plan.records.tree else { return }
+            let ids = Set(plan.conflicts.map(\.id))
+            choices = input.choices.filter { ids.contains($0.key) }
+            drafts = input.drafts.filter { ids.contains($0.key) }
+            summary = input.summary
+            restoreCorrections(input)
+        }
+
+        private func restoreCorrections(_ input: ReviewInput?) {
+            corrections = [:]
+            guard let input, !input.corrections.isEmpty else { return }
+            guard input.tree == plan?.records.tree, input.choices.count == choices.count,
+                input.choices.allSatisfy({ choices[$0.key]?.utf8.elementsEqual($0.value.utf8) == true })
+            else {
+                failure = mergeText("previewRequired")
+                return
+            }
+            // Only restore the inputs. begin() rebuilds the preview and runs
+            // the integrity check before publication can become available.
+            corrections = input.corrections
         }
 
         private func clearReview() {
@@ -141,7 +185,6 @@
             check = nil
             impact = [:]
             readiness = nil
-            persistedKey = nil
             choices = [:]
             drafts = [:]
             pendingSelection = nil
@@ -157,29 +200,43 @@
             cancel()
             clearReview()
             suspendedInput = nil
+            unverifiedInput = nil
             failure = GitHubReviewError.signIn.message
         }
 
-        /// Restart recovery only for the same account, destination and pair
-        /// of revisions. A moved tip always requires a fresh review.
-        func bind(_ ready: MergeReadiness) {
+        /// A live review may resume a decision across a status refresh. A new
+        /// review always begins with the comparison derived from both Git tips.
+        private func bind(_ ready: MergeReadiness) {
             guard ready.pin.matches(pull) else { return }
             readiness = ready
-            let identity = [
-                root.path, ready.pin.repositoryID, ready.pin.requestID, String(ready.pin.account),
-                ready.pin.branch, ready.pin.targetBranch, ready.pin.head, ready.pin.target,
-            ].joined(separator: "\0")
-            let key =
-                "MergeDecisions." + SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
-            guard persistedKey != key else { return }
-            persistedKey = key
             let ids = Set(plan?.conflicts.map(\.id) ?? [])
-            choices = (defaults.dictionary(forKey: key) as? [String: String] ?? [:]).filter { ids.contains($0.key) }
-            if let (prior, input, title) = suspendedInput, prior == ready.pin {
-                drafts = input.filter { ids.contains($0.key) }
-                summary = title
+            let sameReview =
+                suspendedInput.map {
+                    $0.pin.sameDestination(as: ready.pin) && $0.pin.head == ready.pin.head
+                        && $0.pin.target == ready.pin.target
+                } ?? true
+            let previous = sameReview && suspendedInput?.input.tree == plan?.records.tree ? suspendedInput?.input : nil
+            let latest = sameReview && unverifiedInput?.tree == plan?.records.tree ? unverifiedInput : nil
+            let standard = mergeText("summary", pull.number)
+            choices = previous?.choices.filter { ids.contains($0.key) } ?? [:]
+            drafts = [:]
+            summary = standard
+            if let previous {
+                drafts = previous.drafts.filter { ids.contains($0.key) }
+                summary = previous.summary
             }
+            if let latest {
+                for (id, wording) in latest.choices where ids.contains(id) {
+                    choices[id] = wording
+                    drafts[id] = nil
+                }
+                drafts.merge(latest.drafts.filter { ids.contains($0.key) }) { _, latest in latest }
+                if latest.summary != standard { summary = latest.summary }
+            }
+            let replaced = latest.map { !$0.choices.isEmpty || !$0.corrections.isEmpty } ?? false
+            restoreCorrections(replaced ? latest : previous)
             suspendedInput = nil
+            unverifiedInput = nil
             if let pendingSelection, ids.contains(pendingSelection) {
                 route = .decide(pendingSelection)
             }
@@ -221,7 +278,6 @@
             }
             choices[conflict.id] = wording
             drafts.removeValue(forKey: conflict.id)
-            if let persistedKey { defaults.set(choices, forKey: persistedKey) }
             begin()
         }
 
@@ -301,9 +357,11 @@
             receipt = value
             route = .overview
             if value.status == .delivered || value.status == .targetAdvanced {
-                if let persistedKey { defaults.removeObject(forKey: persistedKey) }
                 choices = [:]
                 drafts = [:]
+                suspendedInput = nil
+                unverifiedInput = nil
+                corrections = [:]
                 candidate = nil
             }
         }
@@ -335,6 +393,7 @@
                     if case GitHubReviewError.signIn = error {
                         clearReview()
                         suspendedInput = nil
+                        unverifiedInput = nil
                     }
                     if let git = error as? ParallelComparison.Failure {
                         if git == .stale { stale = true }

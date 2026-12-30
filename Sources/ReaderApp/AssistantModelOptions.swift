@@ -11,10 +11,14 @@
             switch provider {
             case .codex: return ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"]
             case .claude: return ["sonnet", "opus", "haiku"]
+            // Console assigns each model to one API family. This adapter
+            // implements Chat Completions only (opencode.ai/docs/console/models/).
+            case .opencode: return ["glm-5.3-flash", "glm-5.3", "kimi-k3", "minimax-m3"]
             }
         }
 
         static func efforts(for provider: AssistantProvider) -> [String] {
+            if provider == .opencode { return [] }
             let levels = ["low", "medium", "high", "xhigh"]
             return provider == .claude ? levels + ["max"] : levels
         }
@@ -23,10 +27,11 @@
         /// list or a configuration expression. Availability is account-specific.
         func isValid(for provider: AssistantProvider) -> Bool {
             if let effort, !Self.efforts(for: provider).contains(effort) { return false }
-            guard let model else { return true }
+            guard let model else { return provider != .opencode }
             guard model.utf8.count <= 96 else { return false }
             let pattern: String
             switch provider {
+            case .opencode: return Self.suggestedModels(for: .opencode).contains(model)
             case .codex: pattern = #"\A(?:gpt-[a-z0-9]+|codex-[a-z0-9]+|o[0-9]+)(?:[.-][a-z0-9]+)*\z"#
             case .claude: pattern = #"\A(?:sonnet|opus|haiku|fable|claude-[a-z0-9]+(?:[.-][a-z0-9]+)*)\z"#
             }
