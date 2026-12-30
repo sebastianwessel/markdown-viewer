@@ -2,11 +2,11 @@
 
 Use the helper bundled with Markdown Viewer to pause a coding agent while you read a Markdown file on your Mac. Your existing agent keeps its own model, account and permissions. You can try the same workflow in Terminal first.
 
-To ask your own questions while reading, choose [Ask Assistant](reader-guide.md#ask-an-assistant) in version 1.0. Chat can use Apple’s on-device model or a supported Claude Code or Codex installation. It needs no waiting agent or MCP setup. Returning feedback to a waiting agent is a separate action. Close Chat before requesting a review of the same document. If a chat is still open, the reader declines the incoming request to protect your draft. The sharing settings for Claude Code and Codex in Chat apply only to Chat.
+For your own questions, [Ask Assistant](reader-guide.md#ask-an-assistant) works without a waiting agent or MCP setup. Choose Apple’s on-device model on an eligible Mac, or use Claude Code, Codex or OpenCode Console. Assistant sharing preferences apply to requests in the app. A waiting agent receives the feedback you explicitly return and may pass it to its own provider.
 
 ## Try it in Terminal
 
-Run this from a project containing a README. For a source build, replace `/Applications` with the full path to your `build` folder.
+If the file is already open, return to Read, finish any comment and close Assistant first. The reader declines a request for a busy window. Run this from a project containing a README. For a source build, replace `/Applications` with the full path to your `build` folder.
 
 ```sh
 viewer="/Applications/Markdown Viewer.app/Contents/MacOS/md-viewer"
@@ -14,7 +14,7 @@ viewer="/Applications/Markdown Viewer.app/Contents/MacOS/md-viewer"
 ```
 
 1. In Markdown Viewer, look for **Agent waiting** and the filename at the bottom of **Notes**. If you did not expect this request, choose **… → Cancel request**.
-2. Drag across a passage to start typing a **Change** request. For the whole file, choose **Review → Add Document Comment…**. You can switch the type to **Question**, **Preserve** or **Private Note**. Press **⌘Return** to save locally. Private notes and plain highlights stay out of the reply.
+2. Drag across a passage to start typing a **Change** request. For the whole file, choose **Review → Add Document Comment…**. You can switch the type to **Question**, **Preserve** or **Private Note**. Press **⌘Return** to keep the comment until you quit. Private notes stay out of the reply.
 3. Choose **Preview feedback…** in Notes. Check the selection in **Overview**. It can include earlier open requests for this file. Switch to **Markdown** to inspect the exact filenames, line numbers, excerpts, request IDs and comments.
 4. Choose **Back** to revise the comments while the agent waits, or **Return Feedback** to send the selection.
 

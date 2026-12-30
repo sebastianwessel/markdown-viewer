@@ -1,5 +1,14 @@
 # Verification
 
+## Atlas tour and reader documentation
+
+30 December 2026 · `docs/reader-guide.md` · `site/assets/rollout-review.mp4`
+
+- Captured light and dark windows using the merged reader and fictional Atlas files. The film uses example assistant replies, a staged draft edit and synthetic narration. It shows a local comment. No GitHub review was sent.
+- Tested the homepage, user guide and privacy page in Chrome and WebKit at nine viewport widths from 320 to 1440 pixels. Checked the editor previews, zoom, guide search, section links and return of focus after closing the player. On a local server with HTTP range support, all six chapter buttons sought to the expected positions and both browsers loaded 26 English cues. Chrome also exposed the MP4 link and guide navigation with JavaScript disabled.
+- Decoded the full 73.4-second film. The site check passed and rejected a deliberately mistimed chapter in a temporary copy. The workflow checks, app build, release preparation, signature, ZIP checksum and launch check passed on macOS 27.3.1. Swift reported 1,883 passes, 32 skips and no failures. Two scroll-position checks failed in the separate capture checkout, then passed here both in the suite and in isolation.
+- After deployment, check the published video, seeking and downloads on GitHub Pages. Physical phone playback remains unverified.
+
 ## 0.5.0 release candidate
 
 29 December 2026 · [Release notes](https://github.com/sebastianwessel/markdown-viewer/blob/6b247bcb03c12d9714cedec693c0896a27691f29/docs/releases/v0.5.0.md) · `6b247bc`

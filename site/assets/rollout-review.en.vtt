@@ -1,115 +1,88 @@
 WEBVTT
 
-00:00:00.325 --> 00:00:03.312
-Select a Markdown file in Finder and press
-Space.
-
-00:00:03.437 --> 00:00:05.869
-You can read the plan before you even open
-it.
-
-00:00:06.725 --> 00:00:08.730
-Open the folder in Markdown Viewer.
-
-00:00:08.855 --> 00:00:11.629
-This is Atlas, a fictional library project.
-
-00:00:11.754 --> 00:00:15.764
-Follow a link, or use the outline to jump
-straight to the section you need.
-
-00:00:16.592 --> 00:00:19.813
-In Live, edit the checklist and see the
-table as you write.
-
-00:00:20.658 --> 00:00:22.578
-Switch to Source to see the Markdown.
-
-00:00:22.703 --> 00:00:24.631
-Your edits stay right where you left them.
-
-00:00:25.458 --> 00:00:27.293
-Now look at the pilot instructions.
-
-00:00:27.418 --> 00:00:29.251
+00:00:00.520 --> 00:00:02.355
 Set the request timeout to thirty.
 
-00:00:29.376 --> 00:00:31.592
-Thirty seconds, or thirty milliseconds?
+00:00:02.555 --> 00:00:03.451
+Thirty what?
 
-00:00:32.425 --> 00:00:34.644
-Choose Review Documents in the sidebar.
+00:00:04.317 --> 00:00:06.791
+Open the Atlas folder in Markdown Viewer.
 
-00:00:34.769 --> 00:00:37.713
-The app checks saved pages on your Mac
+00:00:06.991 --> 00:00:10.469
+The files, the page, and its outline
+sit side by side.
 
-00:00:37.713 --> 00:00:40.657
-for missing details, conflicting
-instructions and open tasks.
+00:00:11.350 --> 00:00:13.867
+In the pilot instructions,
+the number is clear.
 
-00:00:41.492 --> 00:00:43.732
-Here, the settings page gives us the unit.
+00:00:14.067 --> 00:00:15.347
+The unit is missing.
 
-00:00:43.857 --> 00:00:44.585
-Seconds.
+00:00:16.217 --> 00:00:18.393
+Select the passage and choose Explore.
 
-00:00:44.710 --> 00:00:47.910
-Accept the suggested wording, adjust it, or
-decline it.
+00:00:19.250 --> 00:00:22.471
+With Apple Intelligence available,
+you can ask on this Mac.
 
-00:00:48.758 --> 00:00:50.550
-The change opens in a draft.
+00:00:22.671 --> 00:00:24.847
+Here, the answer cites two passages.
 
-00:00:50.675 --> 00:00:52.553
-Check the sentence before you save.
+00:00:25.717 --> 00:00:28.021
+Compare them. The pilot gives us thirty.
 
-00:00:53.392 --> 00:00:55.391
-What do you need before opening the branch?
+00:00:28.221 --> 00:00:30.119
+The console settings give us seconds.
 
-00:00:55.516 --> 00:00:58.012
-Write your answer beside the original
-passage.
+00:00:30.983 --> 00:00:32.477
+Choose Accept as draft.
 
-00:00:58.858 --> 00:01:02.549
-You can also add a note to a task and mark
-it done in the same step.
+00:00:32.677 --> 00:00:35.023
+In Live, check the new wording
+before saving.
 
-00:01:03.392 --> 00:01:04.736
-Want a second opinion?
+00:00:35.883 --> 00:00:39.019
+Switch to Source to see
+the same edit in plain Markdown.
 
-00:01:04.861 --> 00:01:07.058
-Select a passage and choose Explore.
+00:00:39.219 --> 00:00:40.243
+Save the file.
 
-00:01:07.183 --> 00:01:11.450
-With an assistant connected, check its
-explanation against the cited sources.
+00:00:41.117 --> 00:00:43.485
+Back in Read, choose Analyze Document.
 
-00:01:12.292 --> 00:01:15.342
-With Git history, compare two versions side
-by side.
+00:00:43.685 --> 00:00:45.733
+The overview opens in its own tab.
 
-00:01:15.467 --> 00:01:19.201
-Here, someone raised the rollback threshold
-from two percent to five.
+00:00:46.583 --> 00:00:47.927
+Here’s another question.
 
-00:01:20.058 --> 00:01:24.816
-If two people edit the same instruction,
-compare the original with both proposals.
+00:00:48.127 --> 00:00:50.879
+If the report comes back empty,
+how soon is soon?
 
-00:01:24.941 --> 00:01:26.690
-Does exactly two percent count?
+00:00:51.750 --> 00:00:55.099
+If you need a teammate’s answer,
+turn the finding into a comment.
 
-00:01:26.815 --> 00:01:28.543
-Check the wording before you decide.
+00:00:55.950 --> 00:00:58.467
+Return to the overview
+to see what you chose.
 
-00:01:29.392 --> 00:01:33.701
-When you’re ready, review the files together
-and open a pull request on GitHub.
+00:00:58.667 --> 00:01:00.737
+You can revise the comment or move on.
 
-00:01:33.826 --> 00:01:37.218
-Your team can discuss the changes right
-beside the text.
+00:01:01.617 --> 00:01:03.665
+Private comments last until you quit.
 
-00:01:38.058 --> 00:01:41.920
-Start with a single file, or keep a whole
-knowledge base up to date.
+00:01:03.865 --> 00:01:08.025
+To keep a discussion on GitHub,
+preview it and send it to the pull request.
+
+00:01:08.883 --> 00:01:10.249
+One clearer instruction.
+
+00:01:10.449 --> 00:01:12.241
+One question ready for the team.

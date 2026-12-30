@@ -1,21 +1,22 @@
 # Reading and writing Markdown on macOS
 
-Select a Markdown file in Finder and press **Space** for a quick look. [Open a file or folder](#open-a-file) to follow links and [edit a page](#write-markdown). Choose **Review documents** in a project to [check your knowledge base](#check-a-folder) for conflicting instructions, missing details and open tasks.
+Press **Space** in Finder to preview a Markdown file. In Markdown Viewer, press **⌘O** to open one page or its folder. Choose the folder if you want to search across files, check related instructions or collect comments across pages.
 
-You can read, write and review without an AI account. If you [ask an assistant](#ask-an-assistant) about a passage, check the selected text and destination before sending. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
+This guide describes [0.5.0](releases/v0.5.0.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
 
 ## Contents
 
-- [Install Markdown Viewer](#install-markdown-viewer) · [Open a file](#open-a-file) · [Tabs and windows](#tabs-and-windows)
-- [Write Markdown](#write-markdown) · [Reading appearance](#reading-appearance) · [Reading a project README](#reading-a-project-readme) · [Browse repository documentation](#browse-repository-documentation)
-- [Find text](#find-text) · [Inspect images and diagrams](#inspect-images-and-diagrams) · [Work through comments](#work-through-comments)
-- [Prepare a review](#prepare-a-review) · [Check changes after a review](#check-changes-after-a-review) · [Open in an editor](#open-in-an-editor) · [Review Git changes](#review-git-changes)
-- [Ask an assistant](#ask-an-assistant) · [Siri and Writing Tools](#siri-and-writing-tools) · [Print and share](#print-and-share) · [Preview in Finder](#preview-in-finder)
-- [Try Atlas](#try-atlas) · [Check for updates](#check-for-updates) · [Report a problem](#report-a-problem)
+- **Start here** · [Install](#install-markdown-viewer) · [First steps](#get-started-without-an-account) · [Optional tools](#optional-tools) · [Try Atlas](#try-atlas)
+- **Read** · [Open a file](#open-a-file) · [Tabs and windows](#tabs-and-windows) · [Browse a project](#browse-repository-documentation) · [Find text](#find-text) · [Reading appearance](#reading-appearance) · [Images and diagrams](#inspect-images-and-diagrams)
+- **Edit** · [Write Markdown](#write-markdown) · [Format and insert](#format-text-and-insert-content) · [Save](#save-your-work) · [Open in an editor](#open-in-an-editor)
+- **Maintain a knowledge base** · [Check a folder](#check-a-folder) · [Explore a passage](#explore-a-passage) · [Analyze a page](#review-a-document-with-your-team) · [Act on a finding](#check-a-finding-and-act-on-it) · [Check a saved change](#check-what-a-save-affects)
+- **Review** · [Comments](#work-through-comments) · [Prepare a review](#prepare-a-review) · [Check changes after a review](#check-changes-after-a-review) · [Git history](#review-git-changes) · [Pull requests](#review-a-specific-pull-request) · [Changes by topic](#review-saved-changes-by-topic)
+- **Assistant** · [Ask a question](#ask-an-assistant) · [Providers and sharing](#manage-providers-and-sharing) · [Siri and Writing Tools](#siri-and-writing-tools)
+- **More** · [Print and share](#print-and-share) · [Preview in Finder](#preview-in-finder) · [Updates](#check-for-updates) · [Report a problem](#report-a-problem)
 
 ## Install Markdown Viewer
 
-This version requires an Apple silicon Mac running macOS 26 or later. The ZIP and Homebrew package may still be on an earlier release. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for its features and system requirements.
+Markdown Viewer 0.5.0 requires an Apple silicon Mac running macOS 26 or later.
 
 **Unsigned — Apple has not verified this app.** On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew install the same locally signed app. It has no Apple Developer ID signature or Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher.
 
@@ -43,13 +44,27 @@ Open the app from Applications and [use Homebrew for upgrades](#homebrew-install
 
 ## Get started without an account
 
-Markdown Viewer follows your Mac’s language preferences. The app supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish. To choose a different language for this app, open **System Settings → General → Language & Region → Applications**, add Markdown Viewer and reopen it. The document stays in its original language.
+1. **Open a page.** Press **⌘O** and select a file or folder. Choose a heading in **Outline** to jump there. To practice on sample documents, [try Atlas](#try-atlas).
+2. **Make an edit.** Select a sentence, choose the pencil below the tabs and edit the text in **Live**. Switch to **Source** to see the Markdown. Choose **Compare** to check an unsaved change against the file on disk. Press **⌘S** to save.
+3. **Check the folder.** If you opened a folder, choose **Review documents** in the sidebar. This runs locally without an account. [Compare the highlighted passages](#review-all-saved-pages) before accepting a fix.
+4. **Leave a question.** In Read, select a passage and choose **Comment**. Return to your questions in **Comments → This session**. [Choose what to keep](#what-lasts-when-you-quit) before you quit.
 
-Open a document right away, jump to a heading in **Outline** and select a sentence to make a private note. Choose **Edit** to write in Live or Source. The fictional [Atlas example](../Examples/Atlas/README.md) is available separately in the project repository. The app doesn’t install or download sample files.
+Press Escape to dismiss the introductory tips. **Help → Getting Started** brings them back. When you return to a folder, **Continue with** reopens the last available document.
 
-Choose **Skip** or press Escape to hide the tips. **Help → Getting Started** brings them back without closing your document. Opening a file from Finder or returning to a saved project takes you straight to your work.
+**Language.** Markdown Viewer follows your Mac’s language preferences. It supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish. To switch, open **System Settings → General → Language & Region → Applications**, add Markdown Viewer and reopen it. The document stays in its original language.
 
-When you come back to a folder, choose **Continue with** to reopen the last available document. The document stays closed until you choose it. Opening one file remembers where you were. To search or review the surrounding project, open the folder itself.
+### What lasts when you quit
+
+| Work | How to keep it |
+| --- | --- |
+| A change to a page | **⌘S** writes the file locally. Commit the change in Git to keep its history. Push separately to share it. |
+| A private comment, question or topic | These last until you quit. Keep a decision in the document or [prepare a PR comment](#send-a-question-without-changing-the-document) and review it before posting. |
+| A conversation on GitHub | Reopen the pull request to read the latest comments, replies and resolution status. A comment saved only in **This session** never reaches GitHub. |
+| An analysis, chat or review | Return to the open tab while you work. Copy anything you need before closing it. After quitting, run a new check against the current files. |
+
+**Coming from an earlier version?** Open the original document and choose **Review → Import Earlier Private Notes**. For a companion file such as `Guide.md.review.json`, choose **Review → Import Companion Notes**. Import brings a copy into this session and leaves the original untouched. Check companion files before sharing a folder.
+
+Settings, recent locations and folder permissions can survive a restart. The app also keeps information needed to check an interrupted publication. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for local storage, provider requests and deletion.
 
 ### Optional tools
 
@@ -93,7 +108,7 @@ The toolbar’s **More (…)** menu groups external editors, sharing, appearance
 
 The center of the toolbar changes what you’re working on. Use the same choices in **Go**. In smaller windows look for the document, speech bubbles and pull request symbols or open the menu under the current choice.
 
-- **Work** (⌃⌘1) brings back the file, including an unsaved draft. Beside its name, choose the book to **Read**, pencil to **Edit** or split rectangle to **Compare** when available. These choices apply to this file.
+- **Work** (⌃⌘1) brings back the file, including an unsaved draft. On the file bar below the tabs, choose the book to **Read**, pencil to **Edit** or split rectangle to **Compare** when available. These choices apply to this file.
 - **Comments** (⌃⌘2) brings together [questions from the folder](#work-through-comments). You can leave a draft open while you read someone’s answer.
 - **Pull Requests** (⌃⌘3) appears for a connected GitHub project in the direct app. Review an open request, [start one from saved changes](#create-a-pull-request-from-saved-files) or [update your own](#update-an-open-pull-request) when available. To choose another repository, use **Review → Open Pull Request…**.
 
@@ -299,7 +314,39 @@ Type the first letters of a filename or heading in the focused list to select it
 
 ## Follow a decision across files
 
+| Your question | Where to start | What happens |
+| --- | --- | --- |
+| Which saved pages need attention? | [Review documents](#review-all-saved-pages) in the sidebar | Your Mac checks the folder for issues, including conflicting values, missing details and open tasks. |
+| Where else does this instruction appear? | [More (…) → Explore](#explore-a-passage) with text selected | You can inspect related passages locally before asking an assistant. |
+| What does this passage mean? | **Explore** beside the selected words | Your chosen assistant receives a request for an explanation using the checked sources, subject to your [sharing settings](#control-sharing-across-documents). |
+| What could be clearer on this page? | [Analyze Document](#review-a-document-with-your-team) in Read | Your chosen assistant reviews the saved page. Open the **Overview** tab to work through findings. |
+
 ### Check a folder
+
+#### Review all saved pages
+
+Open a folder with **⇧⌘O**. Click **Review documents** under the folder name in the left sidebar, or choose **Review → Review documents**. A review tab opens beside your document. If no file is open, the report uses the main window. Start with **Suggested fixes** for changes you can verify or **Decisions to make** for instructions that differ. The check reads saved files on your Mac and works offline without Git, an account or a model.
+
+Watch the file count while the check runs. Choose **Stop** to interrupt the check. Use **Check again** to start a fresh check. Check the coverage before relying on the report. Expand it to see which pages were skipped or checked only in part, when names are available. Choose **Continue checking** for the next group. A quiet result can still miss a rule that uses different words.
+
+Use the filter or a group count to narrow the report. Open a finding to see the issue, choices and marked text together. In a narrow window, expand a group with the arrow beside its name and scroll down for sources. Under **Suggested fixes**, compare **Original** with **Suggested wording**. Under **Decisions to make**, a **Conflict** identifies incompatible values for the same instruction. Each passage names its source. Use **Explore** to find related topics while reading. They don’t count as work to finish.
+
+Search for a phrase or part of a path. Press **Return** to open the first match. Use the up and down buttons to move between results. With one page in view, choose **Expand preview** for a larger view of the highlighted text. Choose **Overview** or press **Escape** to return to the same filtered group. Press **Escape** again to clear a search. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
+
+Try these examples in a writable copy of the fictional [Atlas folder](../Examples/Atlas/README.md).
+
+1. **Check a missing unit.** Under **Suggested fixes**, open the request timeout finding and choose **Compare passages**. In the enlarged view, follow the arrow from the definition in [settings.md](../Examples/Atlas/product/settings.md) to the instruction in [clarity.md](../Examples/Atlas/product/clarity.md). The definition establishes seconds. Confirm the value **30** separately. Compare the original and suggested wording. Choose **Accept** to see the change in an unsaved editor tab. **Adjust** starts with the proposed wording. **Decline** leaves the file alone. In this review, the overview labels the declined suggestion. Open it again to restore it. If you accept a correction, use **⌘Z** to undo the draft edit or **⌘S** to save. Return to the folder review to check the saved result.
+2. **Decide which instruction applies.** Search **Decisions to make** for “export timeout”. Open the conflict. The pilot says **10 seconds** and the console settings say **20 seconds**. Check the context before changing either file. Choosing a value shows which file would change. You can revise the wording or leave the decision open. Choose **Draft a question**, check the suggested question and ask whether the pilot has an exception. Choose **Save privately** to keep the question until you quit. To ask your team, prepare a PR comment in **Comments**.
+3. **Follow an existing task.** Under **Open tasks**, search for “evening shift” and select the task in [tasks.md](../Examples/Atlas/tasks.md). Choose **Mark as done** to check it in a draft. **Add details** lets you add a note below the task and optionally mark it done at the same time. To read the surrounding text without changing anything, choose **Open task**.
+4. **Fill in missing details.** Open “Prerequisites: TBD”. Type the missing information under **Your answer**. If you go back to the overview, look for **Draft** to resume your answer. Check the resulting sentence, then choose **Apply to draft**. In a table, select the field and keep each answer on one line without vertical bars.
+
+Use **Live** to write with formatting or **Source** to see the Markdown. Use the same editor for comments, GitHub replies, pull request descriptions and custom resolutions. Switching views keeps your text. Check the draft, then save or send it when ready. An accepted correction also records your choice privately in Comments.
+
+**Compare passages** opens in the current tab. Use the named back button to return to your finding or chat. Drag to pan or click a page to focus it. Use **+** and **−** to zoom. **Zoom to Fit** (⌘0) brings all the pages back into view. A single arrow points from a definition to the passage it explains. A two-way arrow connects related passages and leaves the decision to you. If a fix is available, check the removed (−) and proposed (+) wording beside its action. Choose a filename to read the original and **Back** to return. **Explore** lets you investigate further. Looking at the pages sends nothing to a provider.
+
+**Keep a question while you work.** Choose **Draft a question**, check the suggested wording and choose **Save privately**. Find it in **Comments → This session** until you quit. The question stays attached to the first passage. No file is created and nobody is notified.
+
+In a finding’s **…** menu, **Hide this finding** puts just that result aside. Use **Show hidden results** above the list to restore it. Close the review tab with **⌘W**.
 
 #### Check what a save affects
 
@@ -317,30 +364,7 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 
 **Check incomplete** means some pages or edits could not be verified. Inspect the coverage, then use **Continue checking** when offered. A quiet result cannot guarantee that every fact agrees, especially across differently worded pages.
 
-#### Review all saved pages
-
-Open a folder with **⇧⌘O**. Click **Review documents** under the folder name in the left sidebar, or choose **Review → Review documents**. A review tab opens beside your document. If no file is open, the report uses the main window. Start with **Suggested fixes** for changes you can verify or **Decisions to make** for instructions that differ. The check reads saved files on your Mac and works offline without Git, an account or a model. Opening a single file leaves its neighbors alone.
-
-Watch the file count while the check runs. Choose **Stop** to interrupt the check. Use **Check again** to start a fresh check. Check the coverage before relying on the report. Expand it to see which pages were skipped or checked only in part, when names are available. Choose **Continue checking** for the next group. A quiet result can still miss a rule that uses different words.
-
-Use the filter or a group count to narrow the report. In a narrow window, expand a group with the arrow beside its name. Open a finding to see the issue, choices and marked text together. In a narrow window, scroll down for the sources. Under **Suggested fixes**, compare **Original** with **Suggested wording**. Under **Decisions to make**, a **Conflict** identifies incompatible values for the same instruction. Each passage names its source. Use **Explore** to find related topics while reading. They don’t count as work to finish.
-
-Search for a phrase or part of a path. Press **Return** to open the first match. Use the up and down buttons to move between results. With one page in view, choose **Expand preview** for a larger view of the highlighted text. Choose **Overview** or press **Escape** to return to the same filtered group. Press **Escape** again to clear a search. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
-
-Try these examples in a writable copy of the fictional [Atlas folder](../Examples/Atlas/README.md).
-
-1. **Check a missing unit.** Under **Suggested fixes**, open the request timeout finding and choose **Compare passages**. In the enlarged view, follow the arrow from the definition in [settings.md](../Examples/Atlas/product/settings.md) to the instruction in [clarity.md](../Examples/Atlas/product/clarity.md). The definition establishes seconds. Confirm the value **30** separately. Compare the original and suggested wording. Choose **Accept** to see the change in an unsaved editor tab. **Adjust** starts with the proposed wording. **Decline** leaves the file alone. In this review, the overview labels the declined suggestion. Open it again to restore it. If you accept a correction, use **⌘Z** to undo the draft edit or **⌘S** to save. Return to the folder review to check the saved result.
-2. **Decide which instruction applies.** Search **Decisions to make** for “export timeout”. Open the conflict. The pilot says **10 seconds** and the console settings say **20 seconds**. Check the context before changing either file. Choosing a value shows which file would change. You can revise the wording or leave the decision open. Choose **Draft a question**, check the suggested question and ask whether the pilot has an exception. Choose **Save privately** to keep the question until you quit. To ask your team, prepare a PR comment in **Comments**.
-3. **Follow an existing task.** Under **Open tasks**, search for “evening shift” and select the task in [tasks.md](../Examples/Atlas/tasks.md). Choose **Mark as done** to check it in a draft. **Add details** lets you add a note below the task and optionally mark it done at the same time. To read the surrounding text without changing anything, choose **Open task**.
-4. **Fill in missing details.** Open “Prerequisites: TBD”. Type the missing information under **Your answer**. If you go back to the overview, look for **Draft** to resume your answer. Check the resulting sentence, then choose **Apply to draft**. In a table, select the field and keep each answer on one line without vertical bars.
-
-Use **Live** to write with formatting or **Source** to see the Markdown. Use the same editor for comments, GitHub replies, pull request descriptions and custom resolutions. Switching views keeps your text. Check the draft, then save or send it when ready. An accepted correction also records your choice privately in Comments.
-
-**Compare passages** opens in the current tab. Use the named back button to return to your finding or chat. Drag to pan or click a page to focus it. Use **+** and **−** to zoom. **Zoom to Fit** (⌘0) brings all the pages back into view. A single arrow points from a definition to the passage it explains. A two-way arrow connects related passages and leaves the decision to you. If a fix is available, check the removed (−) and proposed (+) wording beside its action. Choose a filename to read the original and **Back** to return. **Explore** lets you investigate further. Looking at the pages sends nothing to a provider.
-
-**Keep a question while you work.** Choose **Draft a question**, check the suggested wording and choose **Save privately**. Find it in **Comments → This session** until you quit. The question stays attached to the first passage. No file is created and nobody is notified.
-
-The checked count and any gaps appear above the results. Large folders and unavailable files can leave gaps. A check can miss related passages or suggest unrelated ones. In a finding’s **…** menu, **Hide this finding** puts just that result aside. Use **Show hidden results** above the list to restore it. Close the review tab with **⌘W**.
+### Explore a passage
 
 **Where is this defined?** Open the Atlas folder and select just “timeout to 30” in [clarity.md](../Examples/Atlas/product/clarity.md). Choose **Explore** beside the selection. This asks your selected assistant for an explanation. **On This Mac** uses Apple Intelligence locally. If you chose an external assistant and see a sharing prompt, check the passages before choosing **Send Once**. Without an assistant you can still read the matches locally. Click **Compare passages** below the latest cited answer or open **Sources** to see the marked pages. For a single passage, look for **Show context**. The chat preview uses the checked sources or the definition behind a fix. Opening the pages from **Sources** lets you browse other matches locally without sending them.
 
@@ -365,7 +389,7 @@ If you scroll or resize the editor, the floating actions move out of the way. Wi
 
 **Missing the unit or a definition?** If you see **Current selection** and you opened the saved file on its own, choose **Include folder…**. Select the folder containing the file and its references. Choose **Explain with folder** to start a new tab with the same selection. Explore looks for related passages and asks your assistant using the checked sources. The original conversation stays in its tab.
 
-**Explore several files.** Open their folder with **File → Open…**. Choose **More (…) → Explore** to open your question in the Assistant tab. The same menu lets you hide or resume Explore. You stay in Read, Edit or Compare. The first time, you can start with the whole document. Ask a question in **Assistant** or choose **Sources** to see related pages. For a new selection, **Review → Explore Selection** asks for the same explanation as the button beside the text. You can also press ⌥⌘E. If you inspected the selection through **More** first, choose **Explore** beside the same text to ask about your checked sources. Once you have an answer, choosing it again resumes the chat.
+**Explore several files.** Open their folder with **File → Open…**. Choose **More (…) → Explore** to open your question in the Assistant tab. The same menu lets you hide or resume Explore. You stay in Read, Edit or Compare. The first time, you can start with the whole document. Ask a question in **Assistant** or choose **Sources** to see related pages. For a new selection, **Review → Explore Selection** asks for the same explanation as the button beside the text. Use ⌥⌘E to resume a hidden investigation. If you inspected the selection through **More** first, choose **Explore** beside the same text to ask about your checked sources. Once you have an answer, choosing it again resumes the chat.
 
 **Keep a review open.** Look for the review name and filename in the tab bar. From a review or Explore, click a source filename, follow a local link or choose a Markdown file in **Files**. The reader opens it in a neighboring tab or returns to a matching tab. Choosing a changed file in a pull request opens its comparison beside the review. Open more sources from the original **Explore** tab. Switch tabs to compare them or use **Back** (⌘[) to return to the passage. Your checked passages and unsent reply stay in the original tab. If you follow another link, step back to the source first. From there, **Back** takes you to Explore even after you switch to Compare or Edit. An unsaved edit stays in the source tab. Return to that tab to finish it.
 
@@ -375,7 +399,7 @@ If a source has changed or is now excluded from the folder, Explore keeps your a
 
 **Keep a question open.** Switch between **Outline**, **Notes** and **Assistant** without leaving Explore. Return to **Assistant** to continue typing. Choosing a different passage while reading leaves your question alone. To start over, select the new text and choose **Explore** beside it. If that would replace a conversation or an unsent question, the app asks first. In a Git comparison, select text on either side. Related passages come from the current folder even when you start with an earlier revision. When comparing an unsaved draft, select text on the **Draft** side. Selections in a draft preview can include unsaved wording just as they can in Edit.
 
-**Pick up where you left off.** Choose **Sources** to inspect the passages, then **Back to chat** to continue. Expand Explore to see both when space allows. If the expand button is missing, hide Files or widen the window. Showing Files again can return you to a single column. Your conversation and checked passages stay together. Press **Escape** to collapse an expanded view, then again to hide Explore. Return with **Explore** in the toolbar or **Review → Resume Explore** (⌥⌘E). There’s one investigation per tab. Closing the tab or removing folder access clears it. Use the highlighter to keep a private note.
+**Pick up where you left off.** Choose **Sources** to inspect the passages, then **Back to chat** to continue. Expand Explore to see both when space allows. If the expand button is missing, hide Files or widen the window. Showing Files again can return you to a single column. Your conversation and checked passages stay together. Press **Escape** to collapse an expanded view, then again to hide Explore. Return with **Review → Resume Explore** (⌥⌘E). Each tab has one investigation. Closing the tab or removing folder access clears it. To keep a question until you quit, [leave a comment](#leave-a-comment).
 
 **What does this change for me?** With a folder open, select a phrase and choose **Explore**. In ordinary prose, Explore uses the sentence around the words you marked. In tables, headings or selections across lines it keeps just your selection. Your Mac checks for related passages in other files. Explore highlights shared wording. Check what each author means by it. **Other matches** keeps weaker leads available. Follow a filename to read the original. Finding matches works offline. When you select a sentence near the end of a long paragraph, the search gives that sentence priority over the opening words.
 
@@ -393,7 +417,7 @@ If a source has changed or is now excluded from the folder, Explore keeps your a
 
 **Do the saved pages agree?** Return to the original Explore tab. The earlier answer still refers to the previous wording. Choose **Check again** at the top of the conversation. When the edits can be matched, a fresh tab opens with the revised passages selected. An unsent question stays in the original tab. Inspect them, then ask “Do these instructions now agree?” and follow both citations. Opening the tab sends nothing. If Explore cannot identify the same passages, select the revised text again.
 
-**What else depends on this rule?**
+### Check the impact of a proposed change
 
 Open a folder with **File → Open…**. In [Atlas](../Examples/Atlas/README.md), open [rollback.md](../Examples/Atlas/operations/rollback.md) and select “above 2%”.
 
@@ -406,7 +430,7 @@ Finding and reading related passages works without a provider account or Apple I
 
 In this fictional drill, 12 of 600 requests failed during the minute starting at 09:01 UTC. That’s exactly 2%. If equality counts, the fifth complete minute ends at **09:05 UTC**. The original rule resets the count and triggers at **09:07 UTC**. Confirm which rule is intended. Leave historical accounts intact.
 
-This lookup works offline inside a folder you opened. It skips hidden files and nested repositories and can show partial results in a large folder. Use **Check again** after saving or renaming files. A standalone file needs no folder setup.
+The search skips hidden files and nested repositories. Choose **Check again** after saving or renaming files.
 
 ## Find text
 
@@ -442,11 +466,11 @@ Documents can also include remote HTTPS images. The reader and Quick Look fetch 
 
 ## Work through comments
 
-**This session** shows your private comments. With a pull request open, switch to its number to see what the team has sent to GitHub. Posting to GitHub is a separate action.
-
-For example, one page might promise delivery in four hours and another in six. Check whether both apply to the same service. Under **Decisions to make**, look at the dates and exceptions before treating a difference as a mistake. **Continue checking** reviews more saved files when the first group didn’t cover the folder.
-
 If a guide says “Wait 20 seconds”, you might wonder when the clock starts. Write that question beside the sentence and keep reading. You can decide later whether to ask a teammate, change the text or keep it for yourself.
+
+- **Notes** in the inspector follows the current file.
+- **Comments → This session** (⌃⌘2) collects private comments across the folder you opened. If you opened one file, it shows only that file’s comments.
+- **Comments → PR number** shows team conversations when you have a pull request open. [Posting a comment](#send-a-question-without-changing-the-document) and [resolving a thread](#respond-to-pull-request-feedback) are separate actions.
 
 ### Leave a comment
 
@@ -458,7 +482,7 @@ Hover over a shortened quote to see the full selection. Type beside the passage.
 
 ### Follow up on one question or several
 
-Choose **Comments** (⌃⌘2). **This session** collects comments across the folder you opened. If you opened a file without its folder, it shows just that file’s comments. **Notes** in the right inspector still follows the current file. Older highlights appear as **Saved passage**. Choose **Add Comment** to turn one into a question.
+Choose **Comments** (⌃⌘2) and **This session**. Earlier highlights you [imported](#what-lasts-when-you-quit) appear as **Saved passage**. Choose **Add Comment** to turn one into a question.
 
 **What should last?** Private comments and topics disappear when you quit. To keep a conversation, select the comments you want to share, choose **Prepare PR comment** and check the message before sending. GitHub attributes it to your signed-in account. To keep a decision in the knowledge base, review the edit, save the document and include it in a commit.
 
@@ -506,7 +530,7 @@ In a Git comparison, select text in either **Previous** or **Current**, in raw o
 - To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in **Notes** and press **Delete**. Confirm the deletion.
 - If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Read**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
 
-**Bring in earlier notes.** Open the original document. Use **Review → Import Earlier Private Notes** for notes kept by an older app version or **Review → Import Companion Notes** for a file such as `Guide.md.review.json` beside `Guide.md`. Both commands bring comments into this session and leave the originals untouched. Check companion files before sharing a folder.
+To [bring in earlier notes](#what-lasts-when-you-quit), open the original document first.
 
 ## Prepare a review
 
@@ -777,7 +801,7 @@ Open **Assistant** beside **Outline** and **Notes** or choose **Review → Ask A
 
 ### Ask about a passage
 
-In **Read** or **Compare**, drag across the words you want to ask about. Choose **[Explore](#follow-a-decision-across-files)** for an explanation. To write your own question, choose **Ask Assistant** beside the selection. Check **Selection**, type your question and send it when ready. If a question is already in progress, finish it first.
+In **Read** or **Compare**, drag across the words you want to ask about. Choose **[Explore](#explore-a-passage)** for an explanation. To write your own question, choose **Ask Assistant** beside the selection. Check **Selection**, type your question and send it when ready. If a question is already in progress, finish it first.
 
 In a narrow pane, hover over a symbol to see its name. The sparkles open Assistant. The compass beside your selection requests an explanation. With a project folder open, choose **More (…) → Explore** to inspect sources first. When the selection bar appears, press **Tab** or **⇧Tab** to move through its actions. **Return** or **Space** uses the focused action. **Escape** returns to the selected words. If you selected text with the keyboard, use the **Review** menu.
 
@@ -962,17 +986,20 @@ If Finder shows source text, search System Settings for **Extensions** and check
 
 ## Try Atlas
 
-[Watch Markdown Viewer in action (1:43)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+[Watch the Atlas tour](https://sebastianwessel.github.io/markdown-viewer/guide.html#atlas) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript) · [Download the video](../site/assets/rollout-review.mp4)
 
-Atlas is a fictional library project. Open a writable copy of the [Atlas folder](../Examples/Atlas/README.md). The app doesn’t install it. The film uses sample revisions, a recorded Codex answer and simulated GitHub activity. You can try the first three steps offline.
+Atlas is a fictional library project. The app doesn’t install it. [Download the repository ZIP](https://github.com/sebastianwessel/markdown-viewer/archive/refs/heads/main.zip), unzip it and open **Examples → Atlas** with **⌘O**. Choose the whole folder so the app can follow the references. For Git history, use a [local clone](../README.md#build-from-source) instead.
 
-1. **Open a page.** Start with the README and follow a link. Switch between [Live and Source](#write-markdown) while editing a task.
-2. **Check a rule.** Choose [Review documents](#check-a-folder) in the sidebar. Find the request timeout in `product/clarity.md`. Compare the unit in `product/settings.md`. Accept or adjust the wording, check the draft and save.
-3. **Fill in a gap.** Add a prerequisite or [finish a task](#check-a-folder) and explain what you checked. Review [what the save affects](#check-what-a-save-affects).
-4. **Investigate a decision.** Select an instruction and [explore its sources](#follow-a-decision-across-files). If you use an assistant, check the cited lines before following its advice.
-5. **Work with your team.** In a local Git checkout, [trace the history](#trace-a-change-through-time) and compare the wording. On a project you can publish, [review a pull request](#review-a-specific-pull-request) and [resolve competing edits](#resolve-a-conflict-in-a-pull-request) if needed.
+1. **Read the instruction.** From the [Atlas README](../Examples/Atlas/README.md), follow **East Quay pilot instructions**. Under **Prepare the gateway**, “Set the request timeout to 30” gives a number but no unit.
+2. **Check the evidence.** Choose **Review documents** and open the [suggested fix](#review-all-saved-pages) for the request timeout. The [console settings](../Examples/Atlas/product/settings.md) define seconds for requests. The search timeout uses milliseconds. Check which timer the instruction names.
+3. **Try the correction.** Choose **Accept** or **Adjust**. In the draft, choose **Compare** to verify that only the intended sentence changed. Save with **⌘S** and return to the folder review to check the saved result.
+4. **Leave a decision open.** The export timeout is 10 seconds in the pilot and 20 in the settings. Choose **Draft a question** and ask whether the pilot is an exception. Choose **Save privately**, then find the question in **Comments → This session**.
+
+These steps work without Git or an assistant. To go further, [analyze the page](#review-a-document-with-your-team) and check a finding against its sources. In a repository you can publish to, [review edits by topic](#review-saved-changes-by-topic) or [prepare feedback](#send-a-question-without-changing-the-document) for a pull request.
 
 ## Check for updates
+
+**Upgrading to 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
 
 **Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
 

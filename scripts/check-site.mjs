@@ -170,7 +170,7 @@ for (const [name, {html}] of pages) {
   assert.doesNotMatch(html, /\b(?:source preview|pre-?release|v\d+\.\d+|(?:Markdown Viewer|version|in|the|build) \d+\.\d+|\d+\.\d+ (?:features|preview))\b|\/releases\/(?:tag|download)\//i,
     name + ' should describe the current app without pinning a release');
 }
-for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'checkout', 'update-pull', 'create-pull', 'propose-file', 'assistant', 'write']) {
+for (const id of ['quick-start', 'install', 'homebrew', 'atlas', 'analysis', 'github-review', 'pull-requests', 'checkout', 'update-pull', 'create-pull', 'propose-file', 'assistant', 'write']) {
   assert(landing.includes('href="./guide.html#' + id + '"'), 'Missing landing page guide link for ' + id);
 }
 for (const asset of ['MarkdownViewer-macOS-arm64.zip', 'SHA256SUMS.txt']) {
@@ -207,6 +207,7 @@ const ticks = wide ? Number(media.readBigUInt64BE(header + 28)) : media.readUInt
 const seconds = ticks / timescale;
 const [minutes, remainder] = duration.split(':').map(Number);
 assert.equal(Math.round(seconds), 60 * minutes + remainder, 'Update the running time to match the video');
+assert(movie.includes('<span>' + duration + '</span>'), 'Update the player header as well as the tour link');
 const captions = movie.match(/<track kind="captions"[^>]+src="\.\/(assets\/[^"]+\.vtt)"/)?.[1];
 assert(captions && readFileSync(join('site', captions), 'utf8').startsWith('WEBVTT\n'),
   'Provide English captions for the film');
@@ -214,21 +215,33 @@ assert(movie.includes('href="./guide.html#tour-transcript"'), 'Link to the film 
 const walkthrough = guide.match(/<video\b[\s\S]*?<\/video>/)?.[0];
 assert(walkthrough?.includes('src="./' + film + '"') && walkthrough.includes('src="./' + captions + '"'),
   'Use the same film and caption track in the guide');
+const poster = movie.match(/poster="\.\/(assets\/[^"]+\.webp)"/)?.[1];
+assert(poster && walkthrough.includes('poster="./' + poster + '"'), 'Use the same poster in both players');
+assert.deepEqual(screenshotSize(poster), [1920, 1080], 'Match the poster to the video frame');
 const narration = guide.match(/<details id="tour-transcript">([\s\S]*?)<\/details>/)?.[1];
 const words = text => text.replace(/\s+/g, ' ').trim();
 const cues = readFileSync(join('site', captions), 'utf8').trim().split(/\n\n+/).slice(1);
 const time = value => value.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 let lastEnd = 0;
-const spoken = cues.map(cue => {
+const captionsByTime = cues.map(cue => {
   const [timing, ...lines] = cue.split('\n');
   const [start, end] = timing.split(' --> ').map(value => time(value.split(' ')[0]));
-  assert(lines.length && start >= lastEnd && end > start && end <= seconds, 'Invalid caption at ' + timing);
+  const text = words(lines.join(' '));
+  assert(text && start >= lastEnd && end > start && end <= seconds, 'Invalid caption at ' + timing);
   lastEnd = end;
-  return lines.join(' ');
-}).join(' ');
-assert(words(spoken), 'Missing caption text');
-assert.equal(words([...narration.matchAll(/<br>(.*?)<\/p>/g)].map(match => match[1]).join(' ')),
-  words(spoken), 'Keep the spoken transcript and film captions in sync');
+  return {start, end, text};
+});
+const chapters = [...narration.matchAll(/<time datetime="PT([\d.]+)S">(\d+:\d\d)<\/time>.*?<br>(.*?)<\/p>/g)]
+  .map(([, offset, label, paragraph]) => ({start: Number(offset), label, text: words(paragraph)}));
+assert.equal(chapters[0]?.start, 0, 'Start the tour with a chapter at zero');
+assert.equal(chapters.length, narration.match(/<br>/g)?.length, 'Give every transcript paragraph a timestamp');
+for (const [index, chapter] of chapters.entries()) {
+  const end = chapters[index + 1]?.start ?? seconds;
+  assert.equal(time(chapter.label), Math.round(chapter.start), 'Chapter label does not match its position');
+  const lines = captionsByTime.filter(cue => chapter.start <= cue.start && cue.start < end);
+  assert(lines.length && lines.at(-1).end <= end, 'Empty chapter or cut-off speech at ' + chapter.label);
+  assert.equal(lines.map(line => line.text).join(' '), chapter.text, 'Check chapter and captions at ' + chapter.label);
+}
 const css = readFileSync('site/product.css', 'utf8');
 for (const [, ref] of css.matchAll(/url\(([^)]+)\)/g)) check(ref);
 console.log('Website links and preview assets passed.');
