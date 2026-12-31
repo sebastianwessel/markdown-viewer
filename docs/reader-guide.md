@@ -370,7 +370,9 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 
 **When a number needs context.** In an open folder, selecting a few words in a plain checklist instruction includes the surrounding sentence. For a table value in a saved file, open **Sources** and check the row label or column heading you need. A number on its own under a heading can also offer that heading. These extra passages stay unchecked until you choose them.
 
-**When sources disagree.** Check the units and open the citations before editing. For example, `mW` and `MW` mean different things. Explore labels pages marked as archived or superseded in their document properties as **Historical source**. You can compare those passages with the current instructions. A citation confirms where the text was found. An assistant can cite two conflicting rules and still present one as settled. Verify which rule applies before accepting a change.
+**When sources disagree.** If Explore shows **Possible conflict · Compare passages**, choose it to see both saved passages side by side. If there are several pairs, choose one from the menu. Use **Back** to return to your question. Check the audience, dates and units before deciding which rule applies. A citation confirms where the text was found, even when the answer draws the wrong conclusion.
+
+Explore checks the pinned text and checked sources on your Mac without calling an assistant. Changing the checks updates the warning. It can spot different values or opposite permissions in similarly worded rules. It can miss paraphrases and exceptions. Pages marked **Historical source** are available for comparison but do not establish current policy. If the answer cites only some of the passages, look for **Passages cited** and open **Sources** to review the rest.
 
 If your typed question repeats the only selected passage, add another source under **Sources**. Explore keeps the question in place and skips sending it to an external provider until there’s evidence to cite.
 

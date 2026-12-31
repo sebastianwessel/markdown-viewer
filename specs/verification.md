@@ -1,5 +1,30 @@
 # Verification
 
+## Explore conflict checks
+
+31 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max (macOS 27.3.1) and M5 Pro (27.2.1)
+
+The two new sets in `Tests/DiscoveryEvaluation/README.md` contain 48 fictional questions in English, German, French, Italian, Spanish and Japanese. Each language contributes four conflicting pairs and four compatible controls. Each question and its two sources live in separate unlinked Markdown files. The first 24 informed changes to the detector. The other 24 were held out and use substantially different wording. These are small, deliberately difficult samples.
+
+**Discovery and local warnings.** Automatic selection included both conflicting passages in 19/24 cases on each Mac, with different omissions. The local warning identified the same 8/24 conflicts with automatic selection and with both sources forced, with zero warnings on 24 compatible controls. All eight were in the first set. The detector missed all 12 held-out conflicts. It recognizes closely matched rules, not general semantic equivalence, exceptions or precedence. A silent result cannot establish agreement. On the final debug build the median comparison took 4.69 ms on M1 and 2.62 ms on M5 with both references checked, excluding search and UI. The older 182 retrieval layouts still selected 192/192 required excerpts, with 15 extras and 167 exact selections. The warning appeared on five of seven old conflict questions in both layouts and nowhere else.
+
+**Answers with both sources supplied.** Each run used English output and a fresh conversation. Count an explicit disagreement only when the answer identifies incompatibility or unresolved precedence. Merely returning both answers does not qualify. Rejected answers count as misses. Exact quotes measure provenance, not correctness.
+
+| Run | Answers accepted | Explicit conflicts | False alarms | Exact quotes | Median / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple Intelligence on M1, 4,096 context | 45/48 | 0/24 | 0/24 | 74/74 | 2.82 / 4.21 s |
+| Apple Intelligence on M5, 8,192 context | 44/48 | 4/24 | 1/24 | 69/69 | 1.63 / 2.12 s |
+| Codex gpt-6.1-terra low, first M1 run, earlier validator | 44/48 | 23/24 | 0/24 | 91/91 | 3.94 / 4.71 s |
+| Terra, M5 prompts, final validation on both Macs | 46/48 | 24/24 | 0/24 | 94/94 | 4.06 / 5.21 s |
+
+Both Terra sets were live requests from the signed-in M1. The M5 had no Codex installation. Its exported prompts had to match independently reconstructed requests byte for byte. Timings are for the live requests. Replaying those same 48 replies on each Mac after correcting Japanese duration handling raised acceptance from 44 to 46, recovering a conflict between three minutes and 150 seconds. Two compatible replies involving translated decimals still failed validation. Apple on M5 identified a quarter hour and 15 minutes as incompatible. Apple on M1 cited both references on 16 of 24 conflicting pairs without explicitly flagging any. The local action adds a way to inspect evidence without rewriting the answer. With both sources supplied, either the action or the answer identified 8/24 on M1 and 10/24 on M5 with Apple.
+
+A separate experimental greedy Apple classification call on each pair identified 22/24 and 21/24 conflicts, but falsely flagged 17/24 and 12/24 compatible controls respectively. It added a median 449 and 248 ms. The app does not run this pass.
+
+**Interaction.** A mounted AppKit test on M1 clicked source checkboxes without a provider, opened the exact two passages, removed and restored a check and refused a comparison after a source changed. Keyboard toggling, sibling sections, stale evidence, repeated citations and Japanese duration restatements have regression coverage. Live model measurements used the test harness. Manual verification of the full packaged chat, multiple-pair menu, Back and VoiceOver in a narrow translated window remains outstanding.
+
+The coverage suite recorded 1,907 passes, 33 skips and zero failures. After final scope, checkbox and duration changes, all 76 targeted tests passed. Repeating local selection and Terra validation on both machines produced unchanged decisions. Swift formatting lint, workflow checks, the production build, archive and ad hoc signature checks passed. Launch Services opened the packaged app with Field Notes and showed a window.
+
 ## Explore selection and citation checks
 
 31 December 2026 · MD-CONNECTED-REVIEW · macOS 27.3.1, Apple M1 Max, Swift 6.4.4 · baseline `0402b6a`

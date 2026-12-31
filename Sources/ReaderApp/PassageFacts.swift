@@ -138,6 +138,24 @@ extension PassageFacts {
             })
     }
 
+    static let durationSeconds: [String: Decimal] = [
+        UnitDuration.nanoseconds.symbol: 0.000000001,
+        UnitDuration.microseconds.symbol: 0.000001,
+        UnitDuration.milliseconds.symbol: 0.001,
+        UnitDuration.seconds.symbol: 1, UnitDuration.minutes.symbol: 60, UnitDuration.hours.symbol: 3600,
+        "d": 86400,
+    ]
+
+    /// A strict boundary excludes the stated value. Keep the comparison
+    /// phrase attached to its number, including when preparing a choice.
+    /// The alternatives group equivalent upper and lower bounds.
+    static let comparison = try? NSRegularExpression(
+        pattern: #"(?i)(?:(>=|≥|(?<![\p{L}_])(?:at least|mindestens|au moins|al menos|almeno))"#
+            + #"|(>|(?<![\p{L}_])(?:above|more than|greater than|über|mehr als|plus de|más de|oltre))"#
+            + #"|(<=|≤|(?<![\p{L}_])(?:at most|höchstens|au plus|como máximo|al massimo))"#
+            + #"|(<|(?<![\p{L}_])(?:below|less than|under|unter|weniger als|moins de|menos de|meno di)))\h*$"#
+    )
+
     static func durationSymbol(_ duration: String) -> String? {
         if duration == "天" { return "d" }
         if duration == "時間" || duration == "小时" { return UnitDuration.hours.symbol }
@@ -168,7 +186,13 @@ extension PassageFacts {
     private static func measurementText(_ text: String) -> String {
         let plain = text.replacingOccurrences(of: #"[\x60*_]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\b(\d{1,2})\h?h\h?(\d{2})\b"#, with: "$1:$2", options: .regularExpression)
-        return normalizeClocks(plain)
+        let normalized = normalizeClocks(plain)
+        // 分 alone can also mean a score, money or part of a fraction.
+        // Expand it only in temporal constructions, after parsing clocks.
+        guard normalized.contains("分") else { return normalized }
+        return normalized.replacing(
+            #/(?:最長|最短|(?:^|[^\d])時間(?:は|：|:)?)\h*\d+分(?=です|まで|以内|[。 、]|$)|\d+分(?=おき|ごと|経過)/#
+        ) { String($0.0) + "間" }
     }
 
     /// A model can ask for a missing unit even when the quoted value carries
@@ -208,7 +232,7 @@ extension PassageFacts {
 
     /// Keep a range as one piece of evidence. A set of independent numbers
     /// would also support reversed bounds or a range assembled across files.
-    private struct Amount {
+    struct Amount {
         var number: String
         var unit: String
 
@@ -441,6 +465,12 @@ extension PassageFacts {
         guard claim.contains(where: \.isNumber) else { return true }
         guard quantity != nil else { return false }
         let required = quantities(claim)
-        return required.isSubset(of: Set(excerpts.flatMap(quantities)))
+        let available = Set(excerpts.flatMap(quantities))
+        if required.isSubset(of: available) { return true }
+        // A short Japanese reply can inherit the duration context from its
+        // evidence. Never infer minutes from an unqualified source number.
+        guard let answer = claim.wholeMatch(of: #/\s*(\d+)分(?:です)?[。.]?\s*/#) else { return false }
+        let minutes = quantities("\(answer.1)分間")
+        return !minutes.isEmpty && minutes.isSubset(of: available)
     }
 }

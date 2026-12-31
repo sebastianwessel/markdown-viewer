@@ -12,7 +12,7 @@ final class ExploreRetrievalEvaluationTests: XCTestCase {
         var additional: String?
     }
 
-    func testLocalRetrieval() throws {
+    func testLocalRetrieval() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MD_EXPLORE_RETRIEVAL"] == "1")
         let languageTools = ProcessInfo.processInfo.environment["MD_EXPLORE_LANGUAGE_TOOLS"] != "0"
         let sets = [
@@ -72,7 +72,11 @@ final class ExploreRetrievalEvaluationTests: XCTestCase {
 
                     // Measure the actual wider scope too. Finding a reference
                     // and including it in the first prompt are separate outcomes.
-                    let checked = RelatedPassageIndex.exploreRows(in: rows).map { rows[$0] }
+                    let selected = RelatedPassageIndex.exploreRows(in: rows)
+                    let checked = selected.map { rows[$0] }
+                    let review = ExploreConflicts(rows: rows, library: index.library, includePin: true)
+                    let alerts = await review.compare(rows, checked: selected)
+                    print("ExploreConflicts", name, number, linked, alerts.count)
                     var expected = pair.expect == "unrelated" ? Set<String>() : [pair.related]
                     if let second = pair.additional?.split(separator: "\n").last { expected.insert(String(second)) }
                     let matched = expected.intersection(checked.map(\.quote)).count

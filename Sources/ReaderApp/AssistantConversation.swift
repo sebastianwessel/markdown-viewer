@@ -166,6 +166,11 @@ struct AssistantConversation: Sendable {
         /// Local coverage is presented separately from the answer. It must
         /// never be copied into a provider's next turn as part of its prose.
         var uncitedFiles: [String] = []
+        struct PassageCoverage: Equatable, Sendable {
+            let cited: Int
+            let available: Int
+        }
+        var passageCoverage: PassageCoverage?
 
         init(question: String, answer: String, evidence: [AssistantEvidence] = [], proposals: [Int: String] = [:]) {
             self.question = question
@@ -350,6 +355,16 @@ struct AssistantConversation: Sendable {
             evidence: parsed.evidence)
         turn.analysis = analysis
         turn.focused = focused != nil
+        if exploring, let project, !parsed.evidence.isEmpty {
+            // Multiple citations can point to the same excerpt. A typed question
+            // copied from a page is not a third supporting passage.
+            let eligible = project.evidenceRanges(excluding: question)
+            let cited = Set(parsed.evidence.compactMap { project.sourceFile(for: $0)?.range })
+            let used = eligible.count(where: cited.contains)
+            if used > 0, used < eligible.count {
+                turn.passageCoverage = .init(cited: used, available: eligible.count)
+            }
+        }
         if let project, !project.excerptsOnly, project.files.count > 1 {
             let cited = Set(parsed.evidence.compactMap { project.sourceFile(for: $0)?.url })
             turn.uncitedFiles = project.files.enumerated().compactMap { index, file in

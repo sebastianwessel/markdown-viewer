@@ -67,16 +67,6 @@ struct KnowledgeRule {
         let range: NSRange
         let boundary: Int?
 
-        /// A strict boundary excludes the stated value. Keep the comparison
-        /// phrase attached to its number, including when preparing a choice.
-        /// The alternatives group equivalent upper and lower bounds.
-        private static let comparison = try? NSRegularExpression(
-            pattern: #"(?i)(?:(>=|≥|(?<![\p{L}_])(?:at least|mindestens|au moins|al menos|almeno))"#
-                + #"|(>|(?<![\p{L}_])(?:above|more than|greater than|über|mehr als|plus de|más de|oltre))"#
-                + #"|(<=|≤|(?<![\p{L}_])(?:at most|höchstens|au plus|como máximo|al massimo))"#
-                + #"|(<|(?<![\p{L}_])(?:below|less than|under|unter|weniger als|moins de|menos de|meno di)))\h*$"#
-        )
-
         func agrees(with other: Self) -> Bool {
             boundary == other.boundary && dimension == other.dimension && value == other.value
         }
@@ -86,7 +76,7 @@ struct KnowledgeRule {
                 let range = match.range(at: i)
                 return range.location == NSNotFound ? "" : text.substring(with: range)
             }
-            if let sign = Self.comparison?.firstMatch(
+            if let sign = PassageFacts.comparison?.firstMatch(
                 in: text as String, range: NSRange(0..<match.range.location))
             {
                 boundary = (1..<sign.numberOfRanges).first { sign.range(at: $0).location != NSNotFound }
@@ -115,7 +105,7 @@ struct KnowledgeRule {
                 }
             }
             column = field
-            if let duration, let factor = Self.seconds[duration],
+            if let duration, let factor = PassageFacts.durationSeconds[duration],
                 number.wholeMatch(of: #/[+-]?[0-9]+(?:\.[0-9]+)?/#) != nil,
                 let count = Decimal(string: number, locale: Locale(identifier: "en_US_POSIX"))
             {
@@ -127,13 +117,6 @@ struct KnowledgeRule {
             }
         }
 
-        private static let seconds: [String: Decimal] = [
-            UnitDuration.nanoseconds.symbol: 0.000000001,
-            UnitDuration.microseconds.symbol: 0.000001,
-            UnitDuration.milliseconds.symbol: 0.001,
-            UnitDuration.seconds.symbol: 1, UnitDuration.minutes.symbol: 60, UnitDuration.hours.symbol: 3600,
-            "d": 86400,
-        ]
     }
 
     /// An exact wording pattern is stronger evidence than a common keyword.

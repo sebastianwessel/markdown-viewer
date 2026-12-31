@@ -61,6 +61,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var lastSelection = -1
     private var canAttach = false
     private let closeButton = ReaderActionButton()
+    private let conflicts = ExploreConflictAction()
     private let disclosure = ReaderActionButton()
     private let introduction = NSTextField(wrappingLabelWithString: "")
     private let activity = NSHostingView<ReviewActivityLine?>(rootView: nil)
@@ -438,7 +439,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         table.doubleAction = #selector(openSource)
         table.activateSelection = { [weak self] in self?.openSource() }
         table.toggleSelection = { [weak self] in
-            guard let self, table.isEnabled, canInclude, eligible(table.selectedRow) else { return }
+            guard let self, table.isEnabled, eligible(table.selectedRow) else { return }
             let row = table.selectedRow
             setIncluded(!selected.contains(row), row: row)
             notifyScope()
@@ -512,7 +513,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         // The split item sets the width, even when the hosted line is empty.
         activity.sizingOptions = [.intrinsicContentSize]
         activity.isHidden = !isChecking
-        let header = NSStackView(views: [heading, activity, introduction, evidence])
+        conflicts.compare = { [weak self] pair in self?.compareConflict(pair) }
+        let header = NSStackView(views: [heading, activity, introduction, conflicts.button, evidence])
+        conflicts.button.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor).isActive = true
         header.orientation = .vertical
         header.alignment = .leading
         header.spacing = 4
@@ -684,6 +687,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     func wait() {
+        conflicts.reset()
         emptyHint.isHidden = true
         partial = false
         status.stringValue = ""
@@ -698,6 +702,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     func fail(_ message: String) {
+        conflicts.reset()
         preparingChat = false
         previewRow = nil
         emptyHint.isHidden = true
@@ -758,6 +763,12 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         // action in a list of multiple passages from the same document.
         var seen = Set<URL>()
         repeatedFiles = Set(rows.compactMap { seen.insert($0.url).inserted ? nil : $0.url })
+        if pinned, let index {
+            conflicts.reset(
+                ExploreConflicts(rows: rows, library: index.library, includePin: !historical && pinRevision == nil))
+        } else {
+            conflicts.reset()
+        }
         selected = []
         previousChecks.removeAll()
         table.isEnabled = true
@@ -862,8 +873,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         box.tag = row
         box.state = selected.contains(row) ? .on : .off
         box.isEnabled = table.isEnabled
-        box.isHidden = !canInclude || !eligible(row)
-        box.setAccessibilityLabel(passageString(pinned ? "discussPassages" : "attach") + " · " + path)
+        box.isHidden = !eligible(row)
+        box.setAccessibilityLabel(passageString(pinned ? "excerpt" : "attach") + " · " + path)
         if showsMap {
             let evidence =
                 item.reason == .selection ? String(item.quote.prefix(100)) : previewForRow(row).shared ?? item.evidence
@@ -937,7 +948,39 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         pinned && canDiscuss && !expanded && !transcript.subviews.isEmpty ? explainTitle : nil
     }
 
+    private func compareConflict(_ pair: PassageConflict) {
+        guard sourcesReady, !needsRecheck, let folder,
+            let presentCanvas
+        else { return }
+        let source = rows[pair.first]
+        let other = rows[pair.second]
+        let current = { [weak self] in
+            guard let self, sourcesReady, !needsRecheck, rows.indices.contains(pair.second),
+                rows[pair.first].sameSource(as: source), rows[pair.second].sameSource(as: other)
+            else { return false }
+            return selected.contains(pair.second) && (pair.first == 0 || selected.contains(pair.first))
+        }
+        Task { [weak self] in
+            async let firstValid = source.admitted(in: folder)
+            async let secondValid = other.admitted(in: folder)
+            let valid = await (firstValid, secondValid)
+            guard let self, current() else { return }
+            guard valid.0 && valid.1 else { return notice(passageString("changed")) }
+            let pages = EvidencePages(
+                source: source, related: [other],
+                path: { [weak self] in self?.relativePath($0.url) ?? $0.url.lastPathComponent },
+                onOpen: { [weak self] item in
+                    guard current(), item.sameSource(as: source) || item.sameSource(as: other) else { return }
+                    self?.open?(item)
+                })
+            if !presentCanvas(pages) { NSSound.beep() }
+        }
+    }
+
     private func updateActions() {
+        conflicts.update(rows, checked: selected) { [weak self] item in
+            self?.sourceLabel(item) ?? item.url.lastPathComponent
+        }
         updateScopeTitle()
         updateScopeButton()
         updateWidget()
@@ -1041,7 +1084,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     @objc private func toggle(_ button: NSButton) {
-        guard table.isEnabled, canInclude, eligible(button.tag) else { return }
+        guard table.isEnabled, eligible(button.tag) else { return }
         setIncluded(button.state == .on, row: button.tag)
         notifyScope()
     }
@@ -1053,7 +1096,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     // Narrowing is reversible only for this exact list. A manual change or
     // different evidence invalidates the old checks, even at the same size.
     private var canToggleScope: Bool {
-        pinned && folder != nil && canInclude && !hasConversation && !body.isHidden
+        pinned && folder != nil && canAttach && !hasConversation && !body.isHidden
             && sourcesReady && !needsRecheck && !isChecking && (!selected.isEmpty || !previousChecks.isEmpty)
     }
 
@@ -1139,11 +1182,11 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private func updateSelectionStatus() {
         if canInclude && !fits(selected) {
             status.stringValue = passageString("capacity")
-        } else if pinned && folder != nil && rows.count > 1 && canInclude && selected.isEmpty && !partial
+        } else if pinned && folder != nil && rows.count > 1 && canAttach && selected.isEmpty && !partial
             && !historical
         {
             status.stringValue = passageString("selection")
-        } else if !canInclude || selected.isEmpty {
+        } else if !canAttach || selected.isEmpty {
             status.stringValue = statusHint
         } else {
             var hint: String

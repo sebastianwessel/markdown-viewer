@@ -61,3 +61,5 @@
 "context" = "سياق التحديد";
 "retiredSource" = "مصدر تاريخي";
 "manualContext" = "يمكنك إضافة المزيد من السياق في المصادر.";
+"compareConflict" = "تعارض محتمل · مقارنة المقطعين";
+"citationCoverage" = "المقاطع المقتبسة · %ld من %ld";

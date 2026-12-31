@@ -58,6 +58,19 @@ final class PassageFactsTests: XCTestCase {
         XCTAssertFalse(PassageFacts.supportsQuantities(in: "9 hours", excerpts: ["9 hourglass designs"]))
     }
 
+    func testJapaneseDurationNeedsTemporalContext() {
+        for text in ["所要時間は12分です。", "乗車時間は12分です。", "最短12分。", "12分ごとに通知します。", "12分経過"] {
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12 minutes", excerpts: [text]))
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12分です。", excerpts: [text]))
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12分", excerpts: [text]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12", excerpts: [text]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 seconds", excerpts: [text]))
+        }
+        for text in ["7時間12分", "12分の1", "午前9時12分", "得分12分", "12分"] {
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 minutes", excerpts: [text]))
+        }
+    }
+
     func testClockNotationRespectsMinutesPeriodAndZone() {
         for source in ["午前7時04分", "7 h 04", "07:04", "7：04", "上午7点4分", "오전 7시04분"] {
             XCTAssertTrue(PassageFacts.supportsQuantities(in: "7:04", excerpts: [source]), source)

@@ -61,3 +61,5 @@
 "context" = "所选内容的上下文";
 "retiredSource" = "历史来源";
 "manualContext" = "可以在“来源”中添加更多上下文。";
+"compareConflict" = "可能存在矛盾 · 比较段落";
+"citationCoverage" = "已引用段落 · %ld / %ld";

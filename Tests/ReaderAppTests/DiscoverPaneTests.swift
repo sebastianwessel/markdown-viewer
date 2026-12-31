@@ -268,11 +268,14 @@ final class DiscoverPaneTests: XCTestCase {
         list.onExplain = { explanations += 1 }
         list.suggest([-1, 0, 1, list.rows.count])
         XCTAssertEqual(list.selected, [1])
-        XCTAssertTrue(try checkbox().isHidden)
+        XCTAssertFalse(try checkbox().isHidden)
         XCTAssertNil(visibleButton(passageString("discussPassages")))
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         table.toggleSelection?()
-        XCTAssertEqual(changes, 0)
+        XCTAssertTrue(list.selected.isEmpty)
+        table.toggleSelection?()
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(questions, 0)
         let bookmark = list.bookmark()
         list.suggest([])
         list.restore(bookmark)
@@ -289,7 +292,7 @@ final class DiscoverPaneTests: XCTestCase {
         XCTAssertEqual(explanations, 0)
         try XCTUnwrap(visibleButton(title)).performClick(nil)
         XCTAssertEqual(explanations, 1)
-        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(changes, 2)
         list.expanded = true
         XCTAssertNil(visibleButton(title))
         XCTAssertNil(visibleButton(assistantString("Ask a question")))
@@ -297,7 +300,7 @@ final class DiscoverPaneTests: XCTestCase {
         list.explainTitle = nil
         XCTAssertNotNil(visibleButton(passageString("backToChat")))
         list.canDiscuss = false
-        XCTAssertTrue(try checkbox().isHidden)
+        XCTAssertFalse(try checkbox().isHidden)
         XCTAssertNil(visibleButton(passageString("backToChat")))
     }
 

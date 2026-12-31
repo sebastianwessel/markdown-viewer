@@ -61,3 +61,5 @@
 "context" = "Selection context";
 "retiredSource" = "Historical source";
 "manualContext" = "You can add more context in Sources.";
+"compareConflict" = "Possible conflict · Compare passages";
+"citationCoverage" = "Passages cited · %ld of %ld";

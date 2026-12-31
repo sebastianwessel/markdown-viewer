@@ -61,3 +61,5 @@
 "context" = "Contexto de la selección";
 "retiredSource" = "Fuente histórica";
 "manualContext" = "Puedes añadir más contexto en Fuentes.";
+"compareConflict" = "Posible contradicción · Comparar";
+"citationCoverage" = "Pasajes citados · %ld de %ld";

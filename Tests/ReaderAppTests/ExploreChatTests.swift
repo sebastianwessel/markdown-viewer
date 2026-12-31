@@ -30,6 +30,33 @@ final class ExploreChatTests: XCTestCase {
             reason: .possible, score: 1)
     }
 
+    #if !APP_STORE
+        func testCoverageCountsDistinctPassagesAndDoesNotCiteTheQuestion() throws {
+            let (_, first, second) = try fixtures()
+            let parts = try [excerpt(first, adjacent), excerpt(second, translation), excerpt(first, chosen)]
+                .map(AssistantPassage.init)
+            let project = try XCTUnwrap(AssistantProject(passages: parts))
+            var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+            conversation.setContext(project.source, for: .project)
+            let partial = try XCTUnwrap(
+                conversation.append(
+                    question: adjacent,
+                    answer: "The greenhouse closes. [[cite:@2]]\nIt closes in the evening. [[cite:@2]]",
+                    scope: .project, provider: .external(.codex), project: project, exploring: true))
+            XCTAssertEqual(partial.passageCoverage, .init(cited: 1, available: 2))
+            let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 380, height: 260))
+            view.show([partial], provider: "Test", pending: nil, project: project)
+            let label = String.localizedStringWithFormat(passageString("citationCoverage"), 1, 2)
+            XCTAssertTrue(view.textView.string.contains(label))
+            XCTAssertFalse(partial.answer.contains(label))
+            let full = try XCTUnwrap(
+                conversation.append(
+                    question: adjacent, answer: "The closing times differ. [[cite:@2]] [[cite:@3]]",
+                    scope: .project, provider: .external(.codex), project: project, exploring: true))
+            XCTAssertNil(full.passageCoverage)
+        }
+
+    #endif
     func testCheckedExcerptsMapBackToOneEditPerFileWithoutSendingTheGap() throws {
         let (_, first, second) = try fixtures()
         let parts = try [excerpt(first, adjacent), excerpt(second, translation), excerpt(first, chosen)]

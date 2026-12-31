@@ -61,3 +61,5 @@
 "context" = "選択範囲の文脈";
 "retiredSource" = "過去の資料";
 "manualContext" = "「参照元」で文脈を追加できます。";
+"compareConflict" = "矛盾の可能性 · 箇所を比較";
+"citationCoverage" = "引用した箇所 · %ld / %ld";

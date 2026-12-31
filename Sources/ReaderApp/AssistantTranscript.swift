@@ -538,9 +538,16 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                 }
                 storage.append(answer)
             }
-            if !turn.uncitedFiles.isEmpty {
-                let files = AssistantLanguage.fileList(turn.uncitedFiles)
-                let notice = String(format: overviewString("uncitedFiles"), files)
+            let notice: String?
+            if let coverage = turn.passageCoverage {
+                notice = String.localizedStringWithFormat(
+                    passageString("citationCoverage"), coverage.cited, coverage.available)
+            } else if !turn.uncitedFiles.isEmpty {
+                notice = String(format: overviewString("uncitedFiles"), AssistantLanguage.fileList(turn.uncitedFiles))
+            } else {
+                notice = nil
+            }
+            if let notice {
                 storage.append(
                     NSAttributedString(
                         string: "\n" + notice,
