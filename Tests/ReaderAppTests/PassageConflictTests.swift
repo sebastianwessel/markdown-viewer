@@ -3,6 +3,21 @@ import XCTest
 @testable import ReaderApp
 
 final class PassageConflictTests: XCTestCase {
+    func testIdentifierCaseOnlyMattersInMatchingAssignments() {
+        assertConflict(.value, "The configuration key is cacheID.", "The configuration key is cacheId.")
+        assertConflict(.value, "Schlüssel: `Werk`", "Schlüssel: `werk`")
+        assertConflict(.value, "パラメータ=USER_KEY", "パラメータ=user_key")
+        assertConflict(.value, "Key: `CAN`", "Key: `can`")
+        assertConflict(.value, "Key: hostID", "Key: hostid")
+        assertCompatible("`CAN` = hostID", "`can` = hostId")
+        assertCompatible("The guide is Ready.", "The guide is ready.")
+        assertCompatible("cacheID is enabled.", "cacheId is enabled.")
+        assertCompatible("If debugMode is on, key: hostID.", "If debugMode is off, key: hostId.")
+        assertCompatible("Key: hostID", "Label: hostId")
+        assertCompatible("See `Help`.", "See `help`.")
+        assertCompatible("Key: hostID", "Key: hostID")
+    }
+
     func testComparableValuesKeepTheExactSubjectAndUnits() {
         assertConflict(.value, "El cupo por familia es de 7 plazas.", "El cupo por familia es de 9 plazas.")
         assertConflict(.value, "Die Gebühr beträgt 8,40 €.", "Die Gebühr beträgt €8.90.")

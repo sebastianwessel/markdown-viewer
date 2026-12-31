@@ -1,5 +1,15 @@
 # Verification
 
+## Explore source status and identifier case
+
+31 December 2026 · MD-CONNECTED-REVIEW · M1 Max, macOS 27.3.1
+
+**Baseline.** At `c7d38a0`, four current-rule questions each had one explicitly supplied archived excerpt. With status included, Codex gpt-6.1-terra at low effort identified the missing current rule four times, versus once with status omitted. Apple Intelligence returned the old value without qualification in both conditions for all four questions. Both answered the explicit historical control correctly with status present. Moving the same warning closer was insufficient. A different inline label led Apple to abstain on three cases, with no explanation of why. These single runs isolate answer generation from discovery. None of the four retired excerpts was automatically selected.
+
+**Two references can still mislead.** When two otherwise identical rules assigned different spellings to the same key, Apple cited both while giving only one spelling. Reversing the excerpts yielded both spellings. Terra identified the disagreement both ways. Both providers preserved a signed temperature alongside a duration range. All 42 replies in the paired comparison passed citation checks, including the misleading ones. These small probes do not establish general model accuracy.
+
+**Change and checks.** Three regression tests failed on the previous implementation. The focused run passed 51 tests after the change. Synthetic Markdown files exercise question removal, attribution, local notices before the answer, mixed citation numbering, follow-up context and omitted sources. Generated case mutations in both file orders check that exact repeats collapse without losing distinct spellings. The local comparison checks matching assignments, including quoted words that also act as grammatical operators. Distinct subjects, conditions and ordinary sentence capitalization stay separate. The notice qualifies model prose without verifying its truth. Unmarked obsolete material and paraphrases can still escape detection.
+
 ## Explore conflict checks
 
 31 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max (macOS 27.3.1) and M5 Pro (27.2.1)

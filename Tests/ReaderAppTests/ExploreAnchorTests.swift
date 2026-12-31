@@ -80,6 +80,25 @@ final class ExploreAnchorTests: XCTestCase {
         }
     }
 
+    func testCaseMutationsSurviveSelectionWithoutRepeatingExactCopies() throws {
+        let question = "Which symbol is used for the instrument channel?"
+        for symbol in ["Co", "pH", "relay2", "cacheID", "Ωmega"] {
+            let rule = "The instrument channel uses the symbol \(symbol)."
+            for index in symbol.indices where symbol[index].isLetter {
+                var other = symbol
+                let letter = symbol[index]
+                other.replaceSubrange(
+                    index...index, with: letter.isUppercase ? letter.lowercased() : letter.uppercased())
+                let variant = "The instrument channel uses the symbol \(other)."
+                for guides in [[rule, variant, rule], [variant, rule, variant]] {
+                    let rows = try explore(question, selection: question, guides: guides)
+                    let selected = RelatedPassageIndex.exploreRows(in: rows).map { rows[$0].quote }
+                    XCTAssertEqual(selected.sorted(), [rule, variant].sorted())
+                }
+            }
+        }
+    }
+
     func testContextLabelsAreOptionalExactExcerptsAndRefreshWithTheSource() throws {
         let source = "🧭\r\nMode | Delay | Private\r\n:--- | ---: | ---\r\n🌱 Seed \\| test | 9 | Secret\r\n"
         let rows = try explore(source, selection: "9")
@@ -133,9 +152,9 @@ final class ExploreAnchorTests: XCTestCase {
             analyzing: false, focused: nil, exploring: true, requireCheckedEvidence: false)
         let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
         XCTAssertEqual(context.input.passages, [fact])
-        XCTAssertTrue(context.input.history.contains("Historical sources"))
-        XCTAssertTrue(context.input.history.contains("S1"))
-        XCTAssertFalse(context.input.history.contains("S2"))
+        XCTAssertEqual(context.input.historicalIDs, [1])
+        XCTAssertEqual(context.input.source(1), "S1 (historical source, does not establish current policy): \(fact)")
+        XCTAssertFalse(context.input.history.contains("private-target"))
     }
 
     func testArchivedDefinitionCannotSupplyMissingUnitForCurrentInstruction() throws {

@@ -63,3 +63,5 @@
 "manualContext" = "可以在“来源”中添加更多上下文。";
 "compareConflict" = "可能存在矛盾 · 比较段落";
 "citationCoverage" = "已引用段落 · %ld / %ld";
+"historicalOnly" = "仅引用了历史资料，无法确认当前是否仍然适用。";
+"historicalCitations" = "历史资料%@ 无法确认当前是否仍然适用。";

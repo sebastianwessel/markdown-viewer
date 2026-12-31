@@ -372,7 +372,9 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 
 **When sources disagree.** If Explore shows **Possible conflict · Compare passages**, choose it to see both saved passages side by side. If there are several pairs, choose one from the menu. Use **Back** to return to your question. Check the audience, dates and units before deciding which rule applies. A citation confirms where the text was found, even when the answer draws the wrong conclusion.
 
-Explore checks the pinned text and checked sources on your Mac without calling an assistant. Changing the checks updates the warning. It can spot different values or opposite permissions in similarly worded rules. It can miss paraphrases and exceptions. Pages marked **Historical source** are available for comparison but do not establish current policy. If the answer cites only some of the passages, look for **Passages cited** and open **Sources** to review the rest.
+Explore checks the pinned text and checked sources on your Mac without calling an assistant. Changing the checks updates the warning. It can spot different values, opposite permissions and differences in capitalization between assigned identifiers such as `cacheID` and `cacheId`. It can miss paraphrases and exceptions.
+
+If an answer relies only on **Historical sources**, Explore warns you above the answer. You can still read the old rule. Open **Sources** to check for a newer one. When the answer also cites other pages, the warning lists the historical citation numbers. If the answer cites only some of the passages, look for **Passages cited** and open **Sources** to review the rest.
 
 If your typed question repeats the only selected passage, add another source under **Sources**. Explore keeps the question in place and skips sending it to an external provider until there’s evidence to cite.
 

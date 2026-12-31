@@ -63,3 +63,5 @@
 "manualContext" = "You can add more context in Sources.";
 "compareConflict" = "Possible conflict · Compare passages";
 "citationCoverage" = "Passages cited · %ld of %ld";
+"historicalOnly" = "Only historical sources cited. They can’t confirm what applies today.";
+"historicalCitations" = "Historical sources%@ don’t confirm what applies today.";

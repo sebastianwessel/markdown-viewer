@@ -850,7 +850,26 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                     ]))
         }
         for range in oldMarkers.rangeView.reversed() { original.deleteCharacters(in: NSRange(range)) }
-        let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original, size: textSize))
+        let answer = NSMutableAttributedString()
+        // Insert outside the Markdown so a generated link or emphasis can’t
+        // change the notice or invalidate verified marker offsets.
+        if !turn.historicalCitations.isEmpty {
+            let notice: String
+            if turn.historicalCitations.count == turn.evidence.count {
+                notice = passageString("historicalOnly")
+            } else {
+                let numbers = turn.historicalCitations.sorted().map { "[\($0)]" }.joined(separator: " ")
+                notice = String(format: passageString("historicalCitations"), index == nil ? "" : " " + numbers)
+            }
+            answer.append(
+                NSAttributedString(
+                    string: notice + "\n",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+                        .foregroundColor: NSColor.labelColor, .paragraphStyle: Self.quoteStyle,
+                    ]))
+        }
+        answer.append(AssistantMarkdown.render(original, size: textSize))
         if details.length > 0 {
             answer.append(NSAttributedString(string: "\n", attributes: body))
             answer.append(SourceDisclosure(details).label)

@@ -63,3 +63,5 @@
 "manualContext" = "Puedes añadir más contexto en Fuentes.";
 "compareConflict" = "Posible contradicción · Comparar";
 "citationCoverage" = "Pasajes citados · %ld de %ld";
+"historicalOnly" = "Solo se citan fuentes históricas. No confirman qué se aplica hoy.";
+"historicalCitations" = "Las fuentes históricas%@ no confirman qué se aplica hoy.";

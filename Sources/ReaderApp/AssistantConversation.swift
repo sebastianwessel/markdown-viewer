@@ -171,6 +171,8 @@ struct AssistantConversation: Sendable {
             let available: Int
         }
         var passageCoverage: PassageCoverage?
+        // These are displayed citation numbers, not the provider's source IDs.
+        var historicalCitations = Set<Int>()
 
         init(question: String, answer: String, evidence: [AssistantEvidence] = [], proposals: [Int: String] = [:]) {
             self.question = question
@@ -189,7 +191,8 @@ struct AssistantConversation: Sendable {
         fileprivate var historyAnswer: String {
             var text = answer
             for item in evidence {
-                text += "\n[\(item.number)] “\(item.quote)”"
+                let status = historicalCitations.contains(item.number) ? " (historical source)" : ""
+                text += "\n[\(item.number)]\(status) “\(item.quote)”"
                 if let proposal = proposals[item.number] { text += " → “\(proposal)”" }
             }
             return text
@@ -359,7 +362,12 @@ struct AssistantConversation: Sendable {
             // Multiple citations can point to the same excerpt. A typed question
             // copied from a page is not a third supporting passage.
             let eligible = project.evidenceRanges(excluding: question)
-            let cited = Set(parsed.evidence.compactMap { project.sourceFile(for: $0)?.range })
+            var cited = Set<NSRange>()
+            for item in parsed.evidence {
+                guard let file = project.sourceFile(for: item) else { return nil }
+                cited.insert(file.range)
+                if file.isRetired { turn.historicalCitations.insert(item.number) }
+            }
             let used = eligible.count(where: cited.contains)
             if used > 0, used < eligible.count {
                 turn.passageCoverage = .init(cited: used, available: eligible.count)

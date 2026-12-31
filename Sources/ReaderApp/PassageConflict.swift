@@ -14,13 +14,15 @@ struct PassageConflict: Equatable, Sendable {
     static func detect(in passages: [String]) -> [Self] {
         guard passages.count > 1 else { return [] }
         var values = [Measure.Frame: Variants<Decimal>]()
+        var identifiers = [String: IdentifierSpellings]()
         var permissions = [String: Roles]()
         var polarities = [String: Variants<Bool>]()
         var conflicts = [Self]()
 
         for (index, passage) in passages.enumerated() {
             if Task.isCancelled { return [] }
-            guard let (scope, text) = statement(passage) else { continue }
+            guard let (scope, body) = statement(passage) else { continue }
+            let text = normalizeOperators(in: body)
             let reversed = affirmation(of: text)
             let key = scope + (reversed ?? text)
             if let first = polarities[key, default: Variants()].record(reversed != nil, at: index) {
@@ -33,11 +35,41 @@ struct PassageConflict: Equatable, Sendable {
             {
                 conflicts.append(Self(first: first, second: index, kind: .value))
             }
+            if let value = assignedValue(in: body) {
+                let key = scope + String(body[..<value.startIndex]) + value.lowercased()
+                if let first = identifiers[key, default: IdentifierSpellings()].record(value, at: index) {
+                    conflicts.append(Self(first: first, second: index, kind: .value))
+                }
+            }
             if let rule = Permission(text) {
                 permissions[scope + rule.action, default: Roles()].record(rule, at: index, into: &conflicts)
             }
         }
         return conflicts
+    }
+
+    /// Match only the value of an otherwise identical assignment. In the
+    /// subject or a condition, differently cased keys may govern distinct rules.
+    private static func assignedValue(in text: String) -> Substring? {
+        guard let split = text.lastIndex(where: { " :=：".contains($0) }) else { return nil }
+        let value = text[text.index(after: split)...]
+        guard text[...split].contains(#/(?:[:=：] ?| (?:is|ist|es|est|è|é) )$/#),
+            value.wholeMatch(of: #/`[\p{L}_][\p{L}\p{M}\d_.-]*`|[\p{L}_][\p{L}\p{M}\d_]*/#) != nil
+        else { return nil }
+        return value
+    }
+
+    private struct IdentifierSpellings {
+        private var spellings = Variants<String>()
+        private var hasCodeStyle = false
+
+        mutating func record(_ value: Substring, at index: Int) -> Int? {
+            // Either spelling may carry the signal. Ordinary sentence case
+            // alone does not make an assignment a case-sensitive identifier.
+            hasCodeStyle = hasCodeStyle || value.first == "`" || value.contains("_") || value.contains(#/\p{Ll}\p{Lu}/#)
+            let first = spellings.record(String(value), at: index)
+            return hasCodeStyle ? first : nil
+        }
     }
 
     /// One comparison to the first occurrence per distinct alternative. Repeated
@@ -98,12 +130,16 @@ struct PassageConflict: Equatable, Sendable {
             !body.contains(#/(?i)^(?:if|when|unless|wenn|falls|si) /#)
         else { return nil }
         let scope = String(leading) + "\u{0}" + String(trailing) + "\u{0}"
+        return (scope, String(body))
+    }
+
+    private static func normalizeOperators(in body: String) -> String {
         // Normalize grammatical operators only. Folding the entire passage
         // would merge case-sensitive identifiers and unit symbols.
         let normalized = body.replacing(
             #/(?i)\b(?:se|may|can|must|shall|is|are|was|were|will|should|could|would|pueden?|può|possono|deve|devono|deben?|es|son|è|sono|están?|podem?|é|peut|peuvent|doit|doivent|est|sont)\b/#
         ) { $0.0.lowercased() }
-        return (scope, String(normalized))
+        return String(normalized)
     }
 
     /// Only match a negation when reversing it reproduces the other statement
