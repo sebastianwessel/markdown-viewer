@@ -30,6 +30,89 @@ final class ExploreChatTests: XCTestCase {
             reason: .possible, score: 1)
     }
 
+    func testHistoricalEvidenceIsQualifiedBeforeTheAnswerAndRetainedInFollowUps() throws {
+        let (_, first, second) = try fixtures()
+        let question = "Which entrance is in use today?"
+        let fact = "Visitors use the west entrance."
+        try Data(question.utf8).write(to: first)
+        try Data("---\nstatus: archived\n---\n\n\(fact)".utf8).write(to: second)
+        let parts = try [excerpt(first, question), excerpt(second, fact)].map(AssistantPassage.init)
+        let project = try XCTUnwrap(AssistantProject(passages: parts, includeSourceStatus: true))
+        var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+        conversation.setContext(project.source, for: .project)
+        let request = AssistantTurn(
+            question: question, provider: .onDevice, scope: .project, project: project, replying: nil,
+            analyzing: false, focused: nil, exploring: true, requireCheckedEvidence: false)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: request, conversation: conversation))
+        let response = try context.render(
+            .init(points: [
+                .init(detail: "Entrance", sources: [1], answer: "Use the west entrance.")
+            ]))
+        let turn = try XCTUnwrap(
+            conversation.append(
+                question: question, answer: response.text, scope: .project, provider: .onDevice,
+                project: project, exploring: true, coverage: response.coverage))
+        let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 380, height: 260))
+        view.show([turn], provider: "Test", pending: nil, project: project)
+        let notice = passageString("historicalOnly")
+        let rendered = view.textView.string as NSString
+        XCTAssertLessThan(rendered.range(of: notice).location, rendered.range(of: "Use the west").location)
+        XCTAssertFalse(turn.answer.contains(notice))
+        XCTAssertEqual(turn.evidence.map(\.quote), [fact])
+        let history = AssistantConversation.localHistory([turn]).recent(1)
+        XCTAssertTrue(history.contains("(historical source)"))
+        XCTAssertFalse(history.contains(notice))
+    }
+
+    #if !APP_STORE
+        func testArchivedCitationNumbersFollowTheAnswerOrderAndExcludeUncitedArchives() throws {
+            let (_, first, second) = try fixtures()
+            try Data("---\nstatus: retired\n---\n\n\(translation)".utf8).write(to: second)
+            let parts = try [excerpt(second, translation), excerpt(first, chosen)].map(AssistantPassage.init)
+            let project = try XCTUnwrap(AssistantProject(passages: parts, includeSourceStatus: true))
+            var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+            conversation.setContext(project.source, for: .project)
+            let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 380, height: 260))
+            for mixed in [true, false] {
+                let turn = try XCTUnwrap(
+                    conversation.append(
+                        question: "When does it close?",
+                        answer: "It closes in the evening. [[cite:@2]]"
+                            + (mixed ? "\nThis was also true before. [[cite:@1]]" : ""),
+                        scope: .project, provider: .external(.codex), project: project, exploring: true))
+                view.show([turn], provider: "Test", pending: nil, project: project)
+                let warning = String(format: passageString("historicalCitations"), " [2]")
+                XCTAssertEqual(view.textView.string.contains(warning), mixed)
+                XCTAssertFalse(view.textView.string.contains(passageString("historicalOnly")))
+            }
+        }
+
+        func testCoverageCountsDistinctPassagesAndDoesNotCiteTheQuestion() throws {
+            let (_, first, second) = try fixtures()
+            let parts = try [excerpt(first, adjacent), excerpt(second, translation), excerpt(first, chosen)]
+                .map(AssistantPassage.init)
+            let project = try XCTUnwrap(AssistantProject(passages: parts))
+            var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+            conversation.setContext(project.source, for: .project)
+            let partial = try XCTUnwrap(
+                conversation.append(
+                    question: adjacent,
+                    answer: "The greenhouse closes. [[cite:@2]]\nIt closes in the evening. [[cite:@2]]",
+                    scope: .project, provider: .external(.codex), project: project, exploring: true))
+            XCTAssertEqual(partial.passageCoverage, .init(cited: 1, available: 2))
+            let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 380, height: 260))
+            view.show([partial], provider: "Test", pending: nil, project: project)
+            let label = String.localizedStringWithFormat(passageString("citationCoverage"), 1, 2)
+            XCTAssertTrue(view.textView.string.contains(label))
+            XCTAssertFalse(partial.answer.contains(label))
+            let full = try XCTUnwrap(
+                conversation.append(
+                    question: adjacent, answer: "The closing times differ. [[cite:@2]] [[cite:@3]]",
+                    scope: .project, provider: .external(.codex), project: project, exploring: true))
+            XCTAssertNil(full.passageCoverage)
+        }
+
+    #endif
     func testCheckedExcerptsMapBackToOneEditPerFileWithoutSendingTheGap() throws {
         let (_, first, second) = try fixtures()
         let parts = try [excerpt(first, adjacent), excerpt(second, translation), excerpt(first, chosen)]

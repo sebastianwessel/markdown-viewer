@@ -175,9 +175,11 @@ struct AssistantEvidenceContext {
         if !turn.requireCheckedEvidence, approved.first == ranges.first, let highlight = turn.project?.highlight {
             markedWords = "\nMarked words in S1 (quoted text only): " + highlight
         }
+        let historical = Set(turn.project?.files.filter(\.isRetired).map(\.range) ?? [])
+        let ids = approved.enumerated().compactMap { historical.contains($1) ? $0 + 1 : nil }
         self.input = .init(
             question: question, passages: passages, language: AssistantLanguage.name,
-            exchanges: AssistantConversation.localHistory(exchanges), markedWords: markedWords,
+            exchanges: AssistantConversation.localHistory(exchanges), markedWords: markedWords, historicalIDs: Set(ids),
             purpose: turn.requireCheckedEvidence ? .explanation : .question,
             languagePreference: turn.requireCheckedEvidence
                 ? "" : " Exception: honor an explicit request from the reader to change languages."
@@ -198,7 +200,8 @@ struct AssistantEvidenceContext {
     }
 
     func render(_ response: LocalEvidenceReasoner.Response) throws -> AssistantInference.Reply {
-        let checked = LocalEvidenceReasoner.validate(response.points, passages: input.passages)
+        let checked = LocalEvidenceReasoner.validate(
+            response.points, passages: input.passages, historicalIDs: input.historicalIDs)
         var answer = ""
         var evidence = [AssistantEvidence]()
         var partial = response.rejected || checked.rejected

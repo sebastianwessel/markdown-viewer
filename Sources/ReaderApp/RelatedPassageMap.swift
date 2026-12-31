@@ -32,7 +32,7 @@ final class RelatedPassageMap: NSTableCellView {
         case .selection: tone = .controlAccentColor
         case .linked: tone = .systemBlue
         case .backlink: tone = .systemTeal
-        case .possible: tone = .systemIndigo
+        case .possible, .context: tone = .systemIndigo
         case .semantic: tone = .systemPurple
         case .ambiguous: tone = .systemOrange
         }

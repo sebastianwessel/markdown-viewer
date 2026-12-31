@@ -58,6 +58,19 @@ final class PassageFactsTests: XCTestCase {
         XCTAssertFalse(PassageFacts.supportsQuantities(in: "9 hours", excerpts: ["9 hourglass designs"]))
     }
 
+    func testJapaneseDurationNeedsTemporalContext() {
+        for text in ["所要時間は12分です。", "乗車時間は12分です。", "最短12分。", "12分ごとに通知します。", "12分経過"] {
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12 minutes", excerpts: [text]))
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12分です。", excerpts: [text]))
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12分", excerpts: [text]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12", excerpts: [text]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 seconds", excerpts: [text]))
+        }
+        for text in ["7時間12分", "12分の1", "午前9時12分", "得分12分", "12分"] {
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 minutes", excerpts: [text]))
+        }
+    }
+
     func testClockNotationRespectsMinutesPeriodAndZone() {
         for source in ["午前7時04分", "7 h 04", "07:04", "7：04", "上午7点4分", "오전 7시04분"] {
             XCTAssertTrue(PassageFacts.supportsQuantities(in: "7:04", excerpts: [source]), source)
@@ -81,5 +94,51 @@ final class PassageFactsTests: XCTestCase {
         let identifier = String(repeating: "A", count: 1000) + "_TIMEOUT"
         let prose = String(repeating: "🍂 ", count: 5000)
         XCTAssertEqual(PassageFacts.extract(prose + identifier), [identifier])
+    }
+}
+
+extension PassageFactsTests {
+    func testOrderedRangesKeepBothSignsAndSharedUnit() {
+        func matches(_ claim: String, _ sources: String...) -> Bool {
+            PassageFacts.supportsQuantities(in: claim, excerpts: sources)
+        }
+        for interval in ["10-20 seconds", "10–20 s", "10 to 20 seconds", "10 bis 20 Sekunden", "10 s – 20 s"] {
+            XCTAssertTrue(matches("10–20 seconds", interval), interval)
+            XCTAssertTrue(matches(interval, "10-20 s"), interval)
+            XCTAssertFalse(matches("-20 seconds", interval), interval)
+            XCTAssertFalse(matches("20–10 seconds", interval), interval)
+            XCTAssertFalse(matches("10–20 ms", interval), interval)
+        }
+        XCTAssertFalse(matches("10–20 attempts", "10 attempts", "20 attempts"))
+        XCTAssertFalse(matches("10–20 attempts", "20–10 attempts"))
+        XCTAssertFalse(matches("-5 to 2 °C", "−5–−2 °C"))
+        XCTAssertTrue(matches("-5 to -2 °C", "−5–−2 °C"))
+        XCTAssertTrue(matches("-5 to -2 °C", "-5--2 °C"))
+        XCTAssertTrue(matches("8–12 €", "€8 to €12"))
+        XCTAssertTrue(matches("٣٠–٤٥ ثانية", "30-45 ثانية"))
+        XCTAssertTrue(matches("3 to 5 hours", "3–5 heures"))
+        XCTAssertFalse(matches("10 to 20 seconds", "10 ms to 20 s"))
+        XCTAssertFalse(matches("10–20 seconds", "10\n-20 seconds"))
+        XCTAssertTrue(matches("−20 seconds", "-20s"))
+        XCTAssertFalse(matches("20 seconds", "-20s"))
+        XCTAssertTrue(matches("2026-03-19", "Released on 2026-03-19"))
+        XCTAssertFalse(matches("2026 to 03", "Released on 2026-03-19"))
+        XCTAssertFalse(matches("-19", "Released on 2026-03-19"))
+        for setting in ["RATE_2", "timeout2", "v2"] {
+            let text = "Set \(setting) to 30 seconds."
+            XCTAssertTrue(matches("30 s", text))
+            XCTAssertFalse(matches("2–30 seconds", text))
+        }
+        XCTAssertFalse(matches("1000 seats", "1,000 seats"))
+    }
+
+    func testCaseSensitiveEngineeringUnits() {
+        for (lhs, rhs) in [
+            ("mW", "MW"), ("Mb", "MB"), ("kWh", "Wh"), ("kHz", "MHz"), ("mA", "A"), ("S", "s"), ("mS", "ms"),
+            ("H", "h"),
+        ] {
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 " + lhs, excerpts: ["12 " + rhs]), lhs)
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12 " + lhs, excerpts: ["12" + lhs]), lhs)
+        }
     }
 }

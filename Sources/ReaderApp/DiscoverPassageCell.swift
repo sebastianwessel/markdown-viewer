@@ -11,6 +11,7 @@ extension RelatedPassage.Reason {
         case .possible: "text.magnifyingglass"
         case .ambiguous: "questionmark.circle"
         case .selection: "text.quote"
+        case .context: "text.alignleft"
         }
     }
 }

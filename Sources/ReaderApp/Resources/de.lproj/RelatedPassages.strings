@@ -58,3 +58,10 @@
 "selectionOnly" = "Nur diese Textstelle";
 "restoreSources" = "Quellen wiederherstellen";
 "reviewSource" = "Der Markdown-Quelltext enthält mehr als die sichtbare Auswahl. Prüfe ihn vor dem Erklären.";
+"context" = "Kontext der Auswahl";
+"retiredSource" = "Historische Quelle";
+"manualContext" = "Unter „Quellen“ kannst du weiteren Kontext hinzufügen.";
+"compareConflict" = "Möglicher Widerspruch · Vergleichen";
+"citationCoverage" = "Zitierte Passagen · %ld von %ld";
+"historicalOnly" = "Nur historische Quellen zitiert. Was heute gilt, bleibt offen.";
+"historicalCitations" = "Die historischen Quellen%@ belegen nicht, was heute gilt.";

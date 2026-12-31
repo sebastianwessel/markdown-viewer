@@ -58,3 +58,10 @@
 "selectionOnly" = "仅此段落";
 "restoreSources" = "恢复来源";
 "reviewSource" = "Markdown 包含选区中未显示的内容。请先查看源文再请求解释。";
+"context" = "所选内容的上下文";
+"retiredSource" = "历史来源";
+"manualContext" = "可以在“来源”中添加更多上下文。";
+"compareConflict" = "可能存在矛盾 · 比较段落";
+"citationCoverage" = "已引用段落 · %ld / %ld";
+"historicalOnly" = "仅引用了历史资料，无法确认当前是否仍然适用。";
+"historicalCitations" = "历史资料%@ 无法确认当前是否仍然适用。";

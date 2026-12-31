@@ -58,3 +58,10 @@
 "selectionOnly" = "この箇所のみ";
 "restoreSources" = "出典を復元";
 "reviewSource" = "Markdown には選択範囲に表示されていない内容があります。説明を求める前にソースを確認してください。";
+"context" = "選択範囲の文脈";
+"retiredSource" = "過去の資料";
+"manualContext" = "「参照元」で文脈を追加できます。";
+"compareConflict" = "矛盾の可能性 · 箇所を比較";
+"citationCoverage" = "引用した箇所 · %ld / %ld";
+"historicalOnly" = "過去の資料のみを引用しています。現在も有効かどうかは確認できません。";
+"historicalCitations" = "過去の資料%@ だけでは、現在も有効かどうかは確認できません。";

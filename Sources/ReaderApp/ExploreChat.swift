@@ -94,7 +94,7 @@ final class ExploreChat {
                 continue
             }
             guard passage.reason != .selection else { return nil }
-            selected.append(.init(url: passage.url, bytes: passage.bytes, range: passage.range))
+            selected.append(AssistantPassage(passage))
         }
         if let root = anchor.root {
             let context = AssistantRelatedContext(
@@ -106,7 +106,8 @@ final class ExploreChat {
         }
         return AssistantProject(
             passages: selected, highlight: anchor.highlight,
-            pinnedRevision: pinned ? (anchor.isDraft ? assistantString("Draft") : anchor.label) : nil)
+            pinnedRevision: pinned ? (anchor.isDraft ? assistantString("Draft") : anchor.label) : nil,
+            includeSourceStatus: anchor.root != nil)
     }
 
     @discardableResult

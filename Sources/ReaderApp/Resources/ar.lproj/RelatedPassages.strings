@@ -58,3 +58,10 @@
 "selectionOnly" = "هذا المقطع فقط";
 "restoreSources" = "استعادة المصادر";
 "reviewSource" = "يتضمن Markdown أكثر مما يظهر في التحديد. راجع المصدر قبل طلب الشرح.";
+"context" = "سياق التحديد";
+"retiredSource" = "مصدر تاريخي";
+"manualContext" = "يمكنك إضافة المزيد من السياق في المصادر.";
+"compareConflict" = "تعارض محتمل · مقارنة المقطعين";
+"citationCoverage" = "المقاطع المقتبسة · %ld من %ld";
+"historicalOnly" = "جميع المصادر المستشهد بها تاريخية ولا تؤكد ما يسري اليوم.";
+"historicalCitations" = "المصادر التاريخية%@ لا تؤكد ما يسري اليوم.";

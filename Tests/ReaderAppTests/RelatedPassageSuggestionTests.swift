@@ -128,6 +128,13 @@ final class RelatedPassageSuggestionTests: XCTestCase {
         ]
         XCTAssertTrue(RelatedPassageIndex.suggestedRows(in: rows).isEmpty)
         XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [2])
+        archived.score = 20
+        var current = passage("current", quote, .possible, 15)
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: [rows[0], archived, current]), [2])
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: [rows[0], current, archived]), [1])
+        current.score = 9
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: [rows[0], archived, current]), [2])
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: [rows[0], archived]), [1])
     }
 
     func testExploreSkipsHiddenLinesAndKeepsIndependentDetails() throws {

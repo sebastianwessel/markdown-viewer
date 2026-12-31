@@ -1,5 +1,101 @@
 # Verification
 
+## Explore source status and identifier case
+
+31 December 2026 · MD-CONNECTED-REVIEW · M1 Max, macOS 27.3.1
+
+**Baseline.** At `c7d38a0`, four current-rule questions each had one explicitly supplied archived excerpt. With status included, Codex gpt-6.1-terra at low effort identified the missing current rule four times, versus once with status omitted. Apple Intelligence returned the old value without qualification in both conditions for all four questions. Both answered the explicit historical control correctly with status present. Moving the same warning closer was insufficient. A different inline label led Apple to abstain on three cases, with no explanation of why. These single runs isolate answer generation from discovery. None of the four retired excerpts was automatically selected.
+
+**Two references can still mislead.** When two otherwise identical rules assigned different spellings to the same key, Apple cited both while giving only one spelling. Reversing the excerpts yielded both spellings. Terra identified the disagreement both ways. Both providers preserved a signed temperature alongside a duration range. All 42 replies in the paired comparison passed citation checks, including the misleading ones. These small probes do not establish general model accuracy.
+
+**Change and checks.** Three regression tests failed on the previous implementation. The focused run passed 51 tests after the change. Synthetic Markdown files exercise question removal, attribution, local notices before the answer, mixed citation numbering, follow-up context and omitted sources. Generated case mutations in both file orders check that exact repeats collapse without losing distinct spellings. The local comparison checks matching assignments, including quoted words that also act as grammatical operators. Distinct subjects, conditions and ordinary sentence capitalization stay separate. The notice qualifies model prose without verifying its truth. Unmarked obsolete material and paraphrases can still escape detection.
+
+## Explore conflict checks
+
+31 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max (macOS 27.3.1) and M5 Pro (27.2.1)
+
+The two new sets in `Tests/DiscoveryEvaluation/README.md` contain 48 fictional questions in English, German, French, Italian, Spanish and Japanese. Each language contributes four conflicting pairs and four compatible controls. Each question and its two sources live in separate unlinked Markdown files. The first 24 informed changes to the detector. The other 24 were held out and use substantially different wording. These are small, deliberately difficult samples.
+
+**Discovery and local warnings.** Automatic selection included both conflicting passages in 19/24 cases on each Mac, with different omissions. The local warning identified the same 8/24 conflicts with automatic selection and with both sources forced, with zero warnings on 24 compatible controls. All eight were in the first set. The detector missed all 12 held-out conflicts. It recognizes closely matched rules, not general semantic equivalence, exceptions or precedence. A silent result cannot establish agreement. On the final debug build the median comparison took 4.69 ms on M1 and 2.62 ms on M5 with both references checked, excluding search and UI. The older 182 retrieval layouts still selected 192/192 required excerpts, with 15 extras and 167 exact selections. The warning appeared on five of seven old conflict questions in both layouts and nowhere else.
+
+**Answers with both sources supplied.** Each run used English output and a fresh conversation. Count an explicit disagreement only when the answer identifies incompatibility or unresolved precedence. Merely returning both answers does not qualify. Rejected answers count as misses. Exact quotes measure provenance, not correctness.
+
+| Run | Answers accepted | Explicit conflicts | False alarms | Exact quotes | Median / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple Intelligence on M1, 4,096 context | 45/48 | 0/24 | 0/24 | 74/74 | 2.82 / 4.21 s |
+| Apple Intelligence on M5, 8,192 context | 44/48 | 4/24 | 1/24 | 69/69 | 1.63 / 2.12 s |
+| Codex gpt-6.1-terra low, first M1 run, earlier validator | 44/48 | 23/24 | 0/24 | 91/91 | 3.94 / 4.71 s |
+| Terra, M5 prompts, final validation on both Macs | 46/48 | 24/24 | 0/24 | 94/94 | 4.06 / 5.21 s |
+
+Both Terra sets were live requests from the signed-in M1. The M5 had no Codex installation. Its exported prompts had to match independently reconstructed requests byte for byte. Timings are for the live requests. Replaying those same 48 replies on each Mac after correcting Japanese duration handling raised acceptance from 44 to 46, recovering a conflict between three minutes and 150 seconds. Two compatible replies involving translated decimals still failed validation. Apple on M5 identified a quarter hour and 15 minutes as incompatible. Apple on M1 cited both references on 16 of 24 conflicting pairs without explicitly flagging any. The local action adds a way to inspect evidence without rewriting the answer. With both sources supplied, either the action or the answer identified 8/24 on M1 and 10/24 on M5 with Apple.
+
+A separate experimental greedy Apple classification call on each pair identified 22/24 and 21/24 conflicts, but falsely flagged 17/24 and 12/24 compatible controls respectively. It added a median 449 and 248 ms. The app does not run this pass.
+
+**Interaction.** A mounted AppKit test on M1 clicked source checkboxes without a provider, opened the exact two passages, removed and restored a check and refused a comparison after a source changed. Keyboard toggling, sibling sections, stale evidence, repeated citations and Japanese duration restatements have regression coverage. Live model measurements used the test harness. Manual verification of the full packaged chat, multiple-pair menu, Back and VoiceOver in a narrow translated window remains outstanding.
+
+The coverage suite recorded 1,907 passes, 33 skips and zero failures. After final scope, checkbox and duration changes, all 76 targeted tests passed. Repeating local selection and Terra validation on both machines produced unchanged decisions. Swift formatting lint, workflow checks, the production build, archive and ad hoc signature checks passed. Launch Services opened the packaged app with Field Notes and showed a window.
+
+### Apple Intelligence prompt and comparison trials
+
+31 December 2026 · M1 Max · macOS 27.3.1 · same 48 pairs, both sources, English output. I followed [Apple’s prompting guidance](https://developer.apple.com/documentation/foundationmodels/prompting-an-on-device-foundation-model) to test shorter instructions, structured extraction and a separate comparison. These development cases reuse the study above. The original run used 475–555 input tokens of 4,096. There is no indication that these short inputs filled the window.
+
+| Approach | Conflicts identified | False alarms | Median |
+| --- | ---: | ---: | ---: |
+| Existing compact answer | 0/24 | 0/24 | 2.82 s |
+| Revised compact answer | 5/24 | 1/24 | 2.68 s |
+| Extract both claims, check applicability, classify in one guided call | 7/24 | 1/24 | 1.88 s |
+| Extract, then ask a fresh session if both claims can be true | 4/24 | 1/24 | 2.39 s |
+| Same follow-up with extracted claims reversed | 6/24 | 3/24 | 2.38 s |
+
+The revised prompt asked for every applicable source, explicit disagreement and both outcomes. It preserved citations to both sides in 16/24 conflicts, the same as before. Accepted replies fell from 45 to 42 of 48. Five described the actual conflict without inventing a winner. Two more mentioned a contradiction while misrepresenting a rule or declaring a winner. The model also confused different access rules for exhibitors and the public. Timings are descriptive single runs with concurrent builds.
+
+The last three rows measure classification only. Their times include extraction and exclude writing a final answer. The guided model extracted 14 kg and 18 kg correctly, then called them equivalent. A separate yes/no/unclear question with four unrelated examples changed its verdict on six pairs when the inputs were reversed. Requiring agreement in both orders retained three true alerts and one false alarm. Comparing the extracted statements with the app’s deterministic check produced exactly the same warnings as comparing the originals. None of these variants replaced the default or added a production model call.
+
+The compact response has no separate classification field. The advanced format uses a classification during validation, but the transcript displays the model’s prose. These measurements cannot isolate model capability from the task, schema and presentation. The M5 was not retested for these variants.
+
+## Explore selection and citation checks
+
+31 December 2026 · MD-CONNECTED-REVIEW · macOS 27.3.1, Apple M1 Max, Swift 6.4.4 · baseline `0402b6a`
+
+Compared the local evaluation in `Tests/DiscoveryEvaluation/README.md` on main and this branch. Each question ran with and without a direct reference link. An exact selection includes every required quote and no extras. Bytes count selected supporting text before prompt formatting. The two sets overlap with development and are regression checks, not estimates of accuracy on a new knowledge base.
+
+| Measure | Main | Branch |
+| --- | ---: | ---: |
+| Existing 71 pairs, exact selections | 68/142 | 130/142 |
+| Required quotes included | 132/136 | 136/136 |
+| Extra quotes selected | 74 | 12 |
+| Supporting text | 29,837 B | 24,096 B |
+| New 20 pairs, exact selections | 20/40 | 37/40 |
+| Required quotes included | 49/56 | 56/56 |
+| Extra quotes selected | 17 | 3 |
+| Supporting text | 3,318 B | 2,750 B |
+| **All exact selections** | **88/182** | **167/182** |
+
+- The wider pass had restored candidates demoted for topic mismatches. Blanket exclusion also lost valid second answers. The retained change preserves separate task checks, coordinated questions and parallel subjects. Twelve extras remain across six original pairs. The new set still includes a linked fishing fee for a garden permit question and the Sunday rule for a Saturday question in both link conditions.
+- With language tools disabled on the same 182 checks, exact selections rose from 87 to 111, required passages from 180 to 189 of 192, and extra passages fell from 91 to 69. Three unlinked cases still missed a source (lenses 1, neighbours 7, topic-scope 15). An earlier change lost the French software budget in favour of a travel policy. The fallback now requires more than a word-count advantage before excluding a competing match. No individual check had fewer required quotes or more extras than main with the same language tools enabled or disabled.
+- In the separate 60-question KnowledgeEvaluation set, both revisions selected 66/66 required sources with no extras, covered 18/18 multi-passage questions and abstained on 12/12 negatives with and without Apple language tools. Single-run median and p95 search times were 25/152 ms before and 27/154 ms after, or 7/21 and 8/23 ms without language tools. Runs shared the machine with other checks. These timings do not establish a performance change.
+- A temporary 33-layout probe inspected the generated external prompt. Cases differing only by unit capitalization retained both quotes in 8/8 layouts, up from 0/8. All 12 number, duration and negation pairs remained distinct, and all four exact duplicates stayed collapsed. Ten constructed citation checks improved from 6/10 to 10/10. The four corrections concerned equivalent range spellings, a spurious negative endpoint and a power unit mismatch.
+
+### Live answers
+
+Used temporary XCTest adapters around the reader’s search, Apple evidence service, Codex CLI, citation validator and transcript. Compared the unlinked `topic-scope` cases 1–16 on both revisions, then checked 17–20 on the branch. Both providers received the same automatically selected supporting text on each revision. Apple removes the repeated question from its evidence. The external parser disallows citations to it. Case 16 had no evidence on the branch. Apple returned the local notice. A mounted test with a stub verified zero approvals and zero external sends with the draft intact.
+
+| Final branch, 19 questions with evidence | Apple Intelligence | Codex gpt-6.1-terra, low |
+| --- | ---: | ---: |
+| Answers with checked citations | 18 | 19 |
+| Exact quote matches, including repeated citations | 27/27 | 29/29 |
+| Explicit disagreements on seven conflicts | 0/7 | 7/7 |
+| Median response time | 2.41 s | 3.70 s |
+| Observed range | 1.77–3.39 s | 3.22–4.45 s |
+
+- Both models found the museum schedule and train refund policy after previously giving kitchen and cinema instructions. Main passed only the milliwatt rule. The branch passed both power limits. Terra flagged the discrepancy. Apple repeated both without explaining the conflict. Apple listed both alternatives on five conflicts and asserted one side on two, including permission to borrow equipment despite a cited prohibition. It also missed the Italian waiting time, translated an invoice as a receipt and returned no validated answer for the Saturday hours.
+- Earlier Terra trials exposed a translated word becoming a digit and source numbers appearing in prose. Both can fail quantity verification. Asked for consistent notation and IDs only inside markers. Kept strict validation. Rejected broader local prompt and comparison schema changes after false conflicts, missing alternatives and translation errors in these cases and twelve separate controls.
+- English output, fresh turns, one final observation per model and question. Medians exclude local no-evidence notices, search and UI time. Apple includes native generation and checking. Terra includes CLI startup. Initial runs and targeted retries informed development and are excluded from final counts. This was a provider comparison in the test harness. Check the installed app manually with VoiceOver and a narrow Sources list.
+
+### Build and regression checks
+
+The full coverage run passed 1,892 tests with 32 skips after moving the navigation test’s provider setup ahead of discovery. The last fallback and prompt adjustments landed during that run. Rebuilt and ran the affected suites on the final tree with local retrieval enabled. All 126 passed. Strict formatting on changed Swift files, workflow and localization checks, direct app build, release preparation, ZIP and ad hoc signature verification passed. Launch Services opened the packaged reader with Field Notes. Live answers were checked in the harness, not through the packaged UI.
+
 ## Atlas tour and reader documentation
 
 30 December 2026 · `docs/reader-guide.md` · `site/assets/rollout-review.mp4`

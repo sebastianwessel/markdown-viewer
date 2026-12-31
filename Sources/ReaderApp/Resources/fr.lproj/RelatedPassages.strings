@@ -58,3 +58,10 @@
 "selectionOnly" = "Ce passage seul";
 "restoreSources" = "Rétablir les sources";
 "reviewSource" = "Le Markdown contient plus que la sélection visible. Vérifiez la source avant de demander une explication.";
+"context" = "Contexte de la sélection";
+"retiredSource" = "Source historique";
+"manualContext" = "Ajoutez du contexte dans Sources.";
+"compareConflict" = "Conflit possible · Comparer";
+"citationCoverage" = "Passages cités · %ld sur %ld";
+"historicalOnly" = "Seules des sources historiques sont citées. Elles ne confirment pas la règle actuelle.";
+"historicalCitations" = "Les sources historiques%@ ne confirment pas la règle actuelle.";

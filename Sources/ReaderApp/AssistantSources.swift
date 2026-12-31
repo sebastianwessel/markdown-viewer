@@ -8,6 +8,12 @@ struct AssistantPassage: Sendable {
     let range: NSRange
 }
 
+extension AssistantPassage {
+    init(_ passage: RelatedPassage) {
+        self.init(url: passage.url, bytes: passage.bytes, range: passage.range)
+    }
+}
+
 /// Only explicitly selected saved files or passages. Labels omit absolute paths.
 /// Ranges come from concatenation here, never from a model-supplied filename.
 struct AssistantProject: Sendable {
@@ -23,6 +29,7 @@ struct AssistantProject: Sendable {
         var excerpt: NSRange?
         // The owner validates pinned drafts and revisions independently of the working copy.
         var revisionLabel = ""
+        var isRetired = false
         var snapshot: Bool { !revisionLabel.isEmpty }
 
         var current: Bool {
@@ -31,6 +38,20 @@ struct AssistantProject: Sendable {
     }
     let source: String
     let files: [File]
+
+    // Historical quotations are citable but cannot supply a missing unit
+    // for a different passage. Keep the original numbering for every source.
+    var definitionRanges: [NSRange] { files.compactMap { $0.isRetired ? nil : $0.range } }
+
+    // Keep source numbering intact. A typed question copied from the page
+    // cannot serve as its own evidence, even through a shorter literal quote.
+    func evidenceRanges(excluding question: String) -> [NSRange] {
+        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = source as NSString
+        return files.map(\.range).filter {
+            text.substring(with: $0).trimmingCharacters(in: .whitespacesAndNewlines) != query
+        }
+    }
     // Automatically discovered pages retain their checkout boundary through
     // approval, follow-ups and retries. Explicit file picks need no inventory.
     var discovery: AssistantRelatedContext.Selection?
@@ -75,12 +96,16 @@ struct AssistantProject: Sendable {
     var excerptsOnly: Bool { files.first?.excerpt != nil }
     var editable: Bool { !files.contains { $0.snapshot || ReaderMedia.isMermaidFile($0.url) } }
 
-    init?(passages: [AssistantPassage], highlight: String? = nil, pinnedRevision: String? = nil) {
+    init?(
+        passages: [AssistantPassage], highlight: String? = nil, pinnedRevision: String? = nil,
+        includeSourceStatus: Bool = false
+    ) {
         guard !passages.isEmpty else { return nil }
         var result = ""
         var list: [File] = []
         var budget = Self.maxBytes
         var texts = [URL: String]()
+        var historical = Set<URL>()
         // Validate once per URL. Sorting within each file detects overlaps
         // without comparing every pair. Keep the approved order below.
         for (url, group) in Dictionary(grouping: passages, by: \.url) {
@@ -90,6 +115,13 @@ struct AssistantProject: Sendable {
                 let text = String(data: first.bytes, encoding: .utf8), !text.contains("\0"),
                 snapshot || ReaderFileData.matchesSingleLink(url, bytes: first.bytes)
             else { return nil }
+            // The pin is separate from the checked rows. Derive status once
+            // from each approved snapshot, including the pin, never a path.
+            if includeSourceStatus, !ReaderMedia.isMermaidFile(url),
+                PassageLibrary.Page.isHistorical(ReaderDocumentProperties(markdown: text))
+            {
+                historical.insert(url)
+            }
             let length = text.utf16.count
             var end = 0
             for item in group.sorted(by: { $0.range.location < $1.range.location }) {
@@ -106,13 +138,15 @@ struct AssistantProject: Sendable {
             let url = passage.url
             guard let text = texts[url], let span = Range(passage.range, in: text) else { return nil }
             let revision = list.isEmpty ? pinnedRevision.map { " · " + $0 } ?? "" : ""
-            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\n\n"
+            let status = historical.contains(url) ? " · Historical source (does not establish current policy)" : ""
+            let label = "\n\n## \(list.count + 1) · \(url.lastPathComponent)\(revision)\(status)\n\n"
             result += label
             offset += label.utf16.count
             list.append(
                 File(
                     url: url, range: NSRange(location: offset, length: passage.range.length),
-                    bytes: passage.bytes, excerpt: passage.range, revisionLabel: revision))
+                    bytes: passage.bytes, excerpt: passage.range, revisionLabel: revision,
+                    isRetired: historical.contains(url)))
             result += text[span]
             offset += passage.range.length
         }

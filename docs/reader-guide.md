@@ -2,7 +2,7 @@
 
 Press **Space** in Finder to preview a Markdown file. In Markdown Viewer, press **⌘O** to open one page or its folder. Choose the folder if you want to search across files, check related instructions or collect comments across pages.
 
-This guide describes [0.5.0](releases/v0.5.0.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
+This guide describes [0.5.1](releases/v0.5.1.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
 
 ## Contents
 
@@ -16,7 +16,7 @@ This guide describes [0.5.0](releases/v0.5.0.md). Check **Markdown Viewer → Ab
 
 ## Install Markdown Viewer
 
-Markdown Viewer 0.5.0 requires an Apple silicon Mac running macOS 26 or later.
+Markdown Viewer 0.5.1 requires an Apple silicon Mac running macOS 26 or later.
 
 **Unsigned — Apple has not verified this app.** On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew install the same locally signed app. It has no Apple Developer ID signature or Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher.
 
@@ -367,6 +367,16 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 ### Explore a passage
 
 **Where is this defined?** Open the Atlas folder and select just “timeout to 30” in [clarity.md](../Examples/Atlas/product/clarity.md). Choose **Explore** beside the selection. This asks your selected assistant for an explanation. **On This Mac** uses Apple Intelligence locally. If you chose an external assistant and see a sharing prompt, check the passages before choosing **Send Once**. Without an assistant you can still read the matches locally. Click **Compare passages** below the latest cited answer or open **Sources** to see the marked pages. For a single passage, look for **Show context**. The chat preview uses the checked sources or the definition behind a fix. Opening the pages from **Sources** lets you browse other matches locally without sending them.
+
+**When a number needs context.** In an open folder, selecting a few words in a plain checklist instruction includes the surrounding sentence. For a table value in a saved file, open **Sources** and check the row label or column heading you need. A number on its own under a heading can also offer that heading. These extra passages stay unchecked until you choose them.
+
+**When sources disagree.** If Explore shows **Possible conflict · Compare passages**, choose it to see both saved passages side by side. If there are several pairs, choose one from the menu. Use **Back** to return to your question. Check the audience, dates and units before deciding which rule applies. A citation confirms where the text was found, even when the answer draws the wrong conclusion.
+
+Explore checks the pinned text and checked sources on your Mac without calling an assistant. Changing the checks updates the warning. It can spot different values, opposite permissions and differences in capitalization between assigned identifiers such as `cacheID` and `cacheId`. It can miss paraphrases and exceptions.
+
+If an answer relies only on **Historical sources**, Explore warns you above the answer. You can still read the old rule. Open **Sources** to check for a newer one. When the answer also cites other pages, the warning lists the historical citation numbers. If the answer cites only some of the passages, look for **Passages cited** and open **Sources** to review the rest.
+
+If your typed question repeats the only selected passage, add another source under **Sources**. Explore keeps the question in place and skips sending it to an external provider until there’s evidence to cite.
 
 **Compare the marked words.** The blue stripe identifies the selected passage. Use the arrows beside the count or press ⌥⌘↑ or ⌥⌘↓ to step through all the marks, including the original selection. Several marks from the same version share one page.
 
@@ -999,9 +1009,9 @@ These steps work without Git or an assistant. To go further, [analyze the page](
 
 ## Check for updates
 
-**Upgrading to 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
+**Upgrading from before 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
 
-**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
+**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.1 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
 
 ### Homebrew installations
 

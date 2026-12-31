@@ -121,7 +121,8 @@ struct PassageTopic {
             }
             return NLTagger(tagSchemes: [.lexicalClass, .lemma])
         }
-        func taggedSubjects(_ text: String) -> [String] {
+        var coordinated = false
+        func taggedSubjects(_ text: String, isSelection: Bool = false) -> [String] {
             guard !text.isEmpty, let tagger, let language else { return [] }
             tagger.string = text
             let range = text.startIndex..<text.endIndex
@@ -130,6 +131,7 @@ struct PassageTopic {
             tagger.enumerateTags(
                 in: range, unit: .word, scheme: .lexicalClass, options: [.omitPunctuation, .omitWhitespace]
             ) { tag, span in
+                if isSelection, tag == .conjunction, !found.isEmpty { coordinated = true }
                 if tag == .noun || tag == .adjective {
                     let token = tagger.tag(at: span.lowerBound, unit: .word, scheme: .lemma).0?.rawValue
                     found.append((token ?? String(text[span])).lowercased())
@@ -141,7 +143,7 @@ struct PassageTopic {
         // A machine without the language assets can still compare literal
         // words and character pairs. Use the same evidence for all fields,
         // without assigning grammatical importance to an arbitrary token.
-        let words = taggedSubjects(selection)
+        let words = taggedSubjects(selection, isSelection: true)
         func subjects(_ text: String, _ field: Field) -> Set<String> {
             words.isEmpty ? field.terms.union(field.pairs) : Set(taggedSubjects(text))
         }
@@ -153,6 +155,8 @@ struct PassageTopic {
         var support = [Int: Int]()
         var literalEvidence = [Int: Set<String>]()
         var headingSupport = false
+        var corroborated = Set<Int>()
+        var bodySubjects = [Int: Set<String>]()
         for index in choices {
             try Task.checkCancellation()
             let item = matches[index]
@@ -191,6 +195,10 @@ struct PassageTopic {
                 fromPin = pin.intersection(text).count
             }
             let fromTitle = context.subtracting(pin).intersection(text)
+            // The question may omit its qualifier because it is already in
+            // the title. Count it only when the passage body also names it.
+            let subjects = pin.intersection(text).union(fromTitle)
+            bodySubjects[index] = subjects
             let inSection = section.intersection(pin.union(context))
             let technical = keys.contains { item.quote.contains($0) }
             let primary = words.first.map(text.contains) == true
@@ -199,6 +207,16 @@ struct PassageTopic {
             let body = min(4, fromPin) + (primary ? 1 : 0)
             let compound = title.compoundBridge(to: bodyField, focus: focus, page: headingField)
             let titles = min(2, fromTitle.count + inSection.count + (compound ? 1 : 0))
+            // The body and the subject of the page can jointly support
+            // an inflected or paraphrased question. A heading alone cannot.
+            // Without tags, inflected words can support a match even
+            // when the exact subject sets miss them.
+            let inflected = words.isEmpty && fromPin > 1 && !fromTitle.isEmpty
+            if titles > 0, subjects.union(inSection).count > 1 || inflected,
+                fromPin > 0 || (fromTitle.count > 1 && !focus.terms.isDisjoint(with: bodyField.terms))
+            {
+                corroborated.insert(index)
+            }
             headingSupport = headingSupport || titles > 0
             support[index] = body + 4 * titles + (technical ? 6 : 0)
         }
@@ -231,6 +249,9 @@ struct PassageTopic {
         }
         guard let best = support.values.max(), best >= 2 else { return }
         for (index, count) in support {
+            if !task, count == best, corroborated.contains(index) {
+                matches[index].topicCorroborated = true
+            }
             if count * 3 <= best * 2, matches[index].reason == .possible || matches[index].reason == .semantic {
                 // Without grammatical tags, preserve a second part of the
                 // question when a stronger passage leaves a term or phrase uncovered.
@@ -249,6 +270,19 @@ struct PassageTopic {
                     {
                         continue
                     }
+                }
+                // Keep a demoted subject available for inspection without
+                // letting the wider pass pick it up again by word count.
+                // Multi-part questions and checklists have independent answers.
+                // A stronger heading does not settle a disagreement between
+                // two passages covering the same subject.
+                let parallel = bodySubjects.contains { other, subjects in
+                    !subjects.isEmpty && subjects == bodySubjects[index] && (support[other] ?? 0) > count
+                }
+                // Raw word counts alone cannot distinguish the subject
+                // from incidental matches when grammar tools are absent.
+                if !task, !coordinated, !parallel, !words.isEmpty || headingSupport {
+                    matches[index].scopeEvidence = .manual
                 }
                 matches[index].score = 6
             }

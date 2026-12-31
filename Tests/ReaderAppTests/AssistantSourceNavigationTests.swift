@@ -43,20 +43,19 @@ final class AssistantSourceNavigationTests: XCTestCase {
     }
 
     private func answer(in reader: ReaderWindow, including other: URL? = nil) async throws -> ReviewAssistant {
+        // Install the test provider before the initial discovery can read real preferences.
+        let suite = UUID().uuidString
+        reader.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        reader.assistantServices.availability = { .available }
+        #if !APP_STORE
+            reader.assistantServices.discover = { [] }
+        #endif
+        let quote = other == nil ? "Route east." : "Return west."
+        reader.assistantServices.localAnswer = { _ in "Follow this route [[cite:\(quote)]]" }
         reader.openAssistant(automatic: false)
         let chat = try XCTUnwrap(reader.activeAssistant)
         let panel = chat.panel
-        try await wait { panel.ready }
-        let suite = UUID().uuidString
-        chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
-        let quote = other == nil ? "Route east." : "Return west."
-        chat.services.localAnswer = { _ in "Follow this route [[cite:\(quote)]]" }
-        chat.rescan()
         try await wait { panel.ready }
         panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
         try press(panel.providers)

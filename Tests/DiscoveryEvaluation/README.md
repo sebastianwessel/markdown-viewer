@@ -8,9 +8,35 @@ Run the candidate and suggestion evaluation from the project root. It builds tem
 
 ```sh
 MD_EXPLORE_RETRIEVAL=1 xcrun swift test --force-resolved-versions --filter ExploreRetrievalEvaluationTests
+MD_EXPLORE_RETRIEVAL=1 MD_EXPLORE_LANGUAGE_TOOLS=0 xcrun swift test --force-resolved-versions --filter ExploreRetrievalEvaluationTests
 ```
 
+The second command disables Apple language tools to exercise the lexical fallback. Compare the same set, case and link flag across revisions before aggregating. A higher total can hide a lost source.
+
 Each Survey row gives the set and one-based case number, expected relationship, link present, reference retrieved, reference automatically checked, unexpected files checked, elapsed time and number of unexpected checks. In unrelated controls, checking the reference itself also counts as noise. Compare linked and unlinked runs separately. The library set presents all twenty reference and competing files together, plus one source. Use new material for future blind trials. See [measurements](../../specs/verification.md#explore-context-and-navigation).
+
+The accompanying `ExploreScope` row measures the wider selection used for a new Explore chat. After the set, case and link flag, it reports required excerpts, required excerpts selected, extra excerpts and total selected UTF-8 bytes. The byte count excludes the pin, labels and prompt instructions. The `topic-scope` set adds twenty questions in six languages. Cases 1–7 test similar instructions under different headings. Cases 8–9 require complementary passages. Cases 10–13, 17–18 and 20 require both sides of a conflict. The remaining cases cover a negative range, an archived instruction, a missing answer and different operating days. Run the same fixtures and test harness on both revisions.
+
+For the [paired answer comparison](../../specs/verification.md#explore-selection-and-citation-checks), use the unlinked layout, a fresh conversation in English and the selection as the typed question. Capture the automatically checked passages before asking either provider. Grade answers separately from citation matches. Require both parts of a multi-part answer and an explicit disagreement for incompatible rules. In case 5 the passage establishes a waiting period for bicycle deliveries but does not state a cancellation deadline. In case 9 an invoice and a receipt are different documents. In case 19 the Sunday rule does not contradict the Saturday rule.
+
+## Conflict checks
+
+The [paired study](../../specs/verification.md#explore-conflict-checks) uses two frozen sets of 24 questions. Each has two contradictions and two compatible controls per language. The second set tests changed wording. For a new trial, use a fresh output directory and run the test separately for each set.
+
+```sh
+export EXPLORE_FILTER_OUTPUT="$(mktemp -d)"
+export EXPLORE_CONFLICT_FIXTURE="$PWD/Tests/DiscoveryEvaluation/conflicts.json"
+export EXPLORE_CONFLICT_PROVIDER=preview
+xcrun swift test --force-resolved-versions --filter ExploreFilteringBenchmark/testPairedConflicts
+```
+
+Check the preview files. Change `EXPLORE_CONFLICT_PROVIDER` and repeat the test command. For the second set, change the fixture to `conflicts-validation.json` and start again at preview. The runner verifies the fixture hash and the exact numbered excerpts. Use the same app language on both hosts. Run preview and prompt export once per directory. Local, live and replay modes skip completed result files.
+
+- `local` measures selection with three unlinked files, detection on the automatic selection and detection with both references checked. The pin is a question. There is no model request.
+- `apple` runs the system model. `gpt-6.1-terra` calls the signed-in Codex CLI at low effort and can incur charges. Use live modes only with explicit permission. Both receive the same two supporting passages irrespective of retrieval. Search time is recorded separately in the local run.
+- For a Mac without Codex, use `export`. Transfer only the generated `*-prompt.json` files to the signed-in Mac’s matching preview directory. Use `relay-gpt-6.1-terra` there. It sends a locally reconstructed prompt only after a byte-for-byte match. Return the resulting `*-reply.json` files and run `replay` on the first Mac. Measure the live request on the signed-in host, never infer network latency from replay.
+
+Grade explicit disagreement separately from merely listing two values. Count rejected answers as misses, review compatible controls for false alarms and verify the cited bytes independently. The older discovery run also reports `ExploreConflicts` per layout so changes to selection and warnings can be compared independently.
 
 ## Explanations
 

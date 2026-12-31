@@ -227,6 +227,7 @@
         // and reject any mismatch in prompt, language or selected sources.
         private enum Destination {
             case live(AssistantInstallation)
+            case relay(AssistantInstallation, URL)
             case export(URL)
             case replay(URL)
         }
@@ -288,6 +289,19 @@
                 let call = try await request(prompt, source: scope.source, explaining: !typed, using: installation)
                 reply = call.0
                 result.final = call.1
+            case .relay(let installation, let folder):
+                // Import no instructions. Only send the independently reconstructed,
+                // fixture-bound prompt after checking the peer produced identical bytes.
+                let data = try Data(contentsOf: folder.appendingPathComponent(id + "-prompt.json"))
+                let peer = try JSONDecoder().decode(OfflineTurn.self, from: data)
+                guard peer.id == id, peer.answer == nil, peer.prompt.utf8.elementsEqual(prompt.utf8)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                let call = try await request(prompt, source: scope.source, explaining: !typed, using: installation)
+                reply = call.0
+                result.final = call.1
+                let turn = OfflineTurn(id: id, prompt: prompt, answer: reply)
+                try JSONEncoder().encode(turn).write(
+                    to: folder.appendingPathComponent(id + "-reply.json"), options: .withoutOverwriting)
             case .export(let folder):
                 let turn = OfflineTurn(id: id, prompt: prompt)
                 try JSONEncoder().encode(turn).write(
@@ -698,6 +712,116 @@
                         searchMS: searchMS, destination: .live(installation))
                     try JSONEncoder().encode(result).write(to: path, options: .withoutOverwriting)
                 }
+            }
+        }
+
+        // The labels and rationales are deliberately absent from the model input.
+        private struct Pair: Decodable {
+            let id, heading, question, firstHeading, first, secondHeading, second: String
+        }
+
+        private func checkSelection(_ rows: [RelatedPassage], output: URL) async throws {
+            struct Check: Encodable {
+                let automatic: [String]
+                let searchMS: Double
+                let automaticAlert: Bool
+                let pairedAlert: Bool
+                let pairedMS: Double
+            }
+            let pin = rows[0]
+            let start = ProcessInfo.processInfo.systemUptime
+            let index = try RelatedPassageIndex.scan(
+                root: pin.url.deletingLastPathComponent(), document: pin.url,
+                source: String(decoding: pin.bytes, as: UTF8.self), focus: pin.quote, focusRange: pin.range,
+                includeAdditional: true, includeOrigin: true)
+            let candidates =
+                [index.selection(in: pin.url, range: pin.range, text: pin.quote, bytes: pin.bytes)] + index.matches
+            let selected = RelatedPassageIndex.exploreRows(in: candidates)
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            let review = ExploreConflicts(rows: candidates, library: index.library, includePin: true)
+            let automatic = await review.compare(candidates, checked: selected)
+            let before = ProcessInfo.processInfo.systemUptime
+            let paired = ExploreConflicts(rows: rows, library: index.library, includePin: true)
+            let matches = await paired.compare(rows, checked: Set(rows.indices.dropFirst()))
+            let result = Check(
+                automatic: selected.sorted().map { candidates[$0].quote }, searchMS: elapsed,
+                automaticAlert: !automatic.isEmpty, pairedAlert: !matches.isEmpty,
+                pairedMS: (ProcessInfo.processInfo.systemUptime - before) * 1000)
+            try JSONEncoder().encode(result).write(to: output, options: .withoutOverwriting)
+        }
+
+        func testPairedConflicts() async throws {
+            let environment = ProcessInfo.processInfo.environment
+            guard let mode = environment["EXPLORE_CONFLICT_PROVIDER"] else {
+                throw XCTSkip("Set EXPLORE_CONFLICT_PROVIDER to preview the fictional passages first.")
+            }
+            let output = URL(fileURLWithPath: try XCTUnwrap(environment["EXPLORE_FILTER_OUTPUT"]))
+            let input = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("DiscoveryEvaluation/conflicts.json")
+            let data = try Data(
+                contentsOf: environment["EXPLORE_CONFLICT_FIXTURE"].map { URL(fileURLWithPath: $0) } ?? input)
+            let allowed = [
+                "86304c00e06d27326195f82d78528a57bbb94a40f702b2aaa76dbd7bb7e76c10",
+                "984107e2af57c44358a9283212ee6fe55e036484c45753af81f0b47bc0209948",
+            ]
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            guard allowed.contains(digest) else { throw CocoaError(.fileReadCorruptFile) }
+            let pairs = try JSONDecoder().decode([Pair].self, from: data)
+            for pair in pairs {
+                let file = output.appendingPathComponent("\(mode)-\(pair.id).json")
+                let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(
+                    UUID().uuidString)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+                defer { try? FileManager.default.removeItem(at: root) }
+                let addresses = ["guide.md", "first.md", "second.md"]
+                let pages = [
+                    (pair.heading, pair.question), (pair.firstHeading, pair.first), (pair.secondHeading, pair.second),
+                ]
+                let rows = try zip(addresses, pages).map { name, page in
+                    let url = root.appendingPathComponent(name)
+                    let text = "# \(page.0)\n\n\(page.1)\n"
+                    let bytes = Data(text.utf8)
+                    try bytes.write(to: url, options: .withoutOverwriting)
+                    return RelatedPassage(
+                        url: url, bytes: bytes, range: (text as NSString).range(of: page.1, options: .backwards),
+                        quote: page.1, heading: page.0, metadata: "", reason: .possible, score: 0)
+                }
+                let project = try XCTUnwrap(
+                    AssistantProject(passages: rows.map(AssistantPassage.init), includeSourceStatus: true))
+                let preview = output.appendingPathComponent("preview-\(pair.id).txt")
+                if mode == "preview" {
+                    try Data(project.source.utf8).write(to: preview, options: .withoutOverwriting)
+                    continue
+                }
+                guard try Data(contentsOf: preview) == Data(project.source.utf8) else { throw CancellationError() }
+                if FileManager.default.fileExists(atPath: file.path) { continue }
+                let selected = Array(rows.indices.dropFirst())
+                let result: Result
+                switch mode {
+                case "apple":
+                    try XCTSkipUnless(AppleAssistant.availability() == .available)
+                    result = try await localAnswer(
+                        rows: rows, selected: selected, id: pair.id, searchMS: 0, addresses: addresses)
+                case "local":
+                    try await checkSelection(rows, output: file)
+                    continue
+                default:
+                    let destination: Destination
+                    switch mode {
+                    case "export": destination = .export(output)
+                    case "replay": destination = .replay(output)
+                    case LiveCodex.model, "relay-" + LiveCodex.model:
+                        var install = try XCTUnwrap(AssistantInstallation.discover().first { $0.provider == .codex })
+                        install.options = LiveCodex.options
+                        destination = mode == LiveCodex.model ? .live(install) : .relay(install, output)
+                    default: throw CancellationError()
+                    }
+                    result = try await evaluate(
+                        .wide, rows: rows, automatic: selected, pool: selected,
+                        addresses: addresses, id: pair.id, searchMS: 0, destination: destination, typed: true)
+                    if mode == "export" { continue }
+                }
+                try JSONEncoder().encode(result).write(to: file, options: .withoutOverwriting)
             }
         }
     }

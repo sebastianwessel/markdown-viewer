@@ -20,7 +20,9 @@ Preview a file in Finder, edit it in place or open a folder to check related ins
 
 This guide covers the code in this branch. Check [the latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) for features available in the download and Homebrew package.
 
-**Upgrading to [0.5.0](docs/releases/v0.5.0.md)?** Private comments and topics now last until you quit. [Import earlier notes](docs/reader-guide.md#what-lasts-when-you-quit) when you need them. Save decisions in Markdown or send feedback to GitHub to keep a shared record.
+[What’s new in 0.5.1](docs/releases/v0.5.1.md) · Explore can flag conflicting instructions and show both passages side by side.
+
+**Upgrading from before 0.5.0?** Private comments and topics now last until you quit. [Import earlier notes](docs/reader-guide.md#what-lasts-when-you-quit) when you need them. Save decisions in Markdown or send feedback to GitHub to keep a shared record.
 
 Install with [Homebrew](docs/reader-guide.md#install-with-homebrew) from the [official project tap](https://github.com/sebastianwessel/homebrew-tap).
 

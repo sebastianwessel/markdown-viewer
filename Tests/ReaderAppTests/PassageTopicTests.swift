@@ -6,7 +6,7 @@ import XCTest
 final class PassageTopicTests: XCTestCase {
     private func scan(
         heading: String, pin: String, documents: [String: String], links: [String] = []
-    ) throws -> (manual: [RelatedPassage], suggested: [String]) {
+    ) throws -> (manual: [RelatedPassage], suggested: [String], expanded: Set<String>) {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -22,7 +22,10 @@ final class PassageTopicTests: XCTestCase {
         let index = try RelatedPassageIndex.scan(
             root: root, document: file, source: source, focus: pin, focusRange: range, includeAdditional: true)
         let rows = [index.selection(in: file, range: range, text: pin, bytes: bytes)] + index.matches
-        return (index.matches, RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].quote })
+        return (
+            index.matches, RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].quote },
+            Set(RelatedPassageIndex.exploreRows(in: rows).map { rows[$0].quote })
+        )
     }
 
     func testSharedInstructionsDoNotAutomaticallyCrossSubjects() throws {
@@ -38,6 +41,64 @@ final class PassageTopicTests: XCTestCase {
                 heading: "Recording an orchestra", pin: pin, documents: documents, links: links)
             XCTAssertTrue(findings.manual.contains { $0.quote == stall })
             XCTAssertEqual(findings.suggested, [rehearsal])
+            XCTAssertEqual(findings.expanded, [rehearsal])
+        }
+    }
+
+    func testWiderSearchKeepsIndependentAnswersToTheSameQuestion() throws {
+        let retention = "Keep shipping records for seven years."
+        let edit = "Only supervisors can correct shipping records."
+        let results = try scan(
+            heading: "Shipping labels", pin: "How long do we keep shipping records and who can correct them?",
+            documents: ["records.md": "# Retention\n\n" + retention, "changes.md": "# Corrections\n\n" + edit])
+        XCTAssertEqual(results.expanded, [retention, edit])
+    }
+
+    func testSharedNounDoesNotEraseTheQualifierFromTheHeading() throws {
+        let bike = "Wait fifteen minutes for delivery by bicycle."
+        let store = "Wait until evening for delivery."
+        let results = try scan(
+            heading: "Delivery by bicycle", pin: "How long must I wait for delivery?",
+            documents: ["courier.md": "# Couriers\n\n" + bike, "store.md": "# Warehouse\n\n" + store])
+        XCTAssertTrue(results.manual.contains { $0.quote == store })
+        XCTAssertEqual(results.expanded, [bike])
+    }
+
+    func testWordCountAloneCannotEliminateACompetingRuleWithoutLanguageTools() throws {
+        let pin = passage(
+            "query.md",
+            "Les achats de logiciels doivent être validés par le responsable du service au-delà du plafond mensuel.",
+            reason: .selection)
+        var matches = [
+            passage(
+                "travel.md",
+                "Le responsable du service peut relever le plafond mensuel de la carte pour les achats de billets de train."
+            ),
+            passage("licenses.md", "Le plafond mensuel pour les licences logicielles est de 500 € par équipe."),
+        ]
+        let topic = PassageTopic(text: pin.quote, heading: "Dépenses informatiques")
+        try topic.rerank(&matches, task: false, useLanguageModels: false)
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: [pin] + matches).contains(2))
+    }
+
+    func testHeadingAdvantageCannotHideAConflictingRule() throws {
+        let first = "Set the export request timeout to 10 seconds."
+        let second = "Set the export request timeout to 20 seconds."
+        let results = try scan(
+            heading: "Export request", pin: "What is the export request timeout?",
+            documents: ["a.md": "# Export request\n\n" + first, "b.md": second])
+        XCTAssertEqual(results.expanded, [first, second])
+    }
+
+    func testAnIncidentalMatchRemainsInspectableEvenWhenLinked() throws {
+        let other = "Au début de la séance, posez le tunnel de la souris à droite du tapis."
+        for links in [[], ["note.md"]] {
+            let results = try scan(
+                heading: "Atelier de saisie au clavier",
+                pin: "Au début de la séance, vérifiez que le tapis de la souris est bien à droite du clavier.",
+                documents: ["note.md": "# Observation des rongeurs\n\n" + other], links: links)
+            XCTAssertTrue(results.manual.contains { $0.quote == other })
+            XCTAssertTrue(results.expanded.isEmpty)
         }
     }
 

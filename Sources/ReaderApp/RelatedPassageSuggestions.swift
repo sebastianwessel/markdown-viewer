@@ -27,7 +27,7 @@ extension RelatedPassageIndex {
             }
             shortlist.include(item, at: index)
         }
-        return shortlist.selected
+        return shortlist.finalSelection(in: rows)
     }
 
     /// The budget belongs to saved snapshots, not to the number of excerpts.
@@ -35,6 +35,7 @@ extension RelatedPassageIndex {
     private struct Shortlist {
         var selected = Set<Int>()
         var excluded: Int?
+        var historical = [Int]()
         var remaining: Int
         var texts: Set<String>
         var snapshots = [URL: Data]()
@@ -43,6 +44,13 @@ extension RelatedPassageIndex {
         init(pin: RelatedPassage) {
             remaining = AssistantProject.maxBytes - pin.bytes.count
             texts = [normalized(pin.quote)]
+        }
+
+        // A strong archived copy must not consume the text key or byte
+        // budget before a current match in the wider selection pass.
+        mutating func finalSelection(in rows: [RelatedPassage]) -> Set<Int> {
+            for i in historical { include(rows[i], at: i) }
+            return selected
         }
 
         mutating func include(_ item: RelatedPassage, at index: Int) {
@@ -66,14 +74,15 @@ extension RelatedPassageIndex {
     }
 
     private static func normalized(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Return indices only. Ranking never extends the pinned quote, checks a
     /// box, reads a file or sends a request. Manual selection stays independent.
     static func suggestedRows(in rows: [RelatedPassage]) -> Set<Int> {
         guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return [] }
-        return strongestRows(in: rows, pin: pin).selected
+        var shortlist = strongestRows(in: rows, pin: pin)
+        return shortlist.finalSelection(in: rows)
     }
 
     private static func strongestRows(in rows: [RelatedPassage], pin: RelatedPassage) -> Shortlist {
@@ -106,12 +115,14 @@ extension RelatedPassageIndex {
         var fallback: Int?
         for i in ranked {
             let item = rows[i]
-            guard item.url != pin.url, item.range.length > 0, item.score > 0 else { continue }
+            guard item.url != pin.url, item.range.length > 0, item.score > 0, item.scopeEvidence != .manual else {
+                continue
+            }
             // A direct link contributes five points. Require independent
             // support, except for one nearby link to a single body passage.
             // Keep that fallback behind any better evidence.
             switch item.reason {
-            case .selection, .ambiguous: continue
+            case .selection, .ambiguous, .context: continue
             case .linked, .backlink:
                 if item.score < 13 {
                     if links.count == 1, item.soleLinkedBody { fallback = i }
@@ -120,9 +131,10 @@ extension RelatedPassageIndex {
             case .possible: guard item.score >= 10 else { continue }
             case .semantic: guard item.score >= 9 else { continue }
             }
-            if supportsSelection(item) { result.include(item, at: i) }
+            guard supportsSelection(item) else { continue }
+            if item.isRetired { result.historical.append(i) } else { result.include(item, at: i) }
         }
-        if result.selected.isEmpty, let fallback, supportsSelection(rows[fallback]) {
+        if result.selected.isEmpty, result.historical.isEmpty, let fallback, supportsSelection(rows[fallback]) {
             result.include(rows[fallback], at: fallback)
         }
 
