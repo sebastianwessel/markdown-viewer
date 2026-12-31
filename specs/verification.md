@@ -25,6 +25,24 @@ A separate experimental greedy Apple classification call on each pair identified
 
 The coverage suite recorded 1,907 passes, 33 skips and zero failures. After final scope, checkbox and duration changes, all 76 targeted tests passed. Repeating local selection and Terra validation on both machines produced unchanged decisions. Swift formatting lint, workflow checks, the production build, archive and ad hoc signature checks passed. Launch Services opened the packaged app with Field Notes and showed a window.
 
+### Apple Intelligence prompt and comparison trials
+
+31 December 2026 · M1 Max · macOS 27.3.1 · same 48 pairs, both sources, English output. I followed [Apple’s prompting guidance](https://developer.apple.com/documentation/foundationmodels/prompting-an-on-device-foundation-model) to test shorter instructions, structured extraction and a separate comparison. These development cases reuse the study above. The original run used 475–555 input tokens of 4,096. There is no indication that these short inputs filled the window.
+
+| Approach | Conflicts identified | False alarms | Median |
+| --- | ---: | ---: | ---: |
+| Existing compact answer | 0/24 | 0/24 | 2.82 s |
+| Revised compact answer | 5/24 | 1/24 | 2.68 s |
+| Extract both claims, check applicability, classify in one guided call | 7/24 | 1/24 | 1.88 s |
+| Extract, then ask a fresh session if both claims can be true | 4/24 | 1/24 | 2.39 s |
+| Same follow-up with extracted claims reversed | 6/24 | 3/24 | 2.38 s |
+
+The revised prompt asked for every applicable source, explicit disagreement and both outcomes. It preserved citations to both sides in 16/24 conflicts, the same as before. Accepted replies fell from 45 to 42 of 48. Five described the actual conflict without inventing a winner. Two more mentioned a contradiction while misrepresenting a rule or declaring a winner. The model also confused different access rules for exhibitors and the public. Timings are descriptive single runs with concurrent builds.
+
+The last three rows measure classification only. Their times include extraction and exclude writing a final answer. The guided model extracted 14 kg and 18 kg correctly, then called them equivalent. A separate yes/no/unclear question with four unrelated examples changed its verdict on six pairs when the inputs were reversed. Requiring agreement in both orders retained three true alerts and one false alarm. Comparing the extracted statements with the app’s deterministic check produced exactly the same warnings as comparing the originals. None of these variants replaced the default or added a production model call.
+
+The compact response has no separate classification field. The advanced format uses a classification during validation, but the transcript displays the model’s prose. These measurements cannot isolate model capability from the task, schema and presentation. The M5 was not retested for these variants.
+
 ## Explore selection and citation checks
 
 31 December 2026 · MD-CONNECTED-REVIEW · macOS 27.3.1, Apple M1 Max, Swift 6.4.4 · baseline `0402b6a`
