@@ -490,6 +490,19 @@
             XCTAssertEqual(inspected, chat.assistant.project?.files.first?.excerpt)
         }
 
+        func testEchoWithoutAnotherSourceKeepsDraftAndSkipsExternalApprovalAndSend() async throws {
+            let (chat, _) = try await mount(checked: false)
+            let assistant = chat.assistant
+            let panel = assistant.panel
+            panel.question.string = pin
+            assistant.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+            try press(panel.submit)
+            XCTAssertTrue(panel.ready)
+            XCTAssertEqual(panel.status.stringValue, assistantString("evidence.unknown"))
+            XCTAssertEqual(panel.question.string, pin)
+            XCTAssertNil(assistant.lastExplorationTurn)
+        }
+
         func testFollowupWithholdsUnsupportedProseAndKeepsTheQuestionForRetry() async throws {
             let (chat, passage) = try await mount()
             let assistant = chat.assistant

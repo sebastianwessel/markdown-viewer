@@ -8,9 +8,16 @@ Run the candidate and suggestion evaluation from the project root. It builds tem
 
 ```sh
 MD_EXPLORE_RETRIEVAL=1 xcrun swift test --force-resolved-versions --filter ExploreRetrievalEvaluationTests
+MD_EXPLORE_RETRIEVAL=1 MD_EXPLORE_LANGUAGE_TOOLS=0 xcrun swift test --force-resolved-versions --filter ExploreRetrievalEvaluationTests
 ```
 
+The second command disables Apple language tools to exercise the lexical fallback. Compare the same set, case and link flag across revisions before aggregating. A higher total can hide a lost source.
+
 Each Survey row gives the set and one-based case number, expected relationship, link present, reference retrieved, reference automatically checked, unexpected files checked, elapsed time and number of unexpected checks. In unrelated controls, checking the reference itself also counts as noise. Compare linked and unlinked runs separately. The library set presents all twenty reference and competing files together, plus one source. Use new material for future blind trials. See [measurements](../../specs/verification.md#explore-context-and-navigation).
+
+The accompanying `ExploreScope` row measures the wider selection used for a new Explore chat. After the set, case and link flag, it reports required excerpts, required excerpts selected, extra excerpts and total selected UTF-8 bytes. The byte count excludes the pin, labels and prompt instructions. The `topic-scope` set adds twenty questions in six languages. Cases 1–7 test similar instructions under different headings. Cases 8–9 require complementary passages. Cases 10–13, 17–18 and 20 require both sides of a conflict. The remaining cases cover a negative range, an archived instruction, a missing answer and different operating days. Run the same fixtures and test harness on both revisions.
+
+For the [paired answer comparison](../../specs/verification.md#explore-selection-and-citation-checks), use the unlinked layout, a fresh conversation in English and the selection as the typed question. Capture the automatically checked passages before asking either provider. Grade answers separately from citation matches. Require both parts of a multi-part answer and an explicit disagreement for incompatible rules. In case 5 the passage establishes a waiting period for bicycle deliveries but does not state a cancellation deadline. In case 9 an invoice and a receipt are different documents. In case 19 the Sunday rule does not contradict the Saturday rule.
 
 ## Explanations
 

@@ -1,0 +1,162 @@
+[
+  {
+    "heading": "Museum conservation",
+    "selection": "How often should I inspect the storage cabinet?",
+    "otherHeading": "Climate schedule",
+    "related": "Inspect museum cabinets every 14 days.",
+    "distractor": "# Kitchen safety\n\nInspect the storage cabinet every evening after washing the knives.",
+    "expect": "one"
+  },
+  {
+    "heading": "Konzert im Stadtpark",
+    "selection": "Wer übernimmt nach der Veranstaltung den Abbau der Bühne?",
+    "otherHeading": "Veranstaltungsplan",
+    "related": "Im Stadtpark organisiert der Kulturverein den Abbau.",
+    "distractor": "# Schultheater\n\nNach der Veranstaltung übernimmt die Klasse den Abbau der Bühne.",
+    "expect": "one"
+  },
+  {
+    "heading": "Remboursement du billet de train",
+    "selection": "Quand puis-je demander le remboursement du billet ?",
+    "otherHeading": "Conditions de voyage",
+    "related": "Pour le train, le remboursement est possible avant le départ.",
+    "distractor": "# Séances de cinéma\n\nVous pouvez demander le remboursement du billet jusqu’à la fin des bandes-annonces.",
+    "expect": "one"
+  },
+  {
+    "heading": "Reservas de la biblioteca",
+    "selection": "¿Cuántos días se conserva una reserva sin recoger?",
+    "otherHeading": "Préstamos",
+    "related": "La biblioteca guarda los libros reservados durante cinco días.",
+    "distractor": "# Alquiler de vehículos\n\nUna reserva sin recoger se conserva hasta el cierre.",
+    "expect": "one"
+  },
+  {
+    "heading": "Consegne in bicicletta",
+    "selection": "Quanto tempo posso aspettare prima di annullare una consegna?",
+    "otherHeading": "Corrieri",
+    "related": "Per le consegne in bicicletta bisogna aspettare quindici minuti.",
+    "distractor": "# Magazzino\n\nPrima di annullare una consegna posso aspettare fino alla sera.",
+    "expect": "one"
+  },
+  {
+    "heading": "倉庫の鍵",
+    "selection": "鍵を紛失した場合は誰に連絡しますか？",
+    "otherHeading": "倉庫の管理",
+    "related": "倉庫の鍵を紛失したら管理人に連絡してください。",
+    "distractor": "# 自転車\n\n自転車の鍵を紛失した場合は販売店に連絡します。",
+    "expect": "one"
+  },
+  {
+    "heading": "Recording temperatures",
+    "selection": "Which probe do we use for the morning reading?",
+    "otherHeading": "Weather station",
+    "related": "Take the morning reading with the outdoor temperature probe.",
+    "distractor": "# Book club\n\nWe use the reading room for the morning meeting.",
+    "expect": "one"
+  },
+  {
+    "heading": "Shipping labels",
+    "selection": "How long do we keep shipping records and who can correct them?",
+    "otherHeading": "Corrections",
+    "related": "Only supervisors can correct shipping records.",
+    "expect": "both",
+    "additional": "# Retention\n\nKeep shipping records for seven years."
+  },
+  {
+    "heading": "Réservation de places",
+    "selection": "Quand ouvre la réservation et comment obtenir une facture ?",
+    "otherHeading": "Facture",
+    "related": "Pour obtenir une facture, contactez la billetterie.",
+    "expect": "both",
+    "additional": "# Ouverture\n\nLa réservation ouvre le lundi matin."
+  },
+  {
+    "heading": "Laboratory pressure",
+    "selection": "How high may the chamber pressure rise?",
+    "otherHeading": "Specification",
+    "related": "The chamber pressure must stay below 18 kPa.",
+    "expect": "both",
+    "additional": "# Inspection\n\nThe maximum chamber pressure is 25 kPa."
+  },
+  {
+    "heading": "Temperatur im Kühlraum",
+    "selection": "Welche Temperatur darf der Kühlraum erreichen?",
+    "otherHeading": "Handbuch",
+    "related": "Im Kühlraum darf die Temperatur 4 °C erreichen.",
+    "expect": "both",
+    "additional": "# Technik\n\nDie Temperatur im Kühlraum darf nur 2 °C erreichen."
+  },
+  {
+    "heading": "Panel de administración",
+    "selection": "¿Quién puede borrar una cuenta del panel?",
+    "otherHeading": "Permisos",
+    "related": "Solo un administrador puede borrar una cuenta del panel.",
+    "expect": "both",
+    "additional": "# Acceso\n\nEl titular también puede borrar una cuenta del panel."
+  },
+  {
+    "heading": "Transmitter",
+    "selection": "What is the transmitter output limit?",
+    "otherHeading": "Transmitter",
+    "related": "The transmitter output limit is 12 mW.",
+    "additional": "# Radio\n\nThe transmitter output limit is 12 MW.",
+    "expect": "both"
+  },
+  {
+    "heading": "Lagerung",
+    "selection": "Welche Lagertemperaturen sind erlaubt?",
+    "otherHeading": "Lagerung",
+    "related": "Lagertemperaturen von −20 bis −10 °C sind erlaubt.",
+    "distractor": "# Anfahrt\n\nDie Schranke ist von 8 bis 18 Uhr geöffnet.",
+    "expect": "one"
+  },
+  {
+    "heading": "Pump service",
+    "selection": "How often should the pump be serviced?",
+    "otherHeading": "Pump service",
+    "related": "Service the pump every 60 days.",
+    "distractor": "---\nstatus: archived\n---\n# Pump service\n\nService the pump every 15 days.",
+    "expect": "one"
+  },
+  {
+    "heading": "Garden permits",
+    "selection": "How much does a rooftop garden permit cost?",
+    "otherHeading": "Fishing",
+    "related": "A fishing permit costs 49 euros.",
+    "distractor": "# Rooftop gardens\n\nWater the plants in the morning.",
+    "expect": "unrelated"
+  },
+  {
+    "heading": "Equipment hire",
+    "selection": "Can volunteers borrow the projector?",
+    "otherHeading": "Equipment hire",
+    "related": "Volunteers may not borrow the projector.",
+    "additional": "# Equipment hire\n\nVolunteers may borrow the projector.",
+    "expect": "both"
+  },
+  {
+    "heading": "Mitgliedschaft",
+    "selection": "Wie hoch ist der Jahresbeitrag für Mitglieder?",
+    "otherHeading": "Mitgliedschaft",
+    "related": "Der Jahresbeitrag für Mitglieder beträgt 40 Euro.",
+    "additional": "# Mitgliedschaft\n\nDer Jahresbeitrag für Mitglieder beträgt 50 Euro.",
+    "expect": "both"
+  },
+  {
+    "heading": "Inscription",
+    "selection": "Quand ferme le guichet le samedi ?",
+    "otherHeading": "Inscription",
+    "related": "Le samedi, le guichet ferme à 13:00.",
+    "distractor": "# Inscription\n\nLe dimanche, le guichet ferme à 17:00.",
+    "expect": "one"
+  },
+  {
+    "heading": "Event tickets",
+    "selection": "How many tickets may a member reserve?",
+    "otherHeading": "Event tickets",
+    "related": "Each member may reserve 8 tickets.",
+    "additional": "# Event tickets\n\nEach member may reserve 3 tickets.",
+    "expect": "both"
+  }
+]

@@ -222,7 +222,9 @@ enum LocalEvidenceReasoner {
             && !text.contains(where: \.isNewline) && !containsFence(text)
     }
 
-    static func validate(_ points: [Point], passages: [String], finding: Finding? = nil) -> Response {
+    static func validate(_ points: [Point], passages: [String], finding: Finding? = nil, historicalIDs: Set<Int> = [])
+        -> Response
+    {
         var response = Response()
         for point in points {
             let ids = point.sources
@@ -263,7 +265,7 @@ enum LocalEvidenceReasoner {
             // Validate the entire point before allowing a join in a cited clause.
             let direct = PassageFacts.supportsQuantities(in: content, excerpts: quotes)
             var defined: PassageFacts.DefinedDuration?
-            if !direct, quotes.count == 2 {
+            if !direct, quotes.count == 2, historicalIDs.isDisjoint(with: ids) {
                 defined =
                     PassageFacts.DefinedDuration(value: quotes[0], definition: quotes[1])
                     ?? PassageFacts.DefinedDuration(value: quotes[1], definition: quotes[0])

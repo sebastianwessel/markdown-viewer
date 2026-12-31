@@ -58,3 +58,6 @@
 "selectionOnly" = "Ce passage seul";
 "restoreSources" = "Rétablir les sources";
 "reviewSource" = "Le Markdown contient plus que la sélection visible. Vérifiez la source avant de demander une explication.";
+"context" = "Contexte de la sélection";
+"retiredSource" = "Source historique";
+"manualContext" = "Ajoutez du contexte dans Sources.";

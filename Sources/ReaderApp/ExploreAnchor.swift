@@ -28,8 +28,16 @@ struct ExploreAnchor: Sendable {
         let text = source as NSString
         let line = text.lineRange(for: NSRange(location: selection.location, length: 0))
         guard NSMaxRange(selection) <= NSMaxRange(line) else { return selection }
-        let paragraph = text.substring(with: line)
-        let local = NSRange(location: selection.location - line.location, length: selection.length)
+        // A task marker is structure. Only consider plain prose after
+        // it, retaining the usual exclusions for links and table cells.
+        var paragraph = text.substring(with: line)
+        var offset = line.location
+        if let marker = paragraph.prefixMatch(of: #/\h*(?:[-+*]|[0-9]+[.)])\h+\[[ xX]\]\h+/#) {
+            offset += marker.0.utf16.count
+            guard selection.location >= offset else { return selection }
+            paragraph = String(paragraph[marker.range.upperBound...])
+        }
+        let local = NSRange(location: selection.location - offset, length: selection.length)
         guard !paragraph.contains(where: { "<>[]|".contains($0) }),
             !paragraph.drop(while: \.isWhitespace).hasPrefix("#"),
             let focus = Range(local, in: paragraph),
@@ -44,7 +52,7 @@ struct ExploreAnchor: Sendable {
         let excerpt = paragraph[sentence].trimmingCharacters(in: .whitespacesAndNewlines)
         guard let match = paragraph.range(of: excerpt, options: .literal, range: sentence) else { return selection }
         let range = NSRange(match, in: paragraph)
-        return NSRange(location: line.location + range.location, length: range.length)
+        return NSRange(location: offset + range.location, length: range.length)
     }
 
     fileprivate let position: PassagePosition

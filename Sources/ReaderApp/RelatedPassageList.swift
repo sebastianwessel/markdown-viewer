@@ -848,7 +848,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     private func sourceLabel(_ item: RelatedPassage, compact: Bool = false) -> String {
-        let path = compact ? item.url.lastPathComponent : relativePath(item.url)
+        var path = compact ? item.url.lastPathComponent : relativePath(item.url)
+        if item.isRetired { path += " · " + passageString("retiredSource") }
         guard repeatedFiles.contains(item.url), let line = item.sourceLine else { return path }
         return path + " · " + proposalReviewString("line", line)
     }
@@ -1105,7 +1106,13 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                     scope = String.localizedStringWithFormat(passageString("includedPassages"), selected.count + 1)
                 }
                 title = folder == nil && checkFolder != nil ? scope : passageString("sources") + " · " + scope
-                if historical { hint = passageString("historical") }
+                if historical {
+                    hint = passageString("historical")
+                } else if selected.isEmpty,
+                    rows.dropFirst().contains(where: { $0.url == rows.first?.url || $0.isRetired })
+                {
+                    hint = passageString("manualContext")
+                }
             }
         } else {
             title = passageString("backToChat")

@@ -5,7 +5,7 @@ import NaturalLanguage
 /// that two documents use the same setting, environment or policy.
 struct PassageFacts: Sendable {
     private static let durationUnit =
-        #"(?i:ns|[µμu]s|ms|s|sec(?:ond)?s?|milliseconds?|mins?|minutes?|h|hours?|days?|Sekunden?|Minuten?|secondes?|segundos?|secondi)"#
+        #"(?:ns|[µμu]s|ms|s|h|(?i:sec(?:ond)?s?|milliseconds?|mins?|minutes?|hours?|days?|Sekunden?|Minuten?|secondes?|segundos?|secondi))"#
 
     // Compare common duration units across language and abbreviation differences.
     // Unknown units remain outside numeric verification.
@@ -115,7 +115,7 @@ extension PassageFacts {
     // zone does not establish a unit for every other number on the line.
     static let quantity = try? NSRegularExpression(
         pattern:
-            #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|\#(durationJoin)(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
+            #"(?:([\p{Sc}])\h{0,3})?(\d{4}-\d{2}-\d{2}(?!\d)|[+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|\#(durationJoin)(毫秒|秒|分間|分钟|時間|小时|天|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|k[Bb]|[pnumµμkMGT]?(?:Wh|W|Hz|V|A|Pa|J|Ω|S|H)|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
     )
 
     // The second group holds the value. The other captures cover prefix
@@ -206,42 +206,93 @@ extension PassageFacts {
         return offset > 0
     }
 
+    /// Keep a range as one piece of evidence. A set of independent numbers
+    /// would also support reversed bounds or a range assembled across files.
+    private struct Amount {
+        var number: String
+        var unit: String
+
+        init(_ match: NSTextCheckingResult, in text: NSString) {
+            func capture(_ group: Int) -> String {
+                let range = match.range(at: group)
+                return range.location == NSNotFound ? "" : text.substring(with: range)
+            }
+            number = capture(2).map { character -> String in
+                if let digit = character.wholeNumberValue { return String(digit) }
+                return character == "−" ? "-" : String(character)
+            }.joined()
+            let prefix = capture(1)
+            let duration = capture(4)
+            if !capture(3).isEmpty {
+                unit = "%"
+            } else if !duration.isEmpty {
+                unit = durationSymbol(duration) ?? duration
+            } else {
+                unit = capture(5)
+            }
+            // Keep ambiguous grouping intact. A decimal currency amount may
+            // translate the decimal separator and move its currency symbol.
+            let symbol = prefix.isEmpty ? unit : prefix
+            if symbol.count == 1, symbol.unicodeScalars.first?.properties.generalCategory == .currencySymbol,
+                prefix.isEmpty || unit.isEmpty
+            {
+                unit = symbol
+                if number.wholeMatch(of: #/[+-]?[0-9]+[.,][0-9]{1,2}/#) != nil {
+                    number = number.replacingOccurrences(of: ",", with: ".")
+                }
+            } else if !prefix.isEmpty {
+                number = prefix + number
+            }
+        }
+
+        var key: String { number + unit }
+
+        func range(through end: Self) -> String {
+            let startUnit = unit.isEmpty ? end.unit : unit
+            let endUnit = end.unit.isEmpty ? unit : end.unit
+            return number + startUnit + "…" + end.number + endUnit
+        }
+    }
+
     private static func quantities(_ text: String) -> Set<String> {
         let normalized = measurementText(text)
         let source = normalized as NSString
         let matches = quantity?.matches(in: normalized, range: NSRange(0..<source.length)) ?? []
-        return Set(
-            matches.map { match in
-                func value(_ index: Int) -> String {
-                    let range = match.range(at: index)
-                    return range.location == NSNotFound ? "" : source.substring(with: range)
+        var keys = Set<String>()
+        var index = 0
+        while index < matches.count {
+            let first = matches[index]
+            let start = Amount(first, in: source)
+            index += 1
+            // Embedded numbers belong to identifiers (e.g. "set v2 to
+            // 30 s"). Don't interpret that instruction as an interval.
+            let offset = first.range.location
+            let attached =
+                offset > 0
+                && source.substring(with: NSRange((offset - 1)..<offset))
+                    .wholeMatch(of: #/[a-zA-Z_]/#) != nil
+            if !attached, index < matches.count {
+                let next = matches[index]
+                let separator = source.substring(with: NSRange(first.range.upperBound..<next.range.location))
+                // ICU consumes the hyphen of 10-20 as the second number's
+                // sign. In -5--2 the separator and the negative sign are separate.
+                let adjacentHyphen = separator.isEmpty && source.character(at: next.range.location) == 0x2D
+                guard
+                    adjacentHyphen
+                        || separator.wholeMatch(of: #/\h*(?:[-‐‑‒–—…〜～]|(?i:to|bis|à|hasta|até|至|到))\h*/#) != nil
+                else {
+                    keys.insert(start.key)
+                    continue
                 }
-                let number = value(2).map { character -> String in
-                    if let digit = character.wholeNumberValue { return String(digit) }
-                    if character == "−" { return "-" }
-                    return String(character)
-                }.joined()
-                let duration = value(4)
-                let unit: String
-                if !value(3).isEmpty {
-                    unit = "%"
-                } else if !duration.isEmpty {
-                    unit = durationSymbol(duration) ?? duration
-                } else {
-                    unit = value(5)
-                }
-                // Monetary amounts can change decimal punctuation and
-                // symbol position in translation. Never guess whether a
-                // three-digit group denotes thousands or a fraction.
-                let currency = value(1).isEmpty ? unit : value(1)
-                if currency.count == 1, currency.unicodeScalars.first?.properties.generalCategory == .currencySymbol,
-                    value(1).isEmpty || unit.isEmpty,
-                    number.wholeMatch(of: #/[+-]?[0-9]+[.,][0-9]{1,2}/#) != nil
-                {
-                    return currency + number.replacingOccurrences(of: ",", with: ".")
-                }
-                return value(1) + number + unit
-            })
+                var end = Amount(next, in: source)
+                if adjacentHyphen { end.number.removeFirst() }
+                keys.insert(start.range(through: end))
+                index += 1
+            } else {
+                keys.insert(start.key)
+            }
+        }
+        return keys
     }
 
     /// Never let a bare count in another passage corroborate an adjective.

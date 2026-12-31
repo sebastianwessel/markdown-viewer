@@ -1,5 +1,48 @@
 # Verification
 
+## Explore selection and citation checks
+
+31 December 2026 · MD-CONNECTED-REVIEW · macOS 27.3.1, Apple M1 Max, Swift 6.4.4 · baseline `0402b6a`
+
+Compared the local evaluation in `Tests/DiscoveryEvaluation/README.md` on main and this branch. Each question ran with and without a direct reference link. An exact selection includes every required quote and no extras. Bytes count selected supporting text before prompt formatting. The two sets overlap with development and are regression checks, not estimates of accuracy on a new knowledge base.
+
+| Measure | Main | Branch |
+| --- | ---: | ---: |
+| Existing 71 pairs, exact selections | 68/142 | 130/142 |
+| Required quotes included | 132/136 | 136/136 |
+| Extra quotes selected | 74 | 12 |
+| Supporting text | 29,837 B | 24,096 B |
+| New 20 pairs, exact selections | 20/40 | 37/40 |
+| Required quotes included | 49/56 | 56/56 |
+| Extra quotes selected | 17 | 3 |
+| Supporting text | 3,318 B | 2,750 B |
+| **All exact selections** | **88/182** | **167/182** |
+
+- The wider pass had restored candidates demoted for topic mismatches. Blanket exclusion also lost valid second answers. The retained change preserves separate task checks, coordinated questions and parallel subjects. Twelve extras remain across six original pairs. The new set still includes a linked fishing fee for a garden permit question and the Sunday rule for a Saturday question in both link conditions.
+- With language tools disabled on the same 182 checks, exact selections rose from 87 to 111, required passages from 180 to 189 of 192, and extra passages fell from 91 to 69. Three unlinked cases still missed a source (lenses 1, neighbours 7, topic-scope 15). An earlier change lost the French software budget in favour of a travel policy. The fallback now requires more than a word-count advantage before excluding a competing match. No individual check had fewer required quotes or more extras than main with the same language tools enabled or disabled.
+- In the separate 60-question KnowledgeEvaluation set, both revisions selected 66/66 required sources with no extras, covered 18/18 multi-passage questions and abstained on 12/12 negatives with and without Apple language tools. Single-run median and p95 search times were 25/152 ms before and 27/154 ms after, or 7/21 and 8/23 ms without language tools. Runs shared the machine with other checks. These timings do not establish a performance change.
+- A temporary 33-layout probe inspected the generated external prompt. Cases differing only by unit capitalization retained both quotes in 8/8 layouts, up from 0/8. All 12 number, duration and negation pairs remained distinct, and all four exact duplicates stayed collapsed. Ten constructed citation checks improved from 6/10 to 10/10. The four corrections concerned equivalent range spellings, a spurious negative endpoint and a power unit mismatch.
+
+### Live answers
+
+Used temporary XCTest adapters around the reader’s search, Apple evidence service, Codex CLI, citation validator and transcript. Compared the unlinked `topic-scope` cases 1–16 on both revisions, then checked 17–20 on the branch. Both providers received the same automatically selected supporting text on each revision. Apple removes the repeated question from its evidence. The external parser disallows citations to it. Case 16 had no evidence on the branch. Apple returned the local notice. A mounted test with a stub verified zero approvals and zero external sends with the draft intact.
+
+| Final branch, 19 questions with evidence | Apple Intelligence | Codex gpt-6.1-terra, low |
+| --- | ---: | ---: |
+| Answers with checked citations | 18 | 19 |
+| Exact quote matches, including repeated citations | 27/27 | 29/29 |
+| Explicit disagreements on seven conflicts | 0/7 | 7/7 |
+| Median response time | 2.41 s | 3.70 s |
+| Observed range | 1.77–3.39 s | 3.22–4.45 s |
+
+- Both models found the museum schedule and train refund policy after previously giving kitchen and cinema instructions. Main passed only the milliwatt rule. The branch passed both power limits. Terra flagged the discrepancy. Apple repeated both without explaining the conflict. Apple listed both alternatives on five conflicts and asserted one side on two, including permission to borrow equipment despite a cited prohibition. It also missed the Italian waiting time, translated an invoice as a receipt and returned no validated answer for the Saturday hours.
+- Earlier Terra trials exposed a translated word becoming a digit and source numbers appearing in prose. Both can fail quantity verification. Asked for consistent notation and IDs only inside markers. Kept strict validation. Rejected broader local prompt and comparison schema changes after false conflicts, missing alternatives and translation errors in these cases and twelve separate controls.
+- English output, fresh turns, one final observation per model and question. Medians exclude local no-evidence notices, search and UI time. Apple includes native generation and checking. Terra includes CLI startup. Initial runs and targeted retries informed development and are excluded from final counts. This was a provider comparison in the test harness. Check the installed app manually with VoiceOver and a narrow Sources list.
+
+### Build and regression checks
+
+The full coverage run passed 1,892 tests with 32 skips after moving the navigation test’s provider setup ahead of discovery. The last fallback and prompt adjustments landed during that run. Rebuilt and ran the affected suites on the final tree with local retrieval enabled. All 126 passed. Strict formatting on changed Swift files, workflow and localization checks, direct app build, release preparation, ZIP and ad hoc signature verification passed. Launch Services opened the packaged reader with Field Notes. Live answers were checked in the harness, not through the packaged UI.
+
 ## Atlas tour and reader documentation
 
 30 December 2026 · `docs/reader-guide.md` · `site/assets/rollout-review.mp4`

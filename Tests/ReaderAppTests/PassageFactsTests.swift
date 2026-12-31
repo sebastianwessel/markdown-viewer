@@ -83,3 +83,49 @@ final class PassageFactsTests: XCTestCase {
         XCTAssertEqual(PassageFacts.extract(prose + identifier), [identifier])
     }
 }
+
+extension PassageFactsTests {
+    func testOrderedRangesKeepBothSignsAndSharedUnit() {
+        func matches(_ claim: String, _ sources: String...) -> Bool {
+            PassageFacts.supportsQuantities(in: claim, excerpts: sources)
+        }
+        for interval in ["10-20 seconds", "10–20 s", "10 to 20 seconds", "10 bis 20 Sekunden", "10 s – 20 s"] {
+            XCTAssertTrue(matches("10–20 seconds", interval), interval)
+            XCTAssertTrue(matches(interval, "10-20 s"), interval)
+            XCTAssertFalse(matches("-20 seconds", interval), interval)
+            XCTAssertFalse(matches("20–10 seconds", interval), interval)
+            XCTAssertFalse(matches("10–20 ms", interval), interval)
+        }
+        XCTAssertFalse(matches("10–20 attempts", "10 attempts", "20 attempts"))
+        XCTAssertFalse(matches("10–20 attempts", "20–10 attempts"))
+        XCTAssertFalse(matches("-5 to 2 °C", "−5–−2 °C"))
+        XCTAssertTrue(matches("-5 to -2 °C", "−5–−2 °C"))
+        XCTAssertTrue(matches("-5 to -2 °C", "-5--2 °C"))
+        XCTAssertTrue(matches("8–12 €", "€8 to €12"))
+        XCTAssertTrue(matches("٣٠–٤٥ ثانية", "30-45 ثانية"))
+        XCTAssertTrue(matches("3 to 5 hours", "3–5 heures"))
+        XCTAssertFalse(matches("10 to 20 seconds", "10 ms to 20 s"))
+        XCTAssertFalse(matches("10–20 seconds", "10\n-20 seconds"))
+        XCTAssertTrue(matches("−20 seconds", "-20s"))
+        XCTAssertFalse(matches("20 seconds", "-20s"))
+        XCTAssertTrue(matches("2026-03-19", "Released on 2026-03-19"))
+        XCTAssertFalse(matches("2026 to 03", "Released on 2026-03-19"))
+        XCTAssertFalse(matches("-19", "Released on 2026-03-19"))
+        for setting in ["RATE_2", "timeout2", "v2"] {
+            let text = "Set \(setting) to 30 seconds."
+            XCTAssertTrue(matches("30 s", text))
+            XCTAssertFalse(matches("2–30 seconds", text))
+        }
+        XCTAssertFalse(matches("1000 seats", "1,000 seats"))
+    }
+
+    func testCaseSensitiveEngineeringUnits() {
+        for (lhs, rhs) in [
+            ("mW", "MW"), ("Mb", "MB"), ("kWh", "Wh"), ("kHz", "MHz"), ("mA", "A"), ("S", "s"), ("mS", "ms"),
+            ("H", "h"),
+        ] {
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "12 " + lhs, excerpts: ["12 " + rhs]), lhs)
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "12 " + lhs, excerpts: ["12" + lhs]), lhs)
+        }
+    }
+}

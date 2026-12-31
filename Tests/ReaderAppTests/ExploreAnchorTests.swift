@@ -19,6 +19,10 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertEqual(
             excerpt("Private. Set the request timeout to 30. Next.", "timeout to 30"),
             "Set the request timeout to 30.")
+        XCTAssertEqual(excerpt("- [ ] Set the limit to 30. Private.", "30"), "Set the limit to 30.")
+        XCTAssertEqual(excerpt("  2) [X] 🌿 Prüfe 20 Geräte.", "20"), "🌿 Prüfe 20 Geräte.")
+        XCTAssertEqual(excerpt("* [x] Open [this](secret) after 5 minutes.", "5"), "5")
+        XCTAssertEqual(excerpt("- [ ] Do not disclose.", "[ ]"), "[ ]")
         let longSentence = "受付は" + String(repeating: "別の窓口を経由してから、", count: 40) + "予約がある場合のみ可能です。"
         XCTAssertEqual(excerpt("前の文。" + longSentence + "次の文。", "受付"), longSentence)
         XCTAssertEqual(excerpt("See [private](hidden) first.", "private"), "private")
@@ -36,6 +40,132 @@ final class ExploreAnchorTests: XCTestCase {
             try Data(source.utf8).write(to: root.appendingPathComponent(file))
         }
         return root
+    }
+
+    private func explore(_ source: String, selection: String, guides: [String] = []) throws -> [RelatedPassage] {
+        var documents = ["question.md": source]
+        for (index, guide) in guides.enumerated() { documents["guide-\(index).md"] = guide }
+        let root = try project(documents)
+        let url = root.appendingPathComponent("question.md")
+        let range = (source as NSString).range(of: selection)
+        let index = try RelatedPassageIndex.scan(
+            root: root, document: url, source: source, focus: selection, focusRange: range,
+            includeAdditional: true, includeOrigin: true)
+        return [index.selection(in: url, range: range, text: selection, bytes: Data(source.utf8))] + index.matches
+    }
+
+    func testConflictingRulesSurviveFileOrderButCopiesStayCollapsed() throws {
+        for (question, left, right) in [
+            (
+                "What is the inverter output limit?", "The inverter output limit is 12 mW.",
+                "The inverter output limit is 12 MW."
+            ),
+            (
+                "What is the report attachment limit?", "The report attachment limit is 12 Mb.",
+                "The report attachment limit is 12 MB."
+            ),
+            (
+                "Must operators log the export request?", "Operators must log the export request.",
+                "Operators must not log the export request."
+            ),
+        ] {
+            for guides in [[left, right, left], [right, left, right], [left + "\n\n" + right]] {
+                let rows = try explore(question, selection: question, guides: guides)
+                let chosen = RelatedPassageIndex.exploreRows(in: rows).map { rows[$0].quote }
+                XCTAssertEqual(chosen.sorted(), [left, right].sorted())
+            }
+            let rows = try explore(left + "\n\n" + right, selection: left)
+            XCTAssertTrue(rows.dropFirst().contains { $0.quote == right })
+            XCTAssertTrue(RelatedPassageIndex.exploreRows(in: rows).isEmpty)
+        }
+    }
+
+    func testContextLabelsAreOptionalExactExcerptsAndRefreshWithTheSource() throws {
+        let source = "🧭\r\nMode | Delay | Private\r\n:--- | ---: | ---\r\n🌱 Seed \\| test | 9 | Secret\r\n"
+        let rows = try explore(source, selection: "9")
+        let labels = rows.filter { $0.reason == .context }
+        XCTAssertEqual(labels.map(\.quote), ["🌱 Seed \\| test", "Delay"])
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: rows).isEmpty)
+        let checked = [rows[0]] + labels
+        let excerpts = checked.map(AssistantPassage.init)
+        let selected = try XCTUnwrap(AssistantProject(passages: excerpts))
+        XCTAssertFalse(selected.source.contains("Secret"))
+        for (file, row) in zip(selected.files, checked) {
+            XCTAssertEqual((selected.source as NSString).substring(with: file.range), row.quote)
+            XCTAssertEqual((source as NSString).substring(with: row.range), row.quote)
+        }
+        try Data("Changed".utf8).write(to: rows[0].url)
+        XCTAssertNil(AssistantProject(passages: excerpts))
+
+        let longLabel = String(repeating: "冷却 ", count: 160) + "🌿"
+        let wide = try explore("Part | Delay\n---|---\n" + longLabel + " | 9", selection: "9")
+        XCTAssertEqual(wide.filter { $0.reason == .context }.map(\.quote), [longLabel, "Delay"])
+        let heading = try explore("## Wartezeit\n\n30 ms", selection: "30")
+        XCTAssertEqual(heading.filter { $0.reason == .context }.map(\.quote), ["## Wartezeit"])
+        let underlined = try explore("Delay\n=====\n\n15 s", selection: "15")
+        XCTAssertEqual(underlined.filter { $0.reason == .context }.map(\.quote), ["Delay"])
+        for text in ["A | B\nno table\nX | 9", "## [Title](hidden)\n\n9", "<!--\n## Hidden\n9\n-->"] {
+            XCTAssertFalse(try explore(text, selection: "9").contains { $0.reason == .context })
+        }
+    }
+
+    func testHistoricalLabelsSurviveQuestionRemovalWithoutSharingFrontMatter() throws {
+        let question = "What is the export timeout?"
+        let fact = "Set the export timeout to 20 seconds."
+        let header = "---\nsuperseded_by: private-target\n---\n\n"
+        let rows = try explore(header + question, selection: question, guides: [header + fact])
+        let old = try XCTUnwrap(rows.dropFirst().first { $0.quote == fact })
+        XCTAssertTrue(rows[0].isRetired && old.isRetired)
+        let excerpts = [rows[0], old].map(AssistantPassage.init)
+        let project = try XCTUnwrap(AssistantProject(passages: excerpts, includeSourceStatus: true))
+        XCTAssertEqual(project.files.map(\.isRetired), [true, true])
+        XCTAssertTrue(project.files.allSatisfy { !$0.snapshot && $0.current })
+        XCTAssertFalse(project.source.contains("private-target"))
+        XCTAssertFalse(try XCTUnwrap(AssistantProject(passages: [excerpts[0]])).source.contains("Historical"))
+        var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+        conversation.setContext(project.source, for: .project)
+        let prompt = conversation.prompt(
+            question, scope: .project, provider: .external(.codex), explainPassages: true, exploring: true)
+        XCTAssertTrue(prompt.contains("Historical source"))
+        XCTAssertTrue(prompt.contains(project.source))
+        let turn = AssistantTurn(
+            question: question, provider: .onDevice, scope: .project, project: project, replying: nil,
+            analyzing: false, focused: nil, exploring: true, requireCheckedEvidence: false)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+        XCTAssertEqual(context.input.passages, [fact])
+        XCTAssertTrue(context.input.history.contains("Historical sources"))
+        XCTAssertTrue(context.input.history.contains("S1"))
+        XCTAssertFalse(context.input.history.contains("S2"))
+    }
+
+    func testArchivedDefinitionCannotSupplyMissingUnitForCurrentInstruction() throws {
+        let value = "Set the settling interval to 17."
+        let definition = "The settling interval is measured in minutes."
+        for retired in [false, true] {
+            let header = retired ? "---\nstatus: archived\n---\n\n" : ""
+            let rows = try explore(value, selection: value, guides: [header + definition])
+            let rule = try XCTUnwrap(rows.first { $0.quote == definition })
+            let project = try XCTUnwrap(
+                AssistantProject(
+                    passages: [rows[0], rule].map(AssistantPassage.init), includeSourceStatus: true))
+            let answer = PassageAnswer("The settling interval is 17 minutes. [[cite:@1]] [[cite:@2]]", project: project)
+            XCTAssertEqual(answer == nil, retired)
+            XCTAssertNotNil(PassageAnswer("The unit is minutes. [[cite:@2]]", project: project))
+            var conversation = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+            conversation.setContext(project.source, for: .project)
+            let turn = AssistantTurn(
+                question: "How long is the settling interval?", provider: .onDevice, scope: .project, project: project,
+                replying: nil, analyzing: false, focused: nil, exploring: true, requireCheckedEvidence: false)
+            let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: conversation))
+            let response = LocalEvidenceReasoner.Response(points: [
+                .init(detail: "Interval", sources: [1, 2], answer: "The settling interval is 17 minutes.")
+            ])
+            if retired {
+                XCTAssertThrowsError(try context.render(response))
+            } else {
+                XCTAssertNoThrow(try context.render(response))
+            }
+        }
     }
 
     func testSupplementaryEvidenceDoesNotDisplacePrimaryResultsOrRepeatQuotes() throws {

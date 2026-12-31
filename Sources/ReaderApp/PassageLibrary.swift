@@ -105,6 +105,19 @@ struct PassageLibrary: Sendable {
             return values
         }
 
+        /// A document can be retired without naming an explicit status.
+        static func isHistorical(_ header: ReaderDocumentProperties?) -> Bool {
+            let fields = header?.items ?? []
+            let status = fields.first { $0.key?.lowercased() == "status" }?.value?.lowercased()
+            return ["archived", "historical", "obsolete", "retired", "superseded", "rejected"].contains(status ?? "")
+                || fields.contains {
+                    guard $0.key?.lowercased() == "superseded_by" else { return false }
+                    if !$0.children.isEmpty { return true }
+                    guard $0.kind == .string || $0.kind == .number, let value = $0.value else { return false }
+                    return value != "\"\"" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+        }
+
         init(file: URL, bytes: Data, source: String) throws {
             url = file
             self.bytes = bytes
@@ -112,15 +125,7 @@ struct PassageLibrary: Sendable {
             let header = diagram ? nil : ReaderDocumentProperties(markdown: source)
             let fields = header?.items ?? []
             status = fields.first { $0.key?.lowercased() == "status" }?.value?.lowercased()
-            // Keep historical pages searchable without treating them as current policy.
-            isRetired =
-                ["archived", "historical", "obsolete", "retired", "superseded", "rejected"].contains(status ?? "")
-                || fields.contains {
-                    guard $0.key?.lowercased() == "superseded_by" else { return false }
-                    if !$0.children.isEmpty { return true }
-                    guard $0.kind == .string || $0.kind == .number, let value = $0.value else { return false }
-                    return value != "\"\"" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
+            isRetired = Self.isHistorical(header)
             ruleScope = Self.scope(in: header)
             let keys = [
                 "status", "decision", "release", "version", "owner", "audience", "environment",

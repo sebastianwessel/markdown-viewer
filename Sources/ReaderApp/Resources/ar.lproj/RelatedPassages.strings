@@ -58,3 +58,6 @@
 "selectionOnly" = "هذا المقطع فقط";
 "restoreSources" = "استعادة المصادر";
 "reviewSource" = "يتضمن Markdown أكثر مما يظهر في التحديد. راجع المصدر قبل طلب الشرح.";
+"context" = "سياق التحديد";
+"retiredSource" = "مصدر تاريخي";
+"manualContext" = "يمكنك إضافة المزيد من السياق في المصادر.";

@@ -557,7 +557,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let source = conversation.contexts[.document],
             AssistantRelatedContext(document: sourceURL, source: source, root: root, included: [])
                 .accepts(passages.map(\.url), allowMermaid: true),
-            let selection = AssistantProject(passages: passages)
+            let selection = AssistantProject(passages: passages, includeSourceStatus: true)
         else { return false }
         project = selection
         useContext(selection.source, for: .project)
@@ -2299,6 +2299,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             return
         }
         #if !APP_STORE
+            // No possible citation means no useful external request. Keep
+            // the question in place so the reader can add another source.
+            if turn.exploring, !turn.requireCheckedEvidence, !turn.analyzing, turn.replying == nil,
+                turn.project?.evidenceRanges(excluding: turn.question).isEmpty == true
+            {
+                composer.notice = assistantString("evidence.unknown")
+                updateControls()
+                return
+            }
             guard let approval = sharingRequest, let permission else { return }
             let decision = consent.decision(for: approval)
             guard decision != .blocked else { return }

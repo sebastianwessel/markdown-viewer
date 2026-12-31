@@ -368,6 +368,12 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 
 **Where is this defined?** Open the Atlas folder and select just “timeout to 30” in [clarity.md](../Examples/Atlas/product/clarity.md). Choose **Explore** beside the selection. This asks your selected assistant for an explanation. **On This Mac** uses Apple Intelligence locally. If you chose an external assistant and see a sharing prompt, check the passages before choosing **Send Once**. Without an assistant you can still read the matches locally. Click **Compare passages** below the latest cited answer or open **Sources** to see the marked pages. For a single passage, look for **Show context**. The chat preview uses the checked sources or the definition behind a fix. Opening the pages from **Sources** lets you browse other matches locally without sending them.
 
+**When a number needs context.** In an open folder, selecting a few words in a plain checklist instruction includes the surrounding sentence. For a table value in a saved file, open **Sources** and check the row label or column heading you need. A number on its own under a heading can also offer that heading. These extra passages stay unchecked until you choose them.
+
+**When sources disagree.** Check the units and open the citations before editing. For example, `mW` and `MW` mean different things. Explore labels pages marked as archived or superseded in their document properties as **Historical source**. You can compare those passages with the current instructions. A citation confirms where the text was found. An assistant can cite two conflicting rules and still present one as settled. Verify which rule applies before accepting a change.
+
+If your typed question repeats the only selected passage, add another source under **Sources**. Explore keeps the question in place and skips sending it to an external provider until there’s evidence to cite.
+
 **Compare the marked words.** The blue stripe identifies the selected passage. Use the arrows beside the count or press ⌥⌘↑ or ⌥⌘↓ to step through all the marks, including the original selection. Several marks from the same version share one page.
 
 - Click a passage to bring it closer. Drag anywhere on the canvas to pan. With the canvas focused, use the arrow keys to move around, **+** and **−** to zoom, and **0** to fit all the pages.

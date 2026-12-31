@@ -1235,7 +1235,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                     self.failSearch(relatedString("changed"))
                     return
                 }
-                let excerpts = chosen.map { AssistantPassage(url: $0.url, bytes: $0.bytes, range: $0.range) }
+                let excerpts = chosen.map(AssistantPassage.init)
                 self.cancel()
                 owner.openAssistant(automatic: false)
                 guard owner.activeAssistant?.includePassages(excerpts) == true else {

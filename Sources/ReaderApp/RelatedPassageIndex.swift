@@ -2,7 +2,7 @@ import Foundation
 import ReaderRendering
 
 struct RelatedPassage: Sendable {
-    enum Reason: String, Sendable { case linked, backlink, possible, semantic, ambiguous, selection }
+    enum Reason: String, Sendable { case linked, backlink, possible, semantic, ambiguous, selection, context }
     let url: URL
     let bytes: Data
     let range: NSRange
@@ -15,6 +15,7 @@ struct RelatedPassage: Sendable {
     var sourceLine: Int? = nil
     var soleLinkedBody = false
     var supportsTask = true
+    var topicCorroborated = false
     enum ScopeEvidence: Sendable { case standard, complementary, manual }
     var scopeEvidence: ScopeEvidence = .standard
     var overlapsComment = false
@@ -77,7 +78,9 @@ struct RelatedPassageIndex: Sendable {
             // Preserve the fresh ranking and its scope checks when an
             // earlier folder result points to exactly the same evidence.
             let scored = matches.first { $0.url == item.url && $0.range == item.range && $0.bytes == item.bytes }
-            rows.append(scored ?? item)
+            var fresh = scored ?? item
+            fresh.isRetired = page.isRetired
+            rows.append(fresh)
         }
         guard !rows.isEmpty else { return self }
         let retained = matches.filter { !overlaps($0) }
@@ -97,7 +100,7 @@ struct RelatedPassageIndex: Sendable {
         let heading = origin?.heading(at: range.location)
         return RelatedPassage(
             url: document, bytes: bytes, range: range, quote: text, heading: heading,
-            metadata: origin?.metadata ?? "", reason: .selection, score: 0)
+            metadata: origin?.metadata ?? "", reason: .selection, score: 0, isRetired: origin?.isRetired ?? false)
     }
 
     /// The changed lines of both versions matter when an author removes a term.
@@ -349,6 +352,7 @@ struct RelatedPassageIndex: Sendable {
         // The controller enables this only on a saved, current selection.
         // Never displace cross-file evidence or auto-share neighboring text.
         if includeOrigin, !forAssistant, let range = focusRange, range.length > 0, Range(range, in: source) != nil {
+            let labels = try origin.contextLabels(for: range, in: source)
             var local = Candidate(page: origin, reason: .possible)
             let currentLine = (source as NSString).lineRange(for: range)
             for line in origin.lines {
@@ -360,7 +364,10 @@ struct RelatedPassageIndex: Sendable {
                 guard rank.matchesFocus, !rank.incidental, rank.score >= 10 else { continue }
                 local.remember(line, score: rank.score)
             }
-            matches += local.additionalMatches(graph: query.graph)
+            matches += local.additionalMatches(graph: query.graph).filter { item in
+                !labels.contains { NSIntersectionRange(item.range, $0.range).length > 0 }
+            }
+            matches.insert(contentsOf: labels, at: 0)
         }
         if let task {
             for i in matches.indices where matches[i].score > 0 {
@@ -404,7 +411,7 @@ struct RelatedPassageIndex: Sendable {
                 for i in matches.indices where matches[i].reason == .possible && matches[i].score > 0 {
                     try Task.checkCancellation()
                     let body = PassageQuery.Words(matches[i].quote)
-                    if terms.intersection(body.terms).count < 2,
+                    if terms.intersection(body.terms).count < 2, !matches[i].topicCorroborated,
                         query.topic?.hasReciprocalEvidence(in: matches[i]) != true
                     {
                         matches[i].supportsTask = false
@@ -525,6 +532,7 @@ struct RelatedPassageIndex: Sendable {
             var match = page.excerpt(line, reason: reason)
             match.score = supported ? max(1, total) : 0
             match.evidence = graph.connection(file: page.url, offset: line.range.location)?.literal
+            if incidental { match.scopeEvidence = .manual }
             match.soleLinkedBody =
                 !incidental && linkedNearPin && reason == .linked && !page.partial
                 && page.lines.allSatisfy { $0.range == line.range || $0.text.hasPrefix("#") }

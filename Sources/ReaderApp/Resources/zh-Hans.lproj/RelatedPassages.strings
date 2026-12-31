@@ -58,3 +58,6 @@
 "selectionOnly" = "仅此段落";
 "restoreSources" = "恢复来源";
 "reviewSource" = "Markdown 包含选区中未显示的内容。请先查看源文再请求解释。";
+"context" = "所选内容的上下文";
+"retiredSource" = "历史来源";
+"manualContext" = "可以在“来源”中添加更多上下文。";

@@ -58,3 +58,6 @@
 "selectionOnly" = "This passage only";
 "restoreSources" = "Restore sources";
 "reviewSource" = "The Markdown contains more than the selection shows. Check the source before choosing Explain.";
+"context" = "Selection context";
+"retiredSource" = "Historical source";
+"manualContext" = "You can add more context in Sources.";
