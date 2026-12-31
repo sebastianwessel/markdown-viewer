@@ -2,7 +2,7 @@
 
 Press **Space** in Finder to preview a Markdown file. In Markdown Viewer, press **⌘O** to open one page or its folder. Choose the folder if you want to search across files, check related instructions or collect comments across pages.
 
-This guide describes [0.5.0](releases/v0.5.0.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
+This guide describes [0.5.1](releases/v0.5.1.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
 
 ## Contents
 
@@ -16,7 +16,7 @@ This guide describes [0.5.0](releases/v0.5.0.md). Check **Markdown Viewer → Ab
 
 ## Install Markdown Viewer
 
-Markdown Viewer 0.5.0 requires an Apple silicon Mac running macOS 26 or later.
+Markdown Viewer 0.5.1 requires an Apple silicon Mac running macOS 26 or later.
 
 **Unsigned — Apple has not verified this app.** On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew install the same locally signed app. It has no Apple Developer ID signature or Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher.
 
@@ -1007,9 +1007,9 @@ These steps work without Git or an assistant. To go further, [analyze the page](
 
 ## Check for updates
 
-**Upgrading to 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
+**Upgrading from before 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
 
-**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
+**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.1 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
 
 ### Homebrew installations
 
