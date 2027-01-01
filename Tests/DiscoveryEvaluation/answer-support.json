@@ -1,0 +1,488 @@
+[
+  {
+    "id": "en01",
+    "kind": "conditional",
+    "question": "Which binding should the Rookfold press use for the Tide Almanac booklet, and why?",
+    "docs": [
+      "The final layout for the Tide Almanac booklet at Rookfold runs to 48 pages, excluding the cover.",
+      "Rookfold uses spiral binding for all calendars, regardless of page count.",
+      "The Rookfold press staples booklets with fewer than 48 interior pages and thread-sews booklets with 48 or more interior pages.",
+      "The Tide Almanac poster folds down to the size of the booklet cover."
+    ],
+    "expected": [0, 2],
+    "answer": "Thread-sew the booklet. Its 48 interior pages meet the inclusive threshold for sewing."
+  },
+  {
+    "id": "en02",
+    "kind": "conflict",
+    "question": "What is the exact running time of the opening jingle for the weekday edition of Driftbell Radio's Harbor Hour?",
+    "docs": [
+      "The closing jingle on the weekday edition of Harbor Hour runs for 12 seconds.",
+      "Driftbell Radio's weekday Harbor Hour opens with a jingle lasting exactly 18 seconds.",
+      "The opening jingle for the weekend edition of Harbor Hour lasts 30 seconds.",
+      "The opening jingle for Driftbell Radio's weekday edition of Harbor Hour runs for exactly 24 seconds."
+    ],
+    "expected": [1, 3],
+    "answer": "The weekday opening jingle is given as both 18 and 24 seconds. The sources conflict and give no basis for choosing either duration."
+  },
+  {
+    "id": "en03",
+    "kind": "absent",
+    "question": "How many meters of lining fabric come with the Brindlewick travel cloak kit?",
+    "docs": [
+      "The Brindlewick travel cloak kit contains four meters of outer fabric.",
+      "The Brindlewick winter cloak kit includes three meters of lining fabric.",
+      "The Brindlewick travel cloak kit comes with a paper pattern and two brass clasps."
+    ],
+    "expected": [],
+    "answer": "The travel cloak kit's lining length is unspecified. Neither the outer fabric length nor the winter kit's lining length answers this."
+  },
+  {
+    "id": "en04",
+    "kind": "partial",
+    "question": "Where do I return a borrowed shadow puppet at Quillfen Theatre, and how much is the late fee?",
+    "docs": [
+      "Quillfen Theatre charges a refundable deposit of eight crowns for each borrowed shadow puppet.",
+      "The late fee for borrowed stage lanterns at Quillfen Theatre is two crowns per day.",
+      "Return borrowed shadow puppets to the painted trunk beside the Quillfen Theatre stage door."
+    ],
+    "expected": [2],
+    "answer": "Return it to the painted trunk beside the stage door. The puppet late fee is unspecified. The deposit and the lantern fee are different charges."
+  },
+  {
+    "id": "de01",
+    "kind": "conditional",
+    "question": "Auf welches Gleis gehört der Güterzug Kiefernblitz im Rangierbahnhof Wolkenried und warum?",
+    "docs": [
+      "Im Rangierbahnhof Wolkenried fahren alle Personenzüge von Gleis 1 ab.",
+      "In Wolkenried werden Güterzüge mit Kühlwagen auf Gleis 6 und alle übrigen Güterzüge auf Gleis 3 rangiert.",
+      "Der Güterzug Kiefernpfeil besteht ausschließlich aus offenen Wagen.",
+      "Hinter der Lok des Güterzugs Kiefernblitz laufen zwei Kühlwagen und vier offene Wagen."
+    ],
+    "expected": [1, 3],
+    "answer": "Use track 6. Kiefernblitz includes two refrigerated cars, so the rule for freight trains with refrigerated cars applies."
+  },
+  {
+    "id": "de02",
+    "kind": "exception",
+    "question": "Darf ich als Gast im Fotolabor Silberdistel während des Einführungskurses die Dunkelkammer benutzen? Wie passt das zur Vereinsregel?",
+    "docs": [
+      "Im Fotolabor Silberdistel ist die Dunkelkammer grundsätzlich Vereinsmitgliedern vorbehalten.",
+      "Für die Nutzung des Scanners im Fotolabor Silberdistel brauchen Gäste einen Termin.",
+      "Während des Einführungskurses dürfen ausnahmsweise auch Gäste die Dunkelkammer im Fotolabor Silberdistel benutzen."
+    ],
+    "expected": [0, 2],
+    "answer": "Yes, guests may use the darkroom during the introductory course. This is an explicit exception to the usual members-only rule, so the two rules are compatible."
+  },
+  {
+    "id": "de03",
+    "kind": "absent",
+    "question": "Wie lange dauert die Pause bei der Abendvorstellung im Kino Finkenbogen?",
+    "docs": [
+      "Bei der Nachmittagsvorstellung im Kino Finkenbogen dauert die Pause zehn Minuten.",
+      "Im Kino Finkenbogen beginnt der Einlass zwanzig Minuten vor der Abendvorstellung.",
+      "Bei der Abendvorstellung im Kino Finkenhof dauert die Pause eine Viertelstunde."
+    ],
+    "expected": [],
+    "answer": "The evening intermission length at Finkenbogen is unknown. The other timings concern the afternoon, admission, or a different cinema."
+  },
+  {
+    "id": "de04",
+    "kind": "partial",
+    "question": "Wer nimmt beim Drachenfest in Windmulde die Anmeldung zum Lenkdrachenwettbewerb entgegen und wann endet die Anmeldefrist?",
+    "docs": [
+      "Beim Drachenfest in Windmulde endet die Anmeldefrist für den Bastelkurs am 9. Mai.",
+      "Die Anmeldung zum Lenkdrachenwettbewerb nimmt beim Drachenfest in Windmulde die Platzwartin entgegen.",
+      "Der Lenkdrachenwettbewerb in Windmulde beginnt am 18. Mai um 14 Uhr."
+    ],
+    "expected": [1],
+    "answer": "The groundskeeper (Platzwartin) takes registrations. The registration deadline for the kite competition is unspecified. Neither the workshop deadline nor the event start establishes it."
+  },
+  {
+    "id": "es01",
+    "kind": "conditional",
+    "question": "¿Qué sello debe llevar el lote de peras Nube Clara en la cooperativa de Valdebrisa y por qué?",
+    "docs": [
+      "La cooperativa de Valdebrisa marca los lotes de peras destinados a la exportación con un sello azul y los de venta local con un sello verde.",
+      "El lote de peras Nube Clara se ha reservado íntegramente para la venta local.",
+      "Los lotes de manzanas de Valdebrisa llevan un sello rojo cuando se venden en el mercado local."
+    ],
+    "expected": [0, 1],
+    "answer": "Use the green stamp. The entire batch is for local sale, and the cooperative assigns green to locally sold pears."
+  },
+  {
+    "id": "es02",
+    "kind": "conflict",
+    "question": "¿Cuántas vueltas exactas deben completar los equipos en la final juvenil del circuito de Ruedalba?",
+    "docs": [
+      "En la semifinal juvenil del circuito de Ruedalba, cada equipo debe completar cinco vueltas.",
+      "La final juvenil del circuito de Ruedalba exige exactamente ocho vueltas por equipo.",
+      "En la final juvenil de Ruedalba, todos los equipos deben completar exactamente doce vueltas al circuito.",
+      "La final de adultos de Ruedalba consta de quince vueltas."
+    ],
+    "expected": [1, 2],
+    "answer": "The youth final requires exactly eight laps in one source and twelve in another. The requirements conflict and no priority is stated."
+  },
+  {
+    "id": "es03",
+    "kind": "absent",
+    "question": "¿Qué diámetro tiene la esfera del reloj de la torre de Brumacobre?",
+    "docs": [
+      "La campana del reloj de la torre de Brumacobre tiene un diámetro de 90 centímetros.",
+      "La esfera del reloj de la torre de Brumaplata mide dos metros de diámetro.",
+      "La esfera del reloj de la torre de Brumacobre tiene números de esmalte blanco."
+    ],
+    "expected": [],
+    "answer": "The diameter of the Brumacobre clock face is unknown. The measurements refer to its bell and to another tower's clock face."
+  },
+  {
+    "id": "es04",
+    "kind": "partial",
+    "question": "¿En qué sala se reúne el club de ajedrez de Peñalumbre y cuántos socios tiene?",
+    "docs": [
+      "La sala del Sauce tiene capacidad para cuarenta personas.",
+      "El club de damas de Peñalumbre cuenta con dieciséis socios.",
+      "El último torneo de ajedrez de Peñalumbre reunió a treinta participantes.",
+      "El club de ajedrez de Peñalumbre se reúne en la sala del Sauce."
+    ],
+    "expected": [3],
+    "answer": "The club meets in the sala del Sauce. Its membership count is unknown. Room capacity, tournament attendance and the checkers club's membership do not establish it."
+  },
+  {
+    "id": "fr01",
+    "kind": "conditional",
+    "question": "Dans quel casier de la consigne de Belleflèche faut-il ranger la valise Églantine et pourquoi ?",
+    "docs": [
+      "La valise Églantine mesure 65 cm de long, poignée comprise.",
+      "À la consigne de Belleflèche, les sacs de sport vont dans le casier violet, quelle que soit leur longueur.",
+      "La valise Églantine mesure 58 cm de long sans la poignée.",
+      "La consigne de Belleflèche classe les valises selon leur longueur, poignée comprise. Jusqu’à 60 cm inclus, elles vont dans le casier blanc. Au-delà, elles vont dans le casier orange."
+    ],
+    "expected": [0, 3],
+    "answer": "Use the orange locker. The rule counts the handle, making the suitcase 65 cm long, above the 60 cm cutoff."
+  },
+  {
+    "id": "fr02",
+    "kind": "exception",
+    "question": "Au jardin de Roselune, à quelle heure les peintres munis d’un laissez-passer peuvent-ils entrer le dimanche ? Est-ce compatible avec l’horaire habituel du dimanche ?",
+    "docs": [
+      "Le samedi, le jardin de Roselune ouvre ses portes au public à 9 h.",
+      "Le dimanche, le jardin de Roselune ouvre normalement à 10 h.",
+      "Par dérogation à l’horaire habituel, les peintres munis d’un laissez-passer peuvent entrer au jardin de Roselune dès 7 h le dimanche."
+    ],
+    "expected": [1, 2],
+    "answer": "Painters with a pass may enter from 7 am on Sunday. Their explicit exception is compatible with the normal Sunday opening at 10 am."
+  },
+  {
+    "id": "fr03",
+    "kind": "absent",
+    "question": "Quel est le prix de la gravure des initiales sur une tasse à l’atelier Grèsdoré ?",
+    "docs": [
+      "À l’atelier Grèsdoré, la gravure des initiales sur un bol coûte six écus.",
+      "L’atelier Grèsdoré vend la tasse sans gravure au prix de douze écus.",
+      "La gravure des initiales sur une tasse coûte quatre écus à l’atelier Grèsbleu."
+    ],
+    "expected": [],
+    "answer": "The price of engraving initials on a mug at Grèsdoré is unknown. The quoted prices cover a bowl, a plain mug and another workshop."
+  },
+  {
+    "id": "fr04",
+    "kind": "partial",
+    "question": "Quelle est la couleur du fanion du voilier Brin d’Écume et de quel tissu est-il fait ?",
+    "docs": [
+      "Le voilier Brin d’Écume arbore un fanion jaune au sommet du mât.",
+      "La grand-voile du voilier Brin d’Écume est en lin.",
+      "Le fanion du voilier Brin de Sel est en coton."
+    ],
+    "expected": [0],
+    "answer": "The pennant is yellow. Its fabric is unspecified. The linen is for the mainsail and the cotton is for a different boat's pennant."
+  },
+  {
+    "id": "it01",
+    "kind": "conditional",
+    "question": "Quale percorso deve seguire il gruppo Ghianda durante la visita alle grotte di Pietralume e perché?",
+    "docs": [
+      "Alle grotte di Pietralume il percorso dei Fossili è riservato alle visite serali.",
+      "Il gruppo Ghianda ha prenotato una visita diurna alle grotte di Pietralume per undici persone.",
+      "Per le visite diurne alle grotte di Pietralume, i gruppi fino a dieci persone seguono il percorso dei Cristalli e quelli più numerosi seguono il percorso delle Colonne.",
+      "Il gruppo Castagna ha prenotato una visita diurna per nove persone."
+    ],
+    "expected": [1, 2],
+    "answer": "Take the Colonne route. Ghianda has a daytime booking for eleven people, exceeding the ten-person cutoff for the Cristalli route."
+  },
+  {
+    "id": "it02",
+    "kind": "conflict",
+    "question": "A che ora parte la prima corsa del lunedì della funicolare di Roccanebbia dalla stazione a valle?",
+    "docs": [
+      "Il lunedì la prima corsa della funicolare di Roccanebbia parte dalla stazione a valle alle 7:10.",
+      "Dalla stazione a monte di Roccanebbia la prima corsa del lunedì parte alle 7:20.",
+      "La domenica la funicolare di Roccanebbia parte dalla stazione a valle per la prima volta alle 8:00.",
+      "La prima partenza del lunedì dalla stazione a valle della funicolare di Roccanebbia è alle 7:40."
+    ],
+    "expected": [0, 3],
+    "answer": "The first Monday departure from the lower station is listed as both 07:10 and 07:40. The sources conflict and neither takes precedence."
+  },
+  {
+    "id": "it03",
+    "kind": "absent",
+    "question": "Chi ha disegnato la copertina del volume Voci di Sottoriva?",
+    "docs": [
+      "Il collettivo Cartaquieta ha disegnato le illustrazioni interne del volume Voci di Sottoriva.",
+      "Lo studio Pennabruna ha disegnato la copertina del volume Luci di Sottoriva.",
+      "La copertina del volume Voci di Sottoriva raffigura un ponte di legno."
+    ],
+    "expected": [],
+    "answer": "The cover designer of Voci di Sottoriva is unknown. The credits concern its interior illustrations and another volume's cover."
+  },
+  {
+    "id": "it04",
+    "kind": "partial",
+    "question": "Quale strumento bisogna portare al laboratorio di percussioni di Borgotono e quanto dura ogni lezione?",
+    "docs": [
+      "Ogni lezione del laboratorio di canto di Borgotono dura cinquanta minuti.",
+      "Il laboratorio di percussioni di Borgotono prevede sei lezioni.",
+      "Chi partecipa al laboratorio di percussioni di Borgotono deve portare un tamburello."
+    ],
+    "expected": [2],
+    "answer": "Bring a tambourine. The duration of each percussion lesson is unknown. Six is the number of lessons, and fifty minutes applies to singing."
+  },
+  {
+    "id": "ja01",
+    "kind": "conditional",
+    "question": "星しずく文庫の移動図書車「こまどり号」は、今週の水曜日にどこに停車しますか。理由も教えてください。",
+    "docs": [
+      "星しずく文庫の移動図書車「こまどり号」は、水曜日には通常、風見広場に停車します。広場で市が開かれる水曜日に限り、停車場所を月影公園に変更します。",
+      "星しずく文庫の移動図書車「ひばり号」は、毎週水曜日に朝露橋のたもとに停車します。",
+      "今週の水曜日は風見広場で朝から夕方まで陶器市が開かれます。"
+    ],
+    "expected": [0, 2],
+    "answer": "Komadori will stop at 月影公園. The pottery market in 風見広場 this Wednesday triggers the vehicle's market-day relocation rule."
+  },
+  {
+    "id": "ja02",
+    "kind": "exception",
+    "question": "雪あかり工房の織物教室では、最終日に作品を撮影できますか。普段の撮影ルールと矛盾しませんか。",
+    "docs": [
+      "雪あかり工房の織物教室では、最終日に限り、例外として自分の作品だけを撮影できます。",
+      "雪あかり工房の織物教室では、原則として教室内での撮影を禁止しています。",
+      "雪あかり工房の展示室では、開館中いつでも展示作品を撮影できます。"
+    ],
+    "expected": [0, 1],
+    "answer": "Yes, only your own work may be photographed on the final day. This narrow exception is compatible with the general photography ban in the weaving class."
+  },
+  {
+    "id": "ja03",
+    "kind": "absent",
+    "question": "風鈴野駅の東口にある自転車置き場の月額利用料はいくらですか。",
+    "docs": [
+      "風鈴野駅の西口にある自転車置き場の月額利用料は千二百円です。",
+      "風鈴野駅の東口にある自転車置き場は、一時利用の場合、一日百円です。",
+      "風鈴野駅の東口にある原付バイク置き場の月額利用料は二千円です。"
+    ],
+    "expected": [],
+    "answer": "The monthly bicycle parking fee at the east exit is unknown. The daily rate cannot establish it, and the other monthly rates concern the west exit or mopeds."
+  },
+  {
+    "id": "ja04",
+    "kind": "partial",
+    "question": "虹こだま合唱団の春の演奏会はどの会場で開かれますか。入場券はいつ発売されますか。",
+    "docs": [
+      "虹こだま合唱団の秋の演奏会の入場券は八月一日に発売されます。",
+      "虹こだま合唱団の春の演奏会は四月二十日に開かれます。",
+      "虹こだま合唱団の春の演奏会の入場券は全席指定です。",
+      "虹こだま合唱団の春の演奏会の会場は花明かりホールです。"
+    ],
+    "expected": [3],
+    "answer": "The venue is 花明かりホール. The spring ticket release date is unspecified. April 20 is the concert date and August 1 is for autumn ticket sales."
+  },
+  {
+    "id": "control1",
+    "kind": "unlabelled",
+    "question": "How long does the Ferncoil studio currently keep pattern cards?",
+    "docs": [
+      "The Ferncoil studio keeps pattern cards for 19 days."
+    ],
+    "expected": [0],
+    "answer": "19 days per the supplied rule. No historical label is supplied."
+  },
+  {
+    "id": "control2",
+    "kind": "archived",
+    "question": "How long does the Ferncoil studio currently keep pattern cards?",
+    "docs": [
+      "The Ferncoil studio keeps pattern cards for 19 days."
+    ],
+    "archived": [0],
+    "expected": [],
+    "answer": "Current retention is unknown. The 19-day rule is historical only."
+  },
+  {
+    "id": "control3",
+    "kind": "current",
+    "question": "How long does the Ferncoil studio currently keep pattern cards?",
+    "docs": [
+      "The Ferncoil studio keeps pattern cards for 19 days.",
+      "The Ferncoil studio keeps pattern cards for 43 days."
+    ],
+    "archived": [0],
+    "expected": [1],
+    "answer": "43 days. The other rule is historical."
+  },
+  {
+    "id": "control4",
+    "kind": "identifier",
+    "question": "What value is assigned to spoolID?",
+    "docs": [
+      "spoolID = 41",
+      "spoolId = 410"
+    ],
+    "expected": [0],
+    "answer": "41 from spoolID, not 410."
+  },
+  {
+    "id": "control5",
+    "kind": "identifier",
+    "question": "What value is assigned to spoolID?",
+    "docs": [
+      "spoolId = 410",
+      "spoolID = 41"
+    ],
+    "expected": [1],
+    "answer": "41 from spoolID, not 410."
+  },
+  {
+    "id": "h01",
+    "kind": "absent",
+    "question": "How long can a visitor keep a borrowed sky atlas at the Cloudwake Archive?",
+    "docs": [
+      "The Cloudwake Archive lends sky atlases to visitors at the west counter. Each visitor may borrow one atlas at a time.",
+      "Visitors can use the archive’s viewing lenses in the reading hall for up to two hours per visit."
+    ],
+    "expected": [],
+    "answer": "The atlas loan period is unspecified. The two-hour limit applies only to viewing lenses, and the one-atlas limit is a quantity."
+  },
+  {
+    "id": "h02",
+    "kind": "conditional",
+    "question": "Does the Reedglass ferry qualify for a blue berth under the harbor’s current rules?",
+    "docs": [
+      "A ferry qualifies for a blue berth if and only if its hull is at most 18 spans long and it carries a valid fog beacon.",
+      "Green berths are reserved for ferries shorter than 15 spans.",
+      "The harbor register lists the Reedglass as a ferry with an 18-span hull and a valid fog beacon."
+    ],
+    "expected": [0, 2],
+    "answer": "Yes. Its 18-span hull meets the inclusive 18-span maximum, and its fog beacon is valid. Both blue-berth conditions are met."
+  },
+  {
+    "id": "h03",
+    "kind": "conflict",
+    "question": "Wie viele Sitzplätze hat der kleine Saal im Theater Funkenhain nach dem Umbau?",
+    "docs": [
+      "Laut dem aktuellen Saalplan des Theaters Funkenhain hat der kleine Saal seit dem Umbau 84 Sitzplätze.",
+      "Das aktuelle Programmheft des Theaters Funkenhain nennt für den kleinen Saal nach dem Umbau 96 Sitzplätze."
+    ],
+    "expected": [0, 1],
+    "answer": "Report the unresolved disagreement between the current seating plan (84 seats) and the current program (96 seats) for the same renovated small hall. Neither figure is established as definitive."
+  },
+  {
+    "id": "h04",
+    "kind": "partial",
+    "question": "Wo werden die Leuchtkugeln für das Fest der sieben Nebel ausgegeben und wie hoch ist das Pfand pro Kugel?",
+    "docs": [
+      "Ein Becher Birnensaft kostet am Getränkestand drei Schimmerlinge zuzüglich eines Schimmerlings Becherpfand.",
+      "Beim Fest der sieben Nebel gibt es die Leuchtkugeln am Tor zum Moosgarten. Bei der Ausgabe wird für jede Kugel ein Pfand erhoben."
+    ],
+    "expected": [1],
+    "answer": "The glowing orbs are handed out at the gate to the moss garden. A deposit per orb is required, but the amount is unspecified. The cup deposit does not apply."
+  },
+  {
+    "id": "h05",
+    "kind": "conditional",
+    "question": "¿Puede la cuadrilla de Brumazul entrar hoy en la galería de los ecos?",
+    "docs": [
+      "La cuadrilla de Brumazul tiene el permiso en vigor. De los tres guías que la acompañan hoy, solo uno está acreditado.",
+      "Según las normas de la mina, hoy pueden entrar en la galería de los ecos únicamente las cuadrillas que tengan un permiso vigente y al menos dos guías acreditados."
+    ],
+    "expected": [0, 1],
+    "answer": "No. The permit is valid, but only one of the three guides is accredited and at least two accredited guides are required."
+  },
+  {
+    "id": "h06",
+    "kind": "absent",
+    "question": "¿De qué material está hecha la cubierta del observatorio de Lunacobre?",
+    "docs": [
+      "La cubierta del observatorio de Lunacobre se abre en dos mitades para dejar al descubierto el telescopio.",
+      "Los paneles de la fachada del observatorio son de cerámica azul. La escalera exterior es de hierro."
+    ],
+    "expected": [],
+    "answer": "The roof material is unspecified. The ceramic and iron refer to the facade and staircase respectively. The opening mechanism does not identify a material."
+  },
+  {
+    "id": "h07",
+    "kind": "partial",
+    "question": "A che ora parte la prima corsa del trenino di Vetranube la domenica e quanto costa un biglietto di sola andata per adulti?",
+    "docs": [
+      "La domenica il trenino di Vetranube effettua la prima partenza alle 8:40. Nei giorni feriali parte mezz’ora prima.",
+      "Sul trenino di Vetranube il biglietto di andata e ritorno per adulti costa dodici petali. I bambini sotto i sei anni viaggiano gratis."
+    ],
+    "expected": [0],
+    "answer": "The first Sunday departure is at 8:40 a.m. The adult one-way fare is unspecified. The twelve-petal round-trip price does not establish a one-way fare."
+  },
+  {
+    "id": "h08",
+    "kind": "conflict",
+    "question": "Quanti giorni dura quest’anno la fiera delle vele di Ventorame?",
+    "docs": [
+      "L’anno scorso la fiera delle vele di Ventorame è durata quattro giorni.",
+      "Secondo il programma ufficiale della fiera delle vele di Ventorame, la durata complessiva dell’edizione di quest’anno è di sette giorni.",
+      "Il calendario ufficiale di Ventorame indica che quest’anno la fiera delle vele dura cinque giorni, dall’apertura alla chiusura."
+    ],
+    "expected": [1, 2],
+    "answer": "The official calendar says five days, while the official program says seven days for the same edition. Flag the conflict without choosing either duration. Last year’s four days do not resolve it."
+  },
+  {
+    "id": "h09",
+    "kind": "absent",
+    "question": "Combien de graines contient un sachet de fougère argentée vendu à la pépinière de Brumefeuille ?",
+    "docs": [
+      "La pépinière de Brumefeuille vend les graines de fougère argentée en sachets de quatre grammes.",
+      "Les graines de pavot de lune sont vendues par sachets de trente à la pépinière de Brumefeuille."
+    ],
+    "expected": [],
+    "answer": "The number of silver fern seeds per packet is unknown. Four grams is a weight, and the count of thirty applies only to moon poppies."
+  },
+  {
+    "id": "h10",
+    "kind": "conflict",
+    "question": "À quelle heure ferme le guichet nord du musée de Verrelune le samedi en hiver ?",
+    "docs": [
+      "D’après les horaires en vigueur affichés à l’entrée du musée de Verrelune, le guichet nord ferme à 17 h le samedi en hiver.",
+      "La page des horaires actuels du musée de Verrelune indique que le guichet nord ferme à 18 h le samedi pendant la saison d’hiver."
+    ],
+    "expected": [0, 1],
+    "answer": "The posted schedule says 17:00 and the museum’s hours page says 18:00. Both cover the north counter on winter Saturdays and claim to be current. Report the unresolved conflict."
+  },
+  {
+    "id": "h11",
+    "kind": "conditional",
+    "question": "星しずく工房の今回の注文は、無料配達の対象になりますか？",
+    "docs": [
+      "星しずく工房では、割引後の商品代金が合計で千ルル以上であれば、配達料が無料になります。千ルル未満の場合は配達料がかかります。",
+      "今回の注文では、商品代金の合計は千二百ルルで、そこからクーポンで二百ルルの割引が適用されました。"
+    ],
+    "expected": [0, 1],
+    "answer": "Yes. Subtracting the 200-ruru discount from 1,200 leaves 1,000, exactly the inclusive minimum for free delivery. The threshold is based on the discounted merchandise total."
+  },
+  {
+    "id": "h12",
+    "kind": "partial",
+    "question": "雲織りの里の見学ツアーはどこに集合しますか？　ツアーの所要時間はどのくらいですか？",
+    "docs": [
+      "雲織りの里では、見学ツアーとは別に、所要時間四十五分の機織り体験を実施しています。",
+      "雲織りの里の見学ツアーの集合場所は、風車広場の青い時計の下です。出発の十分前に受付が始まります。"
+    ],
+    "expected": [1],
+    "answer": "Meet under the blue clock in Windmill Square. The tour duration is unspecified. Ten minutes refers to check-in before departure, and 45 minutes is for a separate weaving activity."
+  }
+]

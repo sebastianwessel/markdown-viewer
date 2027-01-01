@@ -43,45 +43,34 @@ enum RemoteImageLoader {
         }
     }
 
-    /// The App Store edition never creates a network session.
     static func session() -> URLSession? {
-        #if APP_STORE
-            return nil
-        #else
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 15
-            configuration.timeoutIntervalForResource = 30
-            configuration.httpShouldSetCookies = false
-            configuration.httpCookieStorage = nil
-            configuration.urlCredentialStorage = nil
-            configuration.urlCache = nil
-            return URLSession(configuration: configuration, delegate: ImageRedirects(), delegateQueue: nil)
-        #endif
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 30
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: ImageRedirects(), delegateQueue: nil)
     }
 
     static func load(_ url: URL, in session: URLSession?) async -> NSImage? {
-        #if APP_STORE
-            // Keep the accessible alternative text in both the sandboxed reader
-            // and its Quick Look extension without creating a network session.
-            return nil
-        #else
-            guard let session, allows(url) else { return nil }
-            do {
-                let (bytes, response) = try await session.bytes(from: url)
-                guard accepts(response) else { return nil }
-                var data = Data()
-                if response.expectedContentLength > 0 {
-                    data.reserveCapacity(Int(response.expectedContentLength))
-                }
-                for try await byte in bytes {
-                    guard !Task.isCancelled, data.count < maximumBytes else { return nil }
-                    data.append(byte)
-                }
-                return ReaderImage.decode(data)
-            } catch {
-                return nil
+        guard let session, allows(url) else { return nil }
+        do {
+            let (bytes, response) = try await session.bytes(from: url)
+            guard accepts(response) else { return nil }
+            var data = Data()
+            if response.expectedContentLength > 0 {
+                data.reserveCapacity(Int(response.expectedContentLength))
             }
-        #endif
+            for try await byte in bytes {
+                guard !Task.isCancelled, data.count < maximumBytes else { return nil }
+                data.append(byte)
+            }
+            return ReaderImage.decode(data)
+        } catch {
+            return nil
+        }
     }
 
     /// Apply the same rule to the first URL and every hop. This checks URL

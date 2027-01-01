@@ -58,42 +58,40 @@ final class AssistantRelatedTests: XCTestCase {
         XCTAssertFalse(related.add([settings]))
     }
 
-    #if !APP_STORE
-        func testLinkClickRejectsNewIgnoreRuleOrNestedCheckoutWithoutChangingDropScope() async throws {
-            _ = NSApplication.shared
-            for ignore in [true, false] {
-                let context = try sample("[policy](../ops/rule.md)")
-                let file = context.root.appendingPathComponent("ops/rule.md")
-                let folder = file.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-                try Data("Policy".utf8).write(to: file)
-                _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
-                let inventory = try AssistantProjectSearch.inventory(context.root, limitingTo: [file])
-                XCTAssertEqual(inventory, [file.standardizedFileURL.path])
-                let row = AssistantRelatedFiles(frame: .zero)
-                row.onInclude = { _, _ in
-                    XCTFail("No longer eligible")
-                    return false
-                }
-                row.update(
-                    document: context.document, source: context.source, root: context.root, included: context.included,
-                    enabled: true)
-                for _ in 0..<300 where row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-                XCTAssertEqual(row.options, [file])
-                if ignore {
-                    try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
-                } else {
-                    _ = try GitInspection().run(["init", "--quiet", "--template="], in: folder)
-                }
-                try XCTUnwrap(row.arrangedSubviews.first as? NSButton).performClick(nil)
-                for _ in 0..<300 where !row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-                XCTAssertTrue(row.options.isEmpty)
-                XCTAssertTrue(row.accepts([file]))
-                let refreshed = await context.suggestions()
-                XCTAssertTrue(refreshed.isEmpty)
+    func testLinkClickRejectsNewIgnoreRuleOrNestedCheckoutWithoutChangingDropScope() async throws {
+        _ = NSApplication.shared
+        for ignore in [true, false] {
+            let context = try sample("[policy](../ops/rule.md)")
+            let file = context.root.appendingPathComponent("ops/rule.md")
+            let folder = file.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("Policy".utf8).write(to: file)
+            _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
+            let inventory = try AssistantProjectSearch.inventory(context.root, limitingTo: [file])
+            XCTAssertEqual(inventory, [file.standardizedFileURL.path])
+            let row = AssistantRelatedFiles(frame: .zero)
+            row.onInclude = { _, _ in
+                XCTFail("No longer eligible")
+                return false
             }
+            row.update(
+                document: context.document, source: context.source, root: context.root, included: context.included,
+                enabled: true)
+            for _ in 0..<300 where row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(row.options, [file])
+            if ignore {
+                try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+            } else {
+                _ = try GitInspection().run(["init", "--quiet", "--template="], in: folder)
+            }
+            try XCTUnwrap(row.arrangedSubviews.first as? NSButton).performClick(nil)
+            for _ in 0..<300 where !row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(row.options.isEmpty)
+            XCTAssertTrue(row.accepts([file]))
+            let refreshed = await context.suggestions()
+            XCTAssertTrue(refreshed.isEmpty)
         }
-    #endif
+    }
 
     func testAnalysisDoesNotRestoreLinkedFilesExcludedFromScan() async throws {
         _ = NSApplication.shared

@@ -49,9 +49,7 @@ struct ReaderWelcome: View {
 
     var detail: String {
         guard folder else { return welcomeString("offline") }
-        #if !APP_STORE
-            if repository { return localized("welcome.repository") }
-        #endif
+        if repository { return localized("welcome.repository") }
         return localized("toolbar.chooseDocumentDetail")
     }
 
@@ -81,18 +79,12 @@ struct ReaderWelcome: View {
             action(writingString("newDocument"), "square.and.pencil", new)
                 .accessibilityIdentifier("welcomeNew")
                 .help(writingString("newDocument") + " (⌘N)")
-            #if !APP_STORE
-                action(PullRequestWorkspace.Action.open.title, ReaderWorkspaceDestination.reviews.symbol, pullRequest)
-                    .accessibilityIdentifier("openPullRequest")
-                    .help(PullRequestWorkspace.Action.open.title + " (⇧⌘P)")
-            #endif
+            action(PullRequestWorkspace.Action.open.title, ReaderWorkspaceDestination.reviews.symbol, pullRequest)
+                .accessibilityIdentifier("openPullRequest")
+                .help(PullRequestWorkspace.Action.open.title + " (⇧⌘P)")
             if showsFirstSteps {
                 Button(action: setup) {
-                    #if APP_STORE
-                        let title = assistantString("Assistant")
-                    #else
-                        let title = welcomeString("setup")
-                    #endif
+                    let title = welcomeString("setup")
                     Label(title, systemImage: "gearshape")
                         .frame(minHeight: ReaderChrome.actionSize)
                         .contentShape(Rectangle())
@@ -140,10 +132,8 @@ struct ReaderWelcome: View {
             }
             tip("read", "book")
             tip("note", ReaderWorkspaceDestination.comments.symbol)
-            #if !APP_STORE
-                tip("history", "clock.arrow.circlepath")
-                tip("review", ReaderWorkspaceDestination.reviews.symbol)
-            #endif
+            tip("history", "clock.arrow.circlepath")
+            tip("review", ReaderWorkspaceDestination.reviews.symbol)
             tip("assistant", "sparkles")
         }
     }

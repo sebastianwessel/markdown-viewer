@@ -43,4 +43,4 @@
 "bundled" = "In %@";
 "desktopOnly" = "Desktop app only";
 "cliHelp" = "Codex and Claude Code need a verified command-line tool (CLI). If the desktop app doesn’t include one, install it separately.";
-"sharingHelp" = "“Allow in all chats” shares the selected context when you ask, including drafts, comments, added files and recent messages. Fees may apply.";
+"sharingHelp" = "“Allow in all chats” sends the selected context with each request without asking again. This can include unsaved edits, private comments, added files and recent messages. Fees may apply.";

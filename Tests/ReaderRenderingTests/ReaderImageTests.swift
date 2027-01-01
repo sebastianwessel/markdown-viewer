@@ -5,18 +5,6 @@ import os
 @testable import ReaderRendering
 
 final class ReaderImageTests: XCTestCase {
-    #if APP_STORE
-        @MainActor
-        func testStoreBuildKeepsAccessibleAlternativeTextForHTTPSImages() async throws {
-            let document = try MarkdownDocument(
-                source: "![Offline map](https://example.invalid/map.png)",
-                directory: FileManager.default.temporaryDirectory)
-            await RemoteImageLoader.fill(document.downloads) { _ in XCTFail("Store build installed a remote image") }
-            let attachment = try XCTUnwrap(document.downloads.first).attachment
-            XCTAssertNil(attachment.resolvedImage)
-            XCTAssertEqual(attachment.image?.accessibilityDescription, "Offline map")
-        }
-    #endif
 
     @MainActor
     func testPixelLimitCatchesAnOversizedPNGAndKeepsLinkedAlternativeText() throws {
@@ -106,6 +94,8 @@ final class ReaderImageTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Checklist.md")
         var pending: Task<Void, Never>?
         reader.onOutline = { [weak reader] _ in
+            XCTAssertNil(reader?.imageLoad)
+            reader?.remoteImageAction?.load()
             pending = reader?.imageLoad
             reader?.unloadDocument()
         }
@@ -119,6 +109,24 @@ final class ReaderImageTests: XCTestCase {
         reader.onOutline = nil
         try reader.showDocument("# Tasks", at: file)
         XCTAssertEqual(reader.headings.map(\.title), ["Tasks"])
+    }
+
+    @MainActor
+    func testImageActionExpiresOnReloadAndRespectsOfflineSurfaces() throws {
+        let reader = ReaderView()
+        let file = URL(fileURLWithPath: "/tmp/example.md")
+        try reader.showDocument("![First](https://one.example/a.png)", at: file)
+        let first = try XCTUnwrap(reader.remoteImageAction)
+        XCTAssertEqual(first.hosts, ["one.example"])
+        XCTAssertNil(reader.imageLoad)
+        try reader.showDocument("![Next](https://two.example/b.png)", at: file)
+        first.load()
+        XCTAssertNil(reader.imageLoad)
+        let next = try XCTUnwrap(reader.remoteImageAction)
+        reader.allowsRemoteImages = false
+        XCTAssertNil(reader.remoteImageAction)
+        next.load()
+        XCTAssertNil(reader.imageLoad)
     }
 
     @MainActor

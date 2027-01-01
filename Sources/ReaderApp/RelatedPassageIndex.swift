@@ -185,7 +185,8 @@ struct RelatedPassageIndex: Sendable {
         }
         var query = PassageQuery(
             source: source, subject: focus, range: focusRange, outline: origin.outline, evidence: evidence,
-            isolateTask: task != nil, useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
+            isolateTask: task != nil, matchFields: includeAdditional && !forAssistant && !impact,
+            useLanguageModels: useLanguageModels, embeddingProvider: embeddingProvider)
         var ranked = [Candidate]()
         var reserve = [RelatedPassage]()
         func retain(_ line: PassageLibrary.Line, in page: PassageLibrary.Page, semantic: Bool) {
@@ -403,16 +404,24 @@ struct RelatedPassageIndex: Sendable {
         // An entire question can live in its own document. A shared
         // folder heading and one broad word are not sufficient evidence for
         // automatically sharing other documents in that folder.
-        if task == nil, !query.partial, let focus, let end = focus.last, "?？؟".contains(end) {
+        if task == nil, !query.partial, let focus, let end = focus.last,
+            "?？؟".contains(end) || !query.identifiers.isEmpty
+        {
             let terms = PassageQuery.Words(focus).terms
-            if terms.count >= 3, PassageTopic.Field(focus).pairs.isEmpty,
-                !terms.contains(where: { $0.contains("_") })
-            {
+            let checkOverlap = "?？؟".contains(end) && terms.count >= 3 && PassageTopic.Field(focus).pairs.isEmpty
+            if checkOverlap || !query.identifiers.isEmpty {
                 for i in matches.indices where matches[i].reason == .possible && matches[i].score > 0 {
                     try Task.checkCancellation()
-                    let body = PassageQuery.Words(matches[i].quote)
-                    if terms.intersection(body.terms).count < 2, !matches[i].topicCorroborated,
-                        query.topic?.hasReciprocalEvidence(in: matches[i]) != true
+                    let item = matches[i]
+                    if query.identifiers.definesField(in: item.quote) {
+                        // A literal definition is strong evidence for this key, but
+                        // a historical value alone should remain available for inspection.
+                        if item.isRetired || item.heading != nil && !item.topicCorroborated {
+                            matches[i].scopeEvidence = .manual
+                        }
+                    } else if checkOverlap, !item.topicCorroborated,
+                        terms.intersection(PassageQuery.Words(item.quote).terms).count < 2,
+                        query.topic?.hasReciprocalEvidence(in: item) != true
                     {
                         matches[i].supportsTask = false
                     }

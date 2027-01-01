@@ -58,43 +58,36 @@ final class DocumentReviewSessionTests: XCTestCase {
         defer { window.close() }
         session.toggle(for: root.appendingPathComponent("First.md"), root: root)
         try await waitForLoad(session)
-        #if APP_STORE
-            // The sandboxed reader must never acquire live Git context.
-            XCTAssertFalse(session.isReady)
-            XCTAssertNil(session.summaryInput)
-            XCTAssertNil(session.assistantDiffPassage(NSRange(location: 0, length: 1), revision: UUID()))
-        #else
-            let input = try XCTUnwrap(session.summaryInput)
-            let patch = input.snapshot.diff as NSString
-            let ranges = try ["+# Current First", "Previous First"].map {
-                try XCTUnwrap(session.assistantDiffPassage(patch.range(of: $0), revision: input.id))
-            }
-            XCTAssertFalse(ranges[0].previous)
-            XCTAssertTrue(ranges[1].previous)
-            XCTAssertEqual(ranges[0].range, NSRange(location: 0, length: 15))
-            XCTAssertEqual(ranges[1].range, NSRange(location: 2, length: 14))
-            let current = try XCTUnwrap(session.reviewContexts.last)
-            let selection = (current.reader.textView.string as NSString).range(of: "Updated")
-            current.reader.textView.setSelectedRange(selection)
-            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id))
-            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
-            XCTAssertEqual(session.renderMode, .rendered)
-            session.setDisplayMode(.inline)
-            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1, scroll: false))
-            XCTAssertEqual(session.displayMode, .inline)
-            session.canLeaveRevision = { false }
-            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
-            XCTAssertEqual(session.displayMode, .inline)
-            session.canLeaveRevision = { true }
-            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
-            XCTAssertEqual(session.displayMode, .sideBySide)
-            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
-            session.clearAssistantHighlights()
-            session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
-            try await waitForLoad(session)
-            XCTAssertNil(session.assistantDiffPassage(patch.range(of: "Previous First"), revision: input.id))
-            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id))
-        #endif
+        let input = try XCTUnwrap(session.summaryInput)
+        let patch = input.snapshot.diff as NSString
+        let ranges = try ["+# Current First", "Previous First"].map {
+            try XCTUnwrap(session.assistantDiffPassage(patch.range(of: $0), revision: input.id))
+        }
+        XCTAssertFalse(ranges[0].previous)
+        XCTAssertTrue(ranges[1].previous)
+        XCTAssertEqual(ranges[0].range, NSRange(location: 0, length: 15))
+        XCTAssertEqual(ranges[1].range, NSRange(location: 2, length: 14))
+        let current = try XCTUnwrap(session.reviewContexts.last)
+        let selection = (current.reader.textView.string as NSString).range(of: "Updated")
+        current.reader.textView.setSelectedRange(selection)
+        XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id))
+        XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+        XCTAssertEqual(session.renderMode, .rendered)
+        session.setDisplayMode(.inline)
+        XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1, scroll: false))
+        XCTAssertEqual(session.displayMode, .inline)
+        session.canLeaveRevision = { false }
+        XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+        XCTAssertEqual(session.displayMode, .inline)
+        session.canLeaveRevision = { true }
+        XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+        session.clearAssistantHighlights()
+        session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
+        try await waitForLoad(session)
+        XCTAssertNil(session.assistantDiffPassage(patch.range(of: "Previous First"), revision: input.id))
+        XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id))
     }
 
     func testAssistantDiffPassageVerifiesHunksUnicodeLineEndingsAndRepeatedText() throws {

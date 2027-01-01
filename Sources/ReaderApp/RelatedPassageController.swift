@@ -794,14 +794,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             content.canDiscuss = false
             content.preparingChat = workspace?.discussing == true
             content.onExplain = { [weak self] in
-                #if !APP_STORE
-                    if let self, let list, let chat, list.offerSetup, !chat.assistant.explorationAvailable {
-                        self.cancelSelectionExplanation()
-                        self.workspace?.discussing = true
-                        chat.assistant.showToolSetup()
-                        return
-                    }
-                #endif
+                if let self, let list, let chat, list.offerSetup, !chat.assistant.explorationAvailable {
+                    self.cancelSelectionExplanation()
+                    self.workspace?.discussing = true
+                    chat.assistant.showToolSetup()
+                    return
+                }
                 guard let self, let list, let chat, list.explainTitle != nil,
                     chat.assistant.explorationProvider != nil, !chat.hasConversation,
                     sameScope(checkedPassages, chat: chat)
@@ -1176,9 +1174,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let assistant = chat.assistant
         list.hasConversation = chat.hasConversation
         list.canDiscuss = assistant.explorationAvailable
-        #if !APP_STORE
-            list.offerSetup = assistant.panel.ready && !assistant.explorationAvailable
-        #endif
+        list.offerSetup = assistant.panel.ready && !assistant.explorationAvailable
         guard assistant.explorationAvailable, sameScope(checkedPassages, chat: chat) else {
             list.explainTitle = nil
             if assistant.panel.ready {

@@ -1,85 +1,107 @@
 # Use the system YAML parser. Never deserialize tagged objects or follow aliases.
 require 'yaml'
 
+def require_artifact(job, expected_id)
+  downloads = job.fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/download-artifact@') }
+  unless downloads.size == 1 && downloads.first.dig('with', 'artifact-ids') == expected_id
+    raise "Expected exactly one download by artifact ID #{expected_id}"
+  end
+end
+
 def validate_release(config)
   # Psych can read the unquoted YAML key "on" as true.
   triggers = config['on'] || config[true]
   raise 'Release must be manual' unless triggers.keys == ['workflow_dispatch']
-  mode = triggers.dig('workflow_dispatch', 'inputs', 'mode')
-  distribution = triggers.dig('workflow_dispatch', 'inputs', 'distribution')
-  signed = 'Signed — requires Apple Developer ID'
+  inputs = triggers.dig('workflow_dispatch', 'inputs')
+  mode = inputs.fetch('mode')
+  distribution = inputs.fetch('distribution')
   unsigned = 'Unsigned — Apple has not verified this app'
-  unless distribution['default'] == signed && distribution['options'] == [signed, unsigned]
-    raise 'Require an explicit supported distribution mode'
+  signed = 'Signed — requires Apple Developer ID'
+  unless distribution['default'] == unsigned && distribution['options'] == [unsigned, signed]
+    raise 'Choose Unsigned by default or explicitly request Developer ID signing'
   end
-  unless mode['default'] == 'Test release' && mode['options'] == ['Test release', 'Publish release']
-    raise 'Release must default to a test without publication'
+  unless inputs.keys.sort == %w[distribution mode version] && mode['default'] == 'Test release' &&
+         mode['options'] == ['Test release', 'Publish release']
+    raise 'Require an explicit choice to publish. Default to a test.'
   end
   jobs = config.fetch('jobs')
+  signing_environment = "${{ needs.resolve.outputs.signing == 'Signed' && 'release-signing' || 'release-unsigned' }}"
   unless jobs.dig('resolve', 'outputs', 'signing') == '${{ steps.version.outputs.signing }}' &&
          jobs.dig('resolve', 'steps', 0, 'env', 'DISTRIBUTION') == '${{ inputs.distribution }}' &&
-         jobs.dig('resolve', 'steps', 0, 'env', 'MODE') == '${{ inputs.mode }}'
-    raise 'Validate both release choices before requesting signing credentials'
-  end
-  steps = jobs.fetch('package').fetch('steps')
-  download = steps.find { |step| step['name'] == 'Download the verified app from this run' }
-  identity = steps.find { |step| step['name'] == 'Verify the build identity and archive before signing' }
-  signing = steps.index { |step| step['run'] == './scripts/sign-release.sh' }
-  adhoc = steps.index { |step| step['name'] == 'Verify the local signature for an unsigned release' }
-  signed_tests = steps.find { |step| step['name'] == 'Test the signed release archive' }
-  unchanged = steps.find { |step| step['name'] == 'Confirm the unsigned archive is the verified archive' }
-  unless signed_tests&.dig('if') == "needs.resolve.outputs.signing == 'Signed'" &&
-         signed_tests.fetch('run').include?('ReleaseDownloadTests') &&
-         unchanged&.dig('if') == "needs.resolve.outputs.signing == 'AdHoc'" &&
-         unchanged.fetch('run').include?('test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"') &&
-         steps.index(unchanged) > steps.index { |step| step['name'] == 'Prepare the release and tap from the final archive' }
-    raise 'Retest signed archives and preserve the tested unsigned archive'
-  end
-  unless download&.dig('with', 'artifact-ids') == '${{ needs.verify.outputs.unsigned-artifact-id }}' &&
-         identity && signing && adhoc && steps.index(download) < steps.index(identity) &&
-         steps.index(identity) < signing && steps.index(identity) < adhoc &&
-         steps[signing]['if'] == "needs.resolve.outputs.signing == 'Signed'" &&
-         steps[adhoc]['if'] == "needs.resolve.outputs.signing == 'AdHoc'" &&
-         steps[adhoc]['run'].include?("grep -Fx 'Signature=adhoc'") &&
-         identity.fetch('run').include?('test "$(cat build/verified-commit.txt)" = "$GITHUB_SHA"') &&
-         identity.fetch('run').include?('test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"') &&
-         identity.fetch('run').include?('./scripts/prepare-release.sh --check-input')
-    raise 'Verify the archive identity and apply the chosen signing checks'
-  end
-  final = steps.index { |step| step['run'].to_s.lines.map(&:strip).include?('./scripts/prepare-release.sh') }
-  upgrade = steps.index { |step| step['run'] == './scripts/check-homebrew-upgrade.sh build/current.rb' }
-  upload = steps.index { |step| step['id'] == 'bundle' }
-  unless final && upgrade && upload && signing < final && adhoc < final && final < upgrade && upgrade < upload &&
-         !steps[final]['if'] && !steps[final]['continue-on-error'] &&
-         !steps[signing]['continue-on-error'] && !steps[adhoc]['continue-on-error'] &&
-         !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
-    raise 'Require the Homebrew installation and upgrade checks before saving release artifacts'
-  end
-  unless jobs.dig('signing-preflight', 'steps', 0, 'if') == "needs.resolve.outputs.signing == 'Signed'" &&
-         jobs.dig('package', 'env', 'MD_RELEASE_SIGNING') == '${{ needs.resolve.outputs.signing }}' &&
-         jobs.dig('homebrew', 'env', 'MD_RELEASE_SIGNING') == '${{ needs.resolve.outputs.signing }}' &&
-         jobs.dig('signing-preflight', 'environment') == 'release-signing' &&
+         jobs.dig('resolve', 'steps', 0, 'env', 'MODE') == '${{ inputs.mode }}' &&
+         jobs.dig('signing-preflight', 'environment') == signing_environment &&
          jobs.dig('signing-preflight', 'needs') == 'resolve' &&
          jobs.dig('verify', 'needs') == %w[resolve signing-preflight] &&
-         jobs.dig('package', 'environment') == 'release-signing' &&
+         jobs.dig('verify', 'uses') == './.github/workflows/verify.yml' &&
+         jobs.dig('package', 'environment') == signing_environment &&
          jobs.dig('package', 'needs') == %w[resolve verify] &&
+         %w[package homebrew install].all? { |job| jobs.dig(job, 'env', 'MD_RELEASE_SIGNING') == '${{ needs.resolve.outputs.signing }}' } &&
+         jobs.dig('publish', 'steps', -1, 'env', 'MD_RELEASE_SIGNING') == '${{ needs.resolve.outputs.signing }}' &&
          jobs.dig('publish', 'needs') == %w[resolve package] &&
+         jobs.dig('publish', 'environment') == 'release-publish' &&
          jobs.dig('publish', 'if') == "inputs.mode == 'Publish release'" &&
          jobs.dig('homebrew', 'needs') == %w[resolve package publish] &&
          jobs.dig('homebrew', 'environment') == 'homebrew' &&
          jobs.dig('homebrew', 'if') == "inputs.mode == 'Publish release' && github.repository == 'sebastianwessel/markdown-viewer'"
     raise 'Require verified signing, explicit publication and the protected tap in that order'
   end
-  install = jobs.fetch('install')
-  unless install['needs'] == %w[package homebrew] && install['if'] == "inputs.mode == 'Publish release'" &&
-         install['environment'].nil? && install.dig('steps', 0, 'with', 'artifact-ids') == '${{ needs.package.outputs.artifact-id }}' &&
-         install.dig('steps', 1, 'run').include?('brew install --cask sebastianwessel/tap/markdown-viewer') &&
-         !install.to_s.include?('secrets.')
-    raise 'Check the public Homebrew install after publication without signing or tap credentials'
-  end
+  signed_only = "needs.resolve.outputs.signing == 'Signed'"
+  conditions = {
+    ['signing-preflight', 'warning'] => "needs.resolve.outputs.signing == 'AdHoc'",
+    ['signing-preflight', 'credentials'] => signed_only,
+    ['package', 'sign'] => signed_only,
+    ['package', 'retest'] => signed_only,
+    ['homebrew', 'push'] => "steps.cask.outputs.changed == 'true'"
+  }
   jobs.each do |name, job|
-    next if name == 'publish'
-    raise "Unexpected release write permission for #{name}" if job.fetch('permissions', {}).value?('write')
+    raise "Never ignore failure in #{name}" if job['continue-on-error']
+    if name != 'publish' && job.fetch('permissions', {}).value?('write')
+      raise "Unexpected release write permission for #{name}"
+    end
+    job.fetch('steps', []).each do |step|
+      condition = conditions.delete([name, step['id']])
+      if step.to_s.include?('secrets.') && name != 'homebrew' && condition != signed_only
+        raise "Signing secrets cannot be used for an unsigned release in #{name}"
+      end
+      if step['if'] != condition || step['continue-on-error']
+        raise "Never skip or ignore a required release step in #{name}"
+      end
+    end
+  end
+  raise "Missing conditional steps: #{conditions.keys}" unless conditions.empty?
+  package = jobs.fetch('package')
+  steps = package.fetch('steps')
+  require_artifact(package, "${{ needs.verify.outputs.unsigned-artifact-id || 'missing' }}")
+  unless package.dig('outputs', 'artifact-id') == '${{ steps.bundle.outputs.artifact-id }}' &&
+         package.dig('outputs', 'receipt') == '${{ steps.receipt.outputs.sha256 }}' &&
+         steps.any? { |step| step['id'] == 'bundle' && step.dig('with', 'path').include?('build/candidate.json') }
+    raise 'Pass the verified archive and release candidate by artifact ID with its receipt'
+  end
+  # The release fixtures exercise the scripts. Check the sequence and wiring here.
+  required = [
+    'test "$(cat build/verified-commit.txt)" = "$GITHUB_SHA"',
+    'test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"',
+    './scripts/prepare-release.sh --check-input', './scripts/sign-release.sh',
+    './scripts/prepare-release.sh', 'ReleaseDownloadTests', './scripts/check-homebrew-upgrade.sh',
+    'notarization-id.txt', 'actions/upload-artifact@'
+  ]
+  commands = steps.map { |step| step['run'] || step['uses'] }.join("\n")
+  required.each do |command|
+    _, match, commands = commands.partition(command)
+    raise "Missing or out-of-order package check: #{command}" if match.empty?
+  end
+  %w[publish homebrew install].each do |name|
+    require_artifact(jobs.fetch(name), "${{ needs.package.outputs.artifact-id || 'missing' }}")
+  end
+  unless jobs.dig('publish', 'steps', -1, 'env', 'EXPECTED_RECEIPT') == '${{ needs.package.outputs.receipt }}'
+    raise 'Check the candidate receipt before creating a tag'
+  end
+  install = jobs.fetch('install')
+  unless install['needs'] == %w[resolve package homebrew] && install['if'] == "inputs.mode == 'Publish release'" &&
+         install['environment'].nil? && !install.to_s.include?('secrets.') &&
+         install.dig('steps', -1, 'run').include?('brew install --cask sebastianwessel/tap/markdown-viewer') &&
+         install.dig('steps', -1, 'run').include?('./scripts/check-bundle.py "$app" "$MD_RELEASE_SIGNING"')
+    raise 'Check the public Homebrew install after publication without signing or tap credentials'
   end
 end
 
@@ -88,32 +110,28 @@ def validate_workflow(path, config)
   validate_release(config) if path == '.github/workflows/release.yml'
   if path == '.github/workflows/verify.yml'
     jobs = config.fetch('jobs')
-    cache_steps = jobs.fetch('direct').fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/cache@') }
+    verify = jobs.fetch('verify')
+    steps = verify.fetch('steps')
+    cache_steps = steps.select { |step| step['uses'].to_s.start_with?('actions/cache@') }
     unless cache_steps.size == 1 &&
            cache_steps[0]['if'] == "github.event_name == 'push' || github.event_name == 'pull_request'" &&
            cache_steps[0].dig('with', 'restore-keys').nil? &&
-           jobs.fetch('direct').fetch('steps').any? { |step| step['name'] == 'Clear restored coverage data' && step['if'] == cache_steps[0]['if'] }
+           steps.any? { |step| step['name'] == 'Clear restored coverage data' && step['if'] == cache_steps[0]['if'] }
       raise 'Use exact-match caches only for PR and push verification, and clear coverage after restore'
     end
-    unless config.dig(true, 'workflow_call', 'outputs', 'unsigned-artifact-id', 'value') ==
-             '${{ jobs.direct.outputs.unsigned-artifact-id }}' &&
-           jobs.dig('direct', 'outputs', 'unsigned-artifact-id') == '${{ steps.unsigned.outputs.artifact-id }}' &&
-           jobs.dig('direct', 'env', 'APP_BUILD_NUMBER') == '${{ github.run_number }}'
+    unless (config['on'] || config[true]).dig('workflow_call', 'outputs', 'unsigned-artifact-id', 'value') ==
+             '${{ jobs.verify.outputs.unsigned-artifact-id }}' &&
+           jobs.dig('verify', 'outputs', 'unsigned-artifact-id') == '${{ steps.unsigned.outputs.artifact-id }}' &&
+           jobs.dig('verify', 'env', 'APP_BUILD_NUMBER') == '${{ github.run_number }}'
       raise 'Preserve the verified archive identity and release build number'
     end
-    gate = jobs.fetch('verify')
-    unless gate['name'] == 'Build and test' && gate['if'] == 'always()' &&
-           gate['needs'] == %w[direct store] &&
-           gate.dig('steps', 0, 'env') == {
-             'DIRECT_RESULT' => '${{ needs.direct.result }}',
-             'STORE_RESULT' => '${{ needs.store.result }}',
-             'STORE_ENABLED' => "${{ vars.VERIFY_APP_STORE == 'true' }}"
-           } &&
-           jobs.dig('store', 'if') == "vars.VERIFY_APP_STORE == 'true'" &&
-           gate.dig('steps', 0, 'run').include?('test "$DIRECT_RESULT" = success') &&
-           gate.dig('steps', 0, 'run').include?('test "$STORE_RESULT" = success') &&
-           gate.dig('steps', 0, 'run').include?('test "$STORE_RESULT" = skipped')
-      raise 'Require direct checks and the App Store checks when enabled'
+    unless jobs.keys == ['verify'] && verify['name'] == 'Build and test' &&
+           !verify['if'] && !verify['continue-on-error'] && !verify['environment'] &&
+           !verify.to_s.include?('secrets.') &&
+           steps.none? { |step| step['continue-on-error'] } &&
+           steps.any? { |step| !step['if'] && step['run'].to_s.include?('./scripts/test-bundle.py') } &&
+           steps.any? { |step| !step['if'] && step['run'].to_s.include?('xcrun swift test --force-resolved-versions') }
+      raise 'Require one unconditional Build and test status without deployment credentials'
     end
   end
 

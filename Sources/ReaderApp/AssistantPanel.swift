@@ -42,11 +42,9 @@ final class AssistantPanel: NSPanel {
     let submit = ReaderActionButton()
     let suggestions = NSStackView()
     let providers = NSPopUpButton()
-    #if !APP_STORE
-        let modelPicker = AssistantModelPicker()
-        let useLocal = NSButton()
-        let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
-    #endif
+    let modelPicker = AssistantModelPicker()
+    let useLocal = NSButton()
+    let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
     let sharing = ReaderActionButton()
     let more = NSPopUpButton(frame: .zero, pullsDown: true)
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
@@ -158,11 +156,9 @@ final class AssistantPanel: NSPanel {
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
         for view in [welcomeIcon, welcomeProgress, heading, detail] { welcome.addArrangedSubview(view) }
-        #if !APP_STORE
-            setup.bezelStyle = .rounded
-            setup.isHidden = true
-            welcome.addArrangedSubview(setup)
-        #endif
+        setup.bezelStyle = .rounded
+        setup.isHidden = true
+        welcome.addArrangedSubview(setup)
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -185,17 +181,13 @@ final class AssistantPanel: NSPanel {
         notice.spacing = ReaderChrome.gap
         notice.addArrangedSubview(noticeProgress)
         notice.addArrangedSubview(status)
-        #if APP_STORE
-            notice.addArrangedSubview(recovery)
-        #else
-            useLocal.bezelStyle = .rounded
-            useLocal.isHidden = true
-            let remedies = NSStackView(views: [recovery, useLocal])
-            remedies.orientation = .vertical
-            remedies.alignment = .centerX
-            remedies.spacing = 4
-            notice.addArrangedSubview(remedies)
-        #endif
+        useLocal.bezelStyle = .rounded
+        useLocal.isHidden = true
+        let remedies = NSStackView(views: [recovery, useLocal])
+        remedies.orientation = .vertical
+        remedies.alignment = .centerX
+        remedies.spacing = 4
+        notice.addArrangedSubview(remedies)
         notice.isHidden = true
         root.panel = self
         root.body = body
@@ -295,14 +287,12 @@ final class AssistantPanel: NSPanel {
         for control in [scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, submit] {
             actions.addArrangedSubview(control)
         }
-        #if !APP_STORE
-            modelPicker.isHidden = true
-            modelPicker.isBordered = false
-            modelPicker.compactsInComposer = true
-            modelPicker.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
-            modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
-            actions.insertArrangedSubview(modelPicker, at: 2)
-        #endif
+        modelPicker.isHidden = true
+        modelPicker.isBordered = false
+        modelPicker.compactsInComposer = true
+        modelPicker.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+        actions.insertArrangedSubview(modelPicker, at: 2)
         actions.alignment = .centerY
         actions.spacing = 4
         contextRow.alignment = .centerY
@@ -341,10 +331,7 @@ final class AssistantPanel: NSPanel {
             contextRow.isHidden = true
             return
         }
-        var symbols: [NSControl] = [scopeMenu, sharing, more, suggestEdits]
-        #if !APP_STORE
-            symbols.append(modelPicker)
-        #endif
+        let symbols: [NSControl] = [scopeMenu, sharing, more, suggestEdits, modelPicker]
         let count = CGFloat(symbols.filter { !$0.isHidden }.count)
         let menus =
             max(minimumMenuWidth, providers.intrinsicContentSize.width)
@@ -551,11 +538,7 @@ extension AssistantPanel {
             detail.stringValue = assistantString("You can start writing your question.")
         case .setup:
             heading.stringValue = assistantString("Set up an assistant")
-            #if APP_STORE
-                detail.stringValue = localHint
-            #else
-                detail.stringValue = localHint + "\n" + assistantString("setupHelp")
-            #endif
+            detail.stringValue = localHint + "\n" + assistantString("setupHelp")
         case .choose:
             heading.stringValue = assistantString("Choose an assistant")
             detail.stringValue = assistantString("unavailableHelp")

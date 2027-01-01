@@ -17,10 +17,8 @@ final class RelatedPassageSelectionTests: XCTestCase {
         try Data("Rollback above 2%.".utf8).write(to: root.appendingPathComponent("rule.md"))
         let owner = try ReaderWindow(root: root, document: doc)
         defer { owner.close() }
-        #if !APP_STORE
-            try prepareExploreProvider(owner)
-            owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
-        #endif
+        try prepareExploreProvider(owner)
+        owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
         owner.showWindow(nil)
         owner.window?.contentView?.layoutSubtreeIfNeeded()
         let text = owner.reader.textView
@@ -37,20 +35,18 @@ final class RelatedPassageSelectionTests: XCTestCase {
         XCTAssertEqual(selected.quote, sentence)
         XCTAssertEqual(owner.captureExploreAnchor()?.range, (source as NSString).range(of: phrase, options: .backwards))
 
-        #if !APP_STORE
-            // The text is identical at both positions, but the topic changed during validation.
-            let scope = list.selected
-            text.setSelectedRange((text.string as NSString).range(of: phrase))
-            for _ in 0..<300 where owner.relatedPassages.chat == nil { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(owner.relatedPassages.list === list)
-            let project = try XCTUnwrap(owner.relatedPassages.chat?.assistant.project)
-            XCTAssertEqual(project.files.count, 1 + scope.count)
-            XCTAssertEqual(project.files.first?.excerpt, selected.range)
-            XCTAssertEqual(project.highlight, phrase)
-            XCTAssertEqual(project.firstPassage, sentence)
-            XCTAssertFalse(project.source.contains("Charge"))
-            XCTAssertNil(owner.activeAssistant)
-        #endif
+        // The text is identical at both positions, but the topic changed during validation.
+        let scope = list.selected
+        text.setSelectedRange((text.string as NSString).range(of: phrase))
+        for _ in 0..<300 where owner.relatedPassages.chat == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(owner.relatedPassages.list === list)
+        let project = try XCTUnwrap(owner.relatedPassages.chat?.assistant.project)
+        XCTAssertEqual(project.files.count, 1 + scope.count)
+        XCTAssertEqual(project.files.first?.excerpt, selected.range)
+        XCTAssertEqual(project.highlight, phrase)
+        XCTAssertEqual(project.firstPassage, sentence)
+        XCTAssertFalse(project.source.contains("Charge"))
+        XCTAssertNil(owner.activeAssistant)
         text.setSelectedRange((text.string as NSString).range(of: phrase))
         XCTAssertNotEqual(text.selectedRange(), original)
         try XCTUnwrap(list.returnToPin)()

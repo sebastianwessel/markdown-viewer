@@ -8,54 +8,52 @@ import XCTest
 final class PullReviewReportTests: XCTestCase {
     private let path = "Delivery/Friday.md"
 
-    #if !APP_STORE
-        /// Explicitly opted in, read-only. Report counts only. No PR text goes
-        /// to an Assistant, no checkout occurs and no feedback is posted.
-        func testLiveConversationPreservesEveryMessage() async throws {
-            guard let url = ProcessInfo.processInfo.environment["MD_READ_REVIEW_URL"],
-                url.hasPrefix("https://github.com/")
-            else { throw XCTSkip("Set MD_READ_REVIEW_URL to a PR in this checkout to test live reading.") }
-            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().resolvingSymlinksInPath()
-            let client = GitHubReviewClient(root: root)
-            let repository = try await client.origin()
-            let target = try PullRequestTarget(input: url, repository: repository)
-            let list = try await client.allFeedback(target)
-            let conversation = try XCTUnwrap(list.conversation)
-            XCTAssertFalse(conversation.partial)
-            XCTAssertEqual(Set(conversation.messages.map(\.id)).count, conversation.messages.count)
-            XCTAssertEqual(conversation.messages.map(\.timestamp), conversation.messages.map(\.timestamp).sorted())
-            let roots = list.items.filter { $0.inReplyTo == nil }
-            let replies = list.items.count - roots.count
-            print("PR conversations", roots.count, "replies", replies, "other messages", conversation.messages.count)
-            guard list.canCompare else {
-                XCTAssertFalse(list.isCheckedOut)
-                return
-            }
-            let pull = list.pull
-            let git = GitInspection()
-            let files = try await git.pullRequestFiles(in: root, base: pull.base.sha, head: pull.head.sha)
-            guard let file = files.first else { return }
-            let source = GitComparisonBranch(
-                ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
-            let base = GitComparisonBranch(
-                ref: "refs/remotes/origin/\(pull.base.ref)", name: pull.base.ref, isRemote: true,
-                pinnedCommit: pull.base.sha)
-            let snapshot = try await git.snapshot(
-                for: file.url, baseline: .pair(source: source, target: base),
-                context: GitComparisonOptions(root: root, source: nil, branches: []))
-            let view = PullReviewReport(pull: pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
-            view.update(list, failed: false)
-            let displayed = (view.conversations + view.resolved).flatMap { [$0] + view.replies(to: $0) }
-            XCTAssertEqual(displayed.count, list.items.count)
-            XCTAssertEqual(Set(displayed.map(\.id)), Set(list.items.map(\.id)))
-            for question in roots {
-                XCTAssertEqual(
-                    view.replies(to: question).map(\.id), list.items.filter { $0.inReplyTo == question.id }.map(\.id))
-            }
-            print("PR report", files.count, "files", view.conversations.count, "open", view.resolved.count, "resolved")
+    /// Explicitly opted in, read-only. Report counts only. No PR text goes
+    /// to an Assistant, no checkout occurs and no feedback is posted.
+    func testLiveConversationPreservesEveryMessage() async throws {
+        guard let url = ProcessInfo.processInfo.environment["MD_READ_REVIEW_URL"],
+            url.hasPrefix("https://github.com/")
+        else { throw XCTSkip("Set MD_READ_REVIEW_URL to a PR in this checkout to test live reading.") }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().resolvingSymlinksInPath()
+        let client = GitHubReviewClient(root: root)
+        let repository = try await client.origin()
+        let target = try PullRequestTarget(input: url, repository: repository)
+        let list = try await client.allFeedback(target)
+        let conversation = try XCTUnwrap(list.conversation)
+        XCTAssertFalse(conversation.partial)
+        XCTAssertEqual(Set(conversation.messages.map(\.id)).count, conversation.messages.count)
+        XCTAssertEqual(conversation.messages.map(\.timestamp), conversation.messages.map(\.timestamp).sorted())
+        let roots = list.items.filter { $0.inReplyTo == nil }
+        let replies = list.items.count - roots.count
+        print("PR conversations", roots.count, "replies", replies, "other messages", conversation.messages.count)
+        guard list.canCompare else {
+            XCTAssertFalse(list.isCheckedOut)
+            return
         }
-    #endif
+        let pull = list.pull
+        let git = GitInspection()
+        let files = try await git.pullRequestFiles(in: root, base: pull.base.sha, head: pull.head.sha)
+        guard let file = files.first else { return }
+        let source = GitComparisonBranch(
+            ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
+        let base = GitComparisonBranch(
+            ref: "refs/remotes/origin/\(pull.base.ref)", name: pull.base.ref, isRemote: true,
+            pinnedCommit: pull.base.sha)
+        let snapshot = try await git.snapshot(
+            for: file.url, baseline: .pair(source: source, target: base),
+            context: GitComparisonOptions(root: root, source: nil, branches: []))
+        let view = PullReviewReport(pull: pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
+        view.update(list, failed: false)
+        let displayed = (view.conversations + view.resolved).flatMap { [$0] + view.replies(to: $0) }
+        XCTAssertEqual(displayed.count, list.items.count)
+        XCTAssertEqual(Set(displayed.map(\.id)), Set(list.items.map(\.id)))
+        for question in roots {
+            XCTAssertEqual(
+                view.replies(to: question).map(\.id), list.items.filter { $0.inReplyTo == question.id }.map(\.id))
+        }
+        print("PR report", files.count, "files", view.conversations.count, "open", view.resolved.count, "resolved")
+    }
 
     private func report() -> PullReviewReport {
         let pull = GitHubReviewClient.Pull(

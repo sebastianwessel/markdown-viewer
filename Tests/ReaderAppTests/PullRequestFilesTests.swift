@@ -442,211 +442,208 @@ final class PullRequestFilesTests: XCTestCase {
     }
 }
 
-#if !APP_STORE
-    extension PullRequestFilesTests {
-        @MainActor
-        func testBranchConfirmationDistinguishesDownloadFromChangingProjectFiles() async throws {
-            _ = NSApplication.shared
-            let (_, source, _) = try await localFeedback()
-            let branch = "team/documentation/prepare-the-monthly-regional-report-for-the-night-shift"
-            let pull = GitHubReviewClient.Pull(
-                number: source.pull.number, title: source.pull.title, state: source.pull.state,
-                head: .init(ref: branch, sha: source.pull.head.sha, repo: source.pull.head.repo), base: source.pull.base
-            )
-            for current in [true, false] {
-                let preview = PullCheckout(
-                    root: root, repository: "editor/docs", pull: pull, login: "alice",
-                    currentBranch: current ? branch : "main",
-                    currentHead: current ? pull.head.sha : pull.base.sha,
-                    localHead: current ? pull.head.sha : nil, needsFetch: true)
-                let alert = PullBranchAction.confirmation(preview)
-                alert.layout()
-                try await captureAlert(alert, named: current ? "pull-download" : "pull-create-branch")
-                XCTAssertEqual(alert.buttons.first?.title, pullRequestString(current ? "fetchPR" : "switchPR"))
-                XCTAssertEqual(alert.buttons.first?.keyEquivalent, "\r")
-                let context = try XCTUnwrap(alert.accessoryView as? NSTextField)
-                XCTAssertTrue(context.isSelectable)
-                XCTAssertTrue(context.stringValue.contains(branch))
-                XCTAssertTrue(context.stringValue.contains("editor/docs · @alice"))
-                XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
-                XCTAssertTrue(alert.informativeText.contains(pullRequestString("fetchPRDetail")))
-                XCTAssertEqual(alert.informativeText.contains(pullRequestString("switchPRNew")), !current)
-            }
-        }
-
-        @MainActor
-        func testCheckingOutFromCurrentCommentIsExplicitAndCarriesTheLocation() async throws {
-            _ = NSApplication.shared
-            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
-            let (client, source, _) = try await localFeedback()
-            try git("switch", "-q", "main")
-            try git("commit", "-qm", "Save unrelated fixture change")
-            XCTAssertTrue(try git("status", "--porcelain").isEmpty)
-            let current = try await client.inlineComments(source.target)
-            XCTAssertFalse(current.isCheckedOut)
-            XCTAssertTrue(current.canCheckOut)
-            XCTAssertTrue(current.canPrepareLocalEdit)
-            let reviewer = PullRequestComments(
-                target: current.target, pull: current.pull, canCompare: current.canCompare, isCheckedOut: false,
-                items: current.items, login: "reviewer")
-            XCTAssertTrue(reviewer.canCheckOut)
-            XCTAssertFalse(
-                reviewer.canPrepareLocalEdit, "A reviewer can inspect the branch without editing the author’s files.")
-            let owner = try ReaderWindow(url: root.appendingPathComponent("Target only.md"))
-            defer { owner.close() }
-            let window = try XCTUnwrap(owner.window)
-            window.makeKeyAndOrderFront(nil)
-            let writers = WritingSessions()
-            writers.openReaders = { [owner] }
-            let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: source.pull)
-            var edit: PullRequestEdit?
-            sheet.begin(
-                on: window, writers: writers, canReveal: true, editComment: { edit = $0 },
-                completion: { _, _, _ in XCTFail("Editing a comment must keep its comparison pinned") })
-            let panel = sheet.panel
-            let content = try XCTUnwrap(panel.contentView)
-            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-            func list() -> PullRequestCommentList? {
-                descendants(content).compactMap { ($0 as? NSHostingView<PullRequestCommentList?>)?.rootView }.first
-            }
-            func wait(_ condition: () -> Bool) async throws {
-                for _ in 0..<350 {
-                    if condition() { return }
-                    try await Task.sleep(for: .milliseconds(20))
-                }
-                XCTAssertTrue(
-                    condition(),
-                    descendants(content).compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " "))
-            }
-            try await wait { list() != nil }
-            let item = try XCTUnwrap(current.items.first)
-            let action = try XCTUnwrap(
-                descendants(content).compactMap { $0 as? NSButton }.first {
-                    $0.title == pullRequestString("checkoutAction")
-                })
-            XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
-            XCTAssertTrue(try XCTUnwrap(list()).canCheckOut)
-            let warning = pullRequestString("partialThreads")
-            XCTAssertEqual(list()?.comments.refreshWarning, warning)
-            let messages = descendants(content).compactMap { ($0 as? NSTextField)?.stringValue }
-            XCTAssertTrue(messages.contains(warning))
-            XCTAssertFalse(messages.contains(gitHubReviewString("incomplete")))
-            XCTAssertFalse(messages.contains(pullRequestString("unknownThreads")))
-            try await captureExploreWindow(panel, named: "pull-before-switch")
-            for cancel in [true, false] {
-                if cancel { action.performClick(nil) } else { try XCTUnwrap(list()?.edit)(item) }
-                try await wait { panel.attachedSheet != nil }
-                if cancel {
-                    try await captureExploreWindow(XCTUnwrap(panel.attachedSheet), named: "pull-switch")
-                }
-                let confirmation = try XCTUnwrap(panel.attachedSheet?.contentView)
-                let fields = descendants(confirmation).compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
-                XCTAssertTrue(fields.contains("topic"))
-                XCTAssertTrue(fields.contains("main"))
-                XCTAssertTrue(fields.contains(String(source.pull.head.sha.prefix(12))))
-                XCTAssertEqual(try git("branch", "--show-current"), "main")
-                let title = cancel ? reviewString("Cancel") : pullRequestString("switchPR")
-                try XCTUnwrap(descendants(confirmation).compactMap { $0 as? NSButton }.first { $0.title == title })
-                    .performClick(nil)
-                if cancel {
-                    try await wait { panel.attachedSheet == nil && action.isEnabled }
-                    XCTAssertEqual(owner.documentURL?.lastPathComponent, "Target only.md")
-                    XCTAssertEqual(try git("branch", "--show-current"), "main")
-                    XCTAssertNil(edit)
-                }
-            }
-            try await wait { edit != nil }
-            try await wait { owner.documentURL?.lastPathComponent != "Target only.md" }
-            let opened = try XCTUnwrap(edit)
-            XCTAssertEqual(opened.comment.id, item.id)
-            XCTAssertEqual((opened.draft.text as NSString).substring(with: opened.selection), "Update **this**.")
-            XCTAssertEqual(try git("branch", "--show-current"), "topic")
-            XCTAssertEqual(try git("rev-parse", "HEAD"), source.pull.head.sha)
-            XCTAssertTrue(try git("status", "--porcelain").isEmpty)
-        }
-
-        func testAnEqualCommitOnAnotherBranchDoesNotEnableLocalEdit() async throws {
-            let (client, list, branch) = try await localFeedback()
-            try git("switch", "-q", "-c", "another")
-            let latest = try await client.inlineComments(list.target)
-            XCTAssertFalse(latest.isCheckedOut)
-            XCTAssertTrue(latest.canCheckOut)
-            do {
-                _ = try await client.localEdit(for: XCTUnwrap(list.items.first), in: list, against: branch)
-                XCTFail("The checked-out branch changed")
-            } catch PullRequestWorkspaceError.localMismatch {}
-        }
-
-        @MainActor
-        func testPublicationReservesTheCheckoutUntilCompletionEvenWithoutAWritingTab() async throws {
-            let sessions = WritingSessions()
-            let file = root.appendingPathComponent("Old.md")
-            do {
-                try await sessions.withGitOperation(in: root) {
-                    XCTAssertEqual(sessions.prepareToQuit(), .terminateCancel)
-                    XCTAssertTrue(sessions.isReserved(file))
-                    XCTAssertThrowsError(try sessions.validateBranchSwitch(in: self.root))
-                    do {
-                        try await sessions.withGitOperation(in: root) { XCTFail() }
-                        XCTFail()
-                    } catch PullCheckoutError.checkoutBusy {}
-                    throw PullUpdateError.commitFailed
-                }
-            } catch PullUpdateError.commitFailed {}
-            XCTAssertFalse(sessions.isReserved(file))
-            XCTAssertEqual(sessions.prepareToQuit(), .terminateNow)
-            try sessions.validateBranchSwitch(in: root)
-        }
-
-        @MainActor
-        func testCheckoutRefreshWaitsForSheetDismissalAndHandlesRemovedFiles() async throws {
-            guard ReaderDistribution.current.supportsExternalTools else { return }
-            _ = NSApplication.shared
-            let url = root.appendingPathComponent("Old.md")
-            let reader = try ReaderWindow(url: url)
-            defer { reader.close() }
-            let window = try XCTUnwrap(reader.window)
-            window.makeKeyAndOrderFront(nil)
-            let sheet = NSPanel()
-            window.beginSheet(sheet, completionHandler: nil)
-            try Data("# New branch".utf8).write(to: url)
-            reader.branchChanged(in: root)
-            XCTAssertEqual(reader.reader.rawMarkdown, "Old.md")
-            window.endSheet(sheet)
-            for _ in 0..<100 where reader.reader.rawMarkdown != "# New branch" {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            XCTAssertEqual(reader.reader.rawMarkdown, "# New branch")
-            try FileManager.default.removeItem(at: url)
-            reader.branchChanged(in: root)
-            XCTAssertNotEqual(reader.documentURL, url)
-        }
-
-        @MainActor
-        func testCheckoutReservationExcludesEditingSavingMovingAndQuitting() async throws {
-            _ = NSApplication.shared
-            let sessions = WritingSessions()
-            let url = root.appendingPathComponent("Old.md")
-            let window = try ReaderWindow(url: url)
-            defer { window.close() }
-            try await sessions.switchBranch(in: root) {
-                XCTAssertTrue(sessions.isReserved(url))
-                XCTAssertFalse(
-                    sessions.isReserved(root.appendingPathExtension("another").appendingPathComponent("Old.md")))
-                XCTAssertEqual(sessions.prepareToQuit(), .terminateCancel)
-                XCTAssertThrowsError(try sessions.validateBranchSwitch(in: self.root))
-                do {
-                    try await sessions.reserveFiles([url]) { XCTFail() }
-                    XCTFail()
-                } catch WorkspaceFile.Failure.busy {}
-                sessions.edit(url, selection: nil, source: nil, owner: window)
-                XCTAssertNil(sessions.existing(for: url))
-            }
-            XCTAssertFalse(sessions.isReserved(url))
-            _ = sessions.show(try MarkdownDraft(contentsOf: url), owner: window)
-            XCTAssertThrowsError(try sessions.validateBranchSwitch(in: root)) {
-                XCTAssertEqual($0 as? PullRequestWorkspaceError, .checkoutWriter)
-            }
+extension PullRequestFilesTests {
+    @MainActor
+    func testBranchConfirmationDistinguishesDownloadFromChangingProjectFiles() async throws {
+        _ = NSApplication.shared
+        let (_, source, _) = try await localFeedback()
+        let branch = "team/documentation/prepare-the-monthly-regional-report-for-the-night-shift"
+        let pull = GitHubReviewClient.Pull(
+            number: source.pull.number, title: source.pull.title, state: source.pull.state,
+            head: .init(ref: branch, sha: source.pull.head.sha, repo: source.pull.head.repo), base: source.pull.base
+        )
+        for current in [true, false] {
+            let preview = PullCheckout(
+                root: root, repository: "editor/docs", pull: pull, login: "alice",
+                currentBranch: current ? branch : "main",
+                currentHead: current ? pull.head.sha : pull.base.sha,
+                localHead: current ? pull.head.sha : nil, needsFetch: true)
+            let alert = PullBranchAction.confirmation(preview)
+            alert.layout()
+            try await captureAlert(alert, named: current ? "pull-download" : "pull-create-branch")
+            XCTAssertEqual(alert.buttons.first?.title, pullRequestString(current ? "fetchPR" : "switchPR"))
+            XCTAssertEqual(alert.buttons.first?.keyEquivalent, "\r")
+            let context = try XCTUnwrap(alert.accessoryView as? NSTextField)
+            XCTAssertTrue(context.isSelectable)
+            XCTAssertTrue(context.stringValue.contains(branch))
+            XCTAssertTrue(context.stringValue.contains("editor/docs · @alice"))
+            XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
+            XCTAssertTrue(alert.informativeText.contains(pullRequestString("fetchPRDetail")))
+            XCTAssertEqual(alert.informativeText.contains(pullRequestString("switchPRNew")), !current)
         }
     }
-#endif
+
+    @MainActor
+    func testCheckingOutFromCurrentCommentIsExplicitAndCarriesTheLocation() async throws {
+        _ = NSApplication.shared
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+        let (client, source, _) = try await localFeedback()
+        try git("switch", "-q", "main")
+        try git("commit", "-qm", "Save unrelated fixture change")
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+        let current = try await client.inlineComments(source.target)
+        XCTAssertFalse(current.isCheckedOut)
+        XCTAssertTrue(current.canCheckOut)
+        XCTAssertTrue(current.canPrepareLocalEdit)
+        let reviewer = PullRequestComments(
+            target: current.target, pull: current.pull, canCompare: current.canCompare, isCheckedOut: false,
+            items: current.items, login: "reviewer")
+        XCTAssertTrue(reviewer.canCheckOut)
+        XCTAssertFalse(
+            reviewer.canPrepareLocalEdit, "A reviewer can inspect the branch without editing the author’s files.")
+        let owner = try ReaderWindow(url: root.appendingPathComponent("Target only.md"))
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.makeKeyAndOrderFront(nil)
+        let writers = WritingSessions()
+        writers.openReaders = { [owner] }
+        let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: source.pull)
+        var edit: PullRequestEdit?
+        sheet.begin(
+            on: window, writers: writers, canReveal: true, editComment: { edit = $0 },
+            completion: { _, _, _ in XCTFail("Editing a comment must keep its comparison pinned") })
+        let panel = sheet.panel
+        let content = try XCTUnwrap(panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func list() -> PullRequestCommentList? {
+            descendants(content).compactMap { ($0 as? NSHostingView<PullRequestCommentList?>)?.rootView }.first
+        }
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0..<350 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(
+                condition(),
+                descendants(content).compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " "))
+        }
+        try await wait { list() != nil }
+        let item = try XCTUnwrap(current.items.first)
+        let action = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSButton }.first {
+                $0.title == pullRequestString("checkoutAction")
+            })
+        XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(try XCTUnwrap(list()).canCheckOut)
+        let warning = pullRequestString("partialThreads")
+        XCTAssertEqual(list()?.comments.refreshWarning, warning)
+        let messages = descendants(content).compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(messages.contains(warning))
+        XCTAssertFalse(messages.contains(gitHubReviewString("incomplete")))
+        XCTAssertFalse(messages.contains(pullRequestString("unknownThreads")))
+        try await captureExploreWindow(panel, named: "pull-before-switch")
+        for cancel in [true, false] {
+            if cancel { action.performClick(nil) } else { try XCTUnwrap(list()?.edit)(item) }
+            try await wait { panel.attachedSheet != nil }
+            if cancel {
+                try await captureExploreWindow(XCTUnwrap(panel.attachedSheet), named: "pull-switch")
+            }
+            let confirmation = try XCTUnwrap(panel.attachedSheet?.contentView)
+            let fields = descendants(confirmation).compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
+            XCTAssertTrue(fields.contains("topic"))
+            XCTAssertTrue(fields.contains("main"))
+            XCTAssertTrue(fields.contains(String(source.pull.head.sha.prefix(12))))
+            XCTAssertEqual(try git("branch", "--show-current"), "main")
+            let title = cancel ? reviewString("Cancel") : pullRequestString("switchPR")
+            try XCTUnwrap(descendants(confirmation).compactMap { $0 as? NSButton }.first { $0.title == title })
+                .performClick(nil)
+            if cancel {
+                try await wait { panel.attachedSheet == nil && action.isEnabled }
+                XCTAssertEqual(owner.documentURL?.lastPathComponent, "Target only.md")
+                XCTAssertEqual(try git("branch", "--show-current"), "main")
+                XCTAssertNil(edit)
+            }
+        }
+        try await wait { edit != nil }
+        try await wait { owner.documentURL?.lastPathComponent != "Target only.md" }
+        let opened = try XCTUnwrap(edit)
+        XCTAssertEqual(opened.comment.id, item.id)
+        XCTAssertEqual((opened.draft.text as NSString).substring(with: opened.selection), "Update **this**.")
+        XCTAssertEqual(try git("branch", "--show-current"), "topic")
+        XCTAssertEqual(try git("rev-parse", "HEAD"), source.pull.head.sha)
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testAnEqualCommitOnAnotherBranchDoesNotEnableLocalEdit() async throws {
+        let (client, list, branch) = try await localFeedback()
+        try git("switch", "-q", "-c", "another")
+        let latest = try await client.inlineComments(list.target)
+        XCTAssertFalse(latest.isCheckedOut)
+        XCTAssertTrue(latest.canCheckOut)
+        do {
+            _ = try await client.localEdit(for: XCTUnwrap(list.items.first), in: list, against: branch)
+            XCTFail("The checked-out branch changed")
+        } catch PullRequestWorkspaceError.localMismatch {}
+    }
+
+    @MainActor
+    func testPublicationReservesTheCheckoutUntilCompletionEvenWithoutAWritingTab() async throws {
+        let sessions = WritingSessions()
+        let file = root.appendingPathComponent("Old.md")
+        do {
+            try await sessions.withGitOperation(in: root) {
+                XCTAssertEqual(sessions.prepareToQuit(), .terminateCancel)
+                XCTAssertTrue(sessions.isReserved(file))
+                XCTAssertThrowsError(try sessions.validateBranchSwitch(in: self.root))
+                do {
+                    try await sessions.withGitOperation(in: root) { XCTFail() }
+                    XCTFail()
+                } catch PullCheckoutError.checkoutBusy {}
+                throw PullUpdateError.commitFailed
+            }
+        } catch PullUpdateError.commitFailed {}
+        XCTAssertFalse(sessions.isReserved(file))
+        XCTAssertEqual(sessions.prepareToQuit(), .terminateNow)
+        try sessions.validateBranchSwitch(in: root)
+    }
+
+    @MainActor
+    func testCheckoutRefreshWaitsForSheetDismissalAndHandlesRemovedFiles() async throws {
+        _ = NSApplication.shared
+        let url = root.appendingPathComponent("Old.md")
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        window.makeKeyAndOrderFront(nil)
+        let sheet = NSPanel()
+        window.beginSheet(sheet, completionHandler: nil)
+        try Data("# New branch".utf8).write(to: url)
+        reader.branchChanged(in: root)
+        XCTAssertEqual(reader.reader.rawMarkdown, "Old.md")
+        window.endSheet(sheet)
+        for _ in 0..<100 where reader.reader.rawMarkdown != "# New branch" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(reader.reader.rawMarkdown, "# New branch")
+        try FileManager.default.removeItem(at: url)
+        reader.branchChanged(in: root)
+        XCTAssertNotEqual(reader.documentURL, url)
+    }
+
+    @MainActor
+    func testCheckoutReservationExcludesEditingSavingMovingAndQuitting() async throws {
+        _ = NSApplication.shared
+        let sessions = WritingSessions()
+        let url = root.appendingPathComponent("Old.md")
+        let window = try ReaderWindow(url: url)
+        defer { window.close() }
+        try await sessions.switchBranch(in: root) {
+            XCTAssertTrue(sessions.isReserved(url))
+            XCTAssertFalse(
+                sessions.isReserved(root.appendingPathExtension("another").appendingPathComponent("Old.md")))
+            XCTAssertEqual(sessions.prepareToQuit(), .terminateCancel)
+            XCTAssertThrowsError(try sessions.validateBranchSwitch(in: self.root))
+            do {
+                try await sessions.reserveFiles([url]) { XCTFail() }
+                XCTFail()
+            } catch WorkspaceFile.Failure.busy {}
+            sessions.edit(url, selection: nil, source: nil, owner: window)
+            XCTAssertNil(sessions.existing(for: url))
+        }
+        XCTAssertFalse(sessions.isReserved(url))
+        _ = sessions.show(try MarkdownDraft(contentsOf: url), owner: window)
+        XCTAssertThrowsError(try sessions.validateBranchSwitch(in: root)) {
+            XCTAssertEqual($0 as? PullRequestWorkspaceError, .checkoutWriter)
+        }
+    }
+}

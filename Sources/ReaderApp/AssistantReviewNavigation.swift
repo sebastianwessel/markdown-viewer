@@ -201,14 +201,9 @@ final class AssistantReviewNavigation: NSObject {
         source: String, defaults: UserDefaults = .standard, isCurrent: @autoclosure () -> Bool,
         configure: (AssistantOverview) -> Void
     ) {
-        #if APP_STORE
-            let sessionID: UUID? = nil
-            let routedModel: String? = nil
-        #else
-            let console = provider == .external(.opencode)
-            let sessionID = console ? OpenCodeSession.shared.installation?.sessionID : nil
-            let routedModel = console ? AssistantModelOptions.load(for: .opencode, defaults: defaults).model : nil
-        #endif
+        let console = provider == .external(.opencode)
+        let sessionID = console ? OpenCodeSession.shared.installation?.sessionID : nil
+        let routedModel = console ? AssistantModelOptions.load(for: .opencode, defaults: defaults).model : nil
         guard
             memoryKey?.scope != scope || memoryKey?.provider != provider
                 || memoryKey?.sessionID != sessionID || memoryKey?.routedModel != routedModel

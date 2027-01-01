@@ -150,6 +150,7 @@ final class RenderingSurfaceTests: XCTestCase {
             window.appearance = appearance
             try await controller.preparePreviewOfFile(at: url)
             XCTAssertFalse(reader.allowsMediaInspection)
+            XCTAssertFalse(reader.allowsRemoteImages)
             XCTAssertFalse(reader.allowsCodeCopy)
             try checkPage(reader, source: source, ending: ending, appearance: appearance)
             guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"]?.isEmpty == false else { return }

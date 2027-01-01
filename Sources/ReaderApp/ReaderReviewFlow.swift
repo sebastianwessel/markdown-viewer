@@ -197,7 +197,7 @@ final class ReaderReviewFlow {
                 cancelRequest()
             }
         }
-        if request == nil, ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
+        if request == nil, hasGitHubOrigin?(root) == true {
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)

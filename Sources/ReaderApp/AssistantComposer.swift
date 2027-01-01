@@ -122,19 +122,20 @@ final class AssistantComposer {
         if oversized { return Status(assistantString("Please shorten your question.")) }
         guard provider != nil else {
             guard panel.ready else { return Status(notice ?? "") }
+            let unavailable =
+                destination.missingPreferenceTitle.map {
+                    $0 + " · " + assistantString("Preferred assistant unavailable.")
+                } ?? assistantString("No assistant available.")
             let message =
                 copyOnly
-                ? "Copy your question and context to use in another app."
-                : destination.hasModels ? "Preferred assistant unavailable." : "No assistant available."
-            let rescan = copyOnly && destination.availability == .unsupported ? nil : assistantString("Rescan")
-            return Status(notice ?? assistantString(message), action: rescan)
+                ? unavailable + " " + assistantString("Copy your question and context to use in another app.")
+                : unavailable
+            return Status(notice ?? message, action: assistantString("Rescan"))
         }
         if blocked { return Status(assistantString("Sending blocked. Use the lock to change sharing.")) }
-        #if !APP_STORE
-            if destination.needsModelChoice {
-                return Status(assistantString(destination.awaitsFirstModel ? "model.invalid" : "model.rejected"))
-            }
-        #endif
+        if destination.needsModelChoice {
+            return Status(assistantString(destination.awaitsFirstModel ? "model.invalid" : "model.rejected"))
+        }
         if let notice {
             let action: String? =
                 switch recovery {

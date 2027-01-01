@@ -1,5 +1,103 @@
 # Verification
 
+## One build for GitHub and Homebrew
+
+1 January 2027 · MD-DISTRIBUTION · MD-UPDATE · MD-IMAGES · MD-WRITE · MD-START · M1 Max · macOS 27.3.1 · Swift 6.4.4
+
+- Built and verified the full ad hoc app, CLI and sandboxed Quick Look extension. Launch Services opened Field Notes in the packaged app. Bundle regression tests exercised invalid permissions and unexpected executables. The release workflow defaults to Unsigned and Test release.
+- Local release simulations passed for both signing choices, including rejection and retry paths. No Apple credentials were used. A real Homebrew installation in a disposable prefix upgraded the published 0.5.1 cask to a temporary 0.5.2 copy of the ad hoc build, then uninstalled and reinstalled it. The installed bundle matched the candidate. The project version stayed at 0.5.1.
+- The Atlas Read and Live checks passed outside the repository. The test now opens the window through the production path and checks that the tab bar is visible before comparing positions. Other focused checks covered explicit remote image loading and preserving the selected passage and draft across assistant setup.
+- The fresh Swift suite with coverage passed 1,935 tests and skipped 34 with zero failures. A separate run of all seven release download tests passed against the final ZIP. All 32 focused tests passed after the Atlas test harness change.
+- Workflow validation, actionlint, strict formatting checks on the changed Swift files and localization checks for all nine languages passed.
+
+Still to verify on a release candidate are the hosted publication, clean-account Gatekeeper behavior, Finder Quick Look and Shortcuts. The Signed route also needs a live Developer ID, notarization and stapling check. Live provider and two-account collaboration checks were outside this run.
+
+## Apple answer generation strategies
+
+31 December 2026 · MD-CONNECTED-REVIEW · M1 Max · macOS 27.3.1 · Swift 6.4.4 · Apple Intelligence, 4,096 tokens
+
+An isolated debug build compared the compact typed Explore answer path with four alternatives. Two agents authored 30 new questions and 66 fictional Markdown documents, five questions each in English, French, German, Italian, Japanese and Spanish. Each question had two or three checked passages, including distractors where applicable. All previews matched the fixture byte for byte. Questions and documents used the same language, with English requested for the reply. Each condition used the same evidence in a fresh conversation, greedy generation and the production citation and quantity checks. Retrieval was held fixed. This is a separate dataset from the studies below.
+
+| Method | Correct / 30 | Misleading | Incomplete | Rejected | Exact source sets | Correct with exact sources | Median seconds | Mean input / output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current | 13 | 7 | 5 | 5 | 13 | 11 | 3.20 | 531 / 101 |
+| Reflection prompt | 14 | 7 | 5 | 4 | 14 | 13 | 3.03 | 560 / 97 |
+| Justification before answer | 14 | 9 | 4 | 3 | 17 | 13 | 4.11 | 569 / 132 |
+| Supporting phrase or gap before answer | 11 | 11 | 4 | 4 | 15 | 10 | 3.72 | 574 / 125 |
+| Separate verification session | 13 | 6 | 6 | 5 | 13 | 11 | 6.34 | 1,164 / 193 |
+
+The compact schema already generates detail and source IDs before answering. Reflection changed the instruction alone. The extra guided fields asked for a short applicability justification or the shortest supporting phrase from each applicable source or a gap. Only final visible answers were assessed. Verification reused the paired baseline draft with original source IDs. All five retries after an unusable draft failed again. Verification costs include the first pass. Across the 150 live calls, the highest reported input plus output was 887 tokens. Times include validation and exclude search. The 195 displayed quotations matched the source text.
+
+Two independent agents graded shuffled replies and agreed on 93 of 94 unique visible answers. Both rejected the disputed answer as incorrect. It was counted as misleading because it introduced an unsupported obligation. Exact sets required a visible answer. A partial response needed both the known fact and an acknowledged gap. Conflicts required both positions and explicit disagreement. All methods scored 3/5 on English, 2/6 on partial questions and 0/6 on conflicts. Scores for entirely missing facts were 1, 2, 3, 0 and 1 out of six in table order. Justification fixed three questions and regressed two. Self-verification fixed none. No default was changed. The single small run on one Mac does not establish a general accuracy or timing advantage. Other model variants, the mounted UI and free-form text output were outside this study.
+
+## Explore answers with fixed passages
+
+31 December 2026 · MD-CONNECTED-REVIEW · M1 Max, macOS 27.3.1 · Apple Intelligence (4,096 tokens) and Codex gpt-6.1-terra (low effort)
+
+The study in `Tests/DiscoveryEvaluation/README.md` held the passages fixed to isolate answer generation. It used the working tree with the automatic context changes below as the baseline. Each provider received every excerpt in fixture order, including distractors, with the same question in a fresh conversation requesting English. The prompts excluded the answer key. The 24 initial questions and 12 separately authored checks cover English, German, Spanish, French, Italian and Japanese. Two agents independently scored 144 shuffled replies without provider or revision labels. Their binary grades agreed on all 144. Wrong entities, invented facts and rejected replies failed. Missing facts required a clear acknowledgement, and partial cases also required the supported fact. Exact citation sets were scored separately against zero-based file indices, ignoring duplicate references. An empty set was expected when none of the passages answered the question.
+
+| Typed questions | Apple before | Apple revised | Terra before | Terra revised |
+| --- | ---: | ---: | ---: | ---: |
+| Correct, initial set | 3/24 | 3/24 | 24/24 | 24/24 |
+| Correct, separate check | 2/12 | 2/12 | 12/12 | 12/12 |
+| English / other languages | 2/6 · 3/30 | 2/6 · 3/30 | 6/6 · 30/30 | 6/6 · 30/30 |
+| Explicit conflict | 0/6 | 0/6 | 6/6 | 6/6 |
+| Missing fact handled | 0/9 | 0/9 | 9/9 | 9/9 |
+| Partial answer with gap | 0/9 | 0/9 | 9/9 | 9/9 |
+| Exact source sets | 10/36 | 10/36 | 17/36 | 34/36 |
+| Verbatim quotes | 56/56 | 55/55 | 81/81 | 47/47 |
+| Rejected replies | 4 | 4 | 0 | 0 |
+| Median generation and validation time | 4.01 s | 4.23 s | 3.70 s | 3.59 s |
+
+Terra cited the expected files alone on all nine partial cases, up from one. With no answer, seven of nine replies now carried no citations. Two included related context while explicitly acknowledging the missing fact. Reported output fell from 2,068 to 1,472 tokens across 36 requests. Apple supplied the afternoon intermission for an evening screening and confused a bell with a clock face. Several alternative instructions, extra classification and a separate facts field failed to address this consistently. We retained the original compact typed-question format. These short excerpts fit comfortably inside the local context window. One observation per condition, overlapping runs and builds make timing descriptive. No speed or general accuracy claim follows from this sample.
+
+**Source status and spelling controls.** Five more cases used both typed questions and Explain on a selected question. For the same 19-day rule, both providers said 19 days without a label. With only the archived rule, Terra distinguished the old period from an unknown current one. Apple originally repeated 19 days in chat. With an additional historical-only reminder it showed the app’s insufficient evidence message. Explain still rejected the archived-only Apple reply. Rejection does not establish that the model understood the label. Adding an unmarked 43-day rule yielded 43 days from both providers in chat. Apple cited both sources. In Explain, Apple gave 43 days with a partial warning.
+
+The current automatic selection picked only the requested key in both file orders. We then supplied both assignments deliberately. Both revised providers returned 41 with just the source for `spoolID` in both orders and both actions, despite `spoolId` being 410. On six additional key pairs in six languages, in both file orders, Apple returned only the requested number with only the expected citation in 4/12 baseline trials. Moving exact matches first gave 2/12. Keeping the original order and marking competing spellings gave 12/12. This measures the number and source only. The pairs were used during development. The final targeted history and spelling hints do not activate on the 36 main questions.
+
+**Checks.** In the German app with a fictional folder, automatic selection chose the matching assignment. Terra and Apple returned 67, and following the citation opened the definition. Asking for an absent unit produced a gap notice. Switching back to Terra restored its conversation. This UI check preceded the final spelling refinement. The coverage run completed with 1,927 passed, 34 skipped and no failures before final refinements. A final focused run passed 114 with two opt-in skips and no failures. Other hardware, other providers, stale document changes and sharing modes were not manually rechecked.
+
+## Explore automatic context
+
+31 December 2026 · MD-CONNECTED-REVIEW · M1 Max, macOS 27.3.1 · baseline `0379b27`
+
+The paired study in `Tests/DiscoveryEvaluation/README.md` used 36 new fictional questions and 137 short Markdown documents in English, German, Italian, French, Spanish and Japanese. Each language had two setting lookups, three questions requiring two passages and one with no answer. We used the cases during development, including a second batch that exposed dotted and hyphenated key misses. These are regression measurements. They do not predict accuracy on other libraries.
+
+| What Explore selected | Before | Revised |
+| --- | ---: | ---: |
+| Required passages found among candidates | 37/48 | 48/48 |
+| Required passages checked automatically | 36/48 | 48/48 |
+| English / other languages checked | 6/8 · 30/40 | 8/8 · 40/40 |
+| Answerable questions with all evidence checked | 18/30 | 30/30 |
+| Exact sets, including empty sets | 10/36 | 22/36 |
+| Additional passages | 26 | 22 |
+| Median / p95 search time | 39.2 / 62.3 ms | 39.4 / 60.8 ms |
+
+Five alternating preview runs per version used a separate folder per question. Times include scanning and selection. Builds overlapped the measurements. In a separate search-only check, each question shared all 137 documents in fixture order with zero-based numeric filenames. Required passages selected rose from 36 to 48 and extras fell from 51 to 22. Two French lookups accounted for the difference between the original folder layouts. All revised selections matched across layouts by content and order.
+
+**Live answers.** The app's typed-question path requested English in a fresh conversation. The same checked excerpts went to Apple Intelligence (4,096-token context) and Codex gpt-6.1-terra at low effort. An empty selection skipped generation. Each provider received 28 requests before and 35 after. Median latency below compares the 28 questions sent in both versions, excluding search. Each live request ran once. Treat latency differences as descriptive.
+
+| Measure | Apple before | Apple revised | Terra before | Terra revised |
+| --- | ---: | ---: | ---: | ---: |
+| Setting value present with its defining source | 1/12 | 12/12 | 1/12 | 12/12 |
+| Both required passages cited | 12/18 | 13/18 | 17/18 | 18/18 |
+| Complete two-passage answers | 5/18 | 5/18 | 17/18 | 18/18 |
+| Conflicts explicitly identified | 0/3 | 0/3 | 2/3 | 3/3 |
+| Exact quotes among accepted citations | 35/35 | 44/44 | 52/52 | 59/59 |
+| Median provider time on paired requests | 3.49 s | 3.42 s | 4.06 s | 3.92 s |
+
+Two agents independently assessed 84 shuffled replies without provider or revision labels. A complete answer must preserve the subject, include the requested facts and resolve the decision or state the conflict. Invalid and partial answers count as misses. Reviewers agreed on 80 grades. We treated a mistranslated weather condition as partial and an explicit weekday restriction for an already sealed sample as complete. The separate setting check measures the number and citation only.
+
+**Limits.** Eleven of the twelve newly covered questions were setting lookups. The other was an Italian conflict. With both rules available, Apple offered 11 °C or 18 °C as alternatives. Terra identified the unresolved conflict. Five of six unanswerable questions still selected plausible distractors in both versions. Each provider returned three explicit unknowns. Apple answered about a different telescope and one response failed validation. Two Terra responses lacked validated citations. The remaining question had no selection.
+
+**German output.** A separate Apple run with the revised selection and German interface language used the same 35 nonempty previews. All 12 lookup values appeared with the expected citations. Median provider time was 3.28 s. None of the three conflicts was explicit. On the German registration question the answer reversed the rule for groups of ten or more children despite quoting it. The language change alone did not reliably resolve these errors.
+
+**Packaged reader.** In a separate German UI check, opening a folder, selecting a question and choosing More → Explore checked `paintDepth: 67` and excluded `paintdepth: 670`. Terra returned 67 with a citation. Switching to Apple preserved the selection. Explain and a subsequent typed follow-up both paraphrased the question without the value. Switching back restored the Terra conversation. This check used a different interaction from the fresh English benchmark.
+
+**Regression check.** The first full run caught a second opening time from the wrong entrance. Comparing parallel phrases by alignment instead of word length fixed both language-tool variants. Of 145 focused tests, 144 passed and the separate live Codex test skipped. All 182 older Explore layouts matched the baseline counts and byte totals individually (192/192 required, 15 extras). With language tools disabled, each version selected 189/192 required passages and 69 extras, also unchanged per layout. After the last adjustment every new provider preview matched the paired run byte for byte. The desktop interaction preceded that adjustment.
+
+**Final checks.** The clean full coverage run passed 1,921 tests with 34 skips and zero failures. Strict Swift formatting on changed files, the workflow checks, direct app build, release preparation, ad hoc signature verification, archive checksum and packaged launch check passed. The M5 was excluded by request. Provider approval permutations, comment saving, correction Undo and a longer real-world library were outside this live study.
+
 ## Explore source status and identifier case
 
 31 December 2026 · MD-CONNECTED-REVIEW · M1 Max, macOS 27.3.1

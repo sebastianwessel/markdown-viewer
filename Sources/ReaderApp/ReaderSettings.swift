@@ -18,17 +18,15 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private(set) var discovery: Task<Void, Never>?
     private var scanStopped = false
     private var available = [AssistantModel]()
-    #if !APP_STORE
-        var toolSetup = ToolSetup()
-        private weak var setupOrigin: ReviewAssistant?
-        var updates: UpdateController?
-        private let nextAssistant = NSTextField(wrappingLabelWithString: "")
-        private let defaultAssistant = NSPopUpButton()
-        private let destinations: [AssistantModel] =
-            [.onDevice] + AssistantProvider.allCases.map(AssistantModel.external)
-        private var providers = [SettingsView.Provider]()
-        private var updateControls: SettingsView.UpdateControls?
-    #endif
+    var toolSetup = ToolSetup()
+    private weak var setupOrigin: ReviewAssistant?
+    var updates: UpdateController?
+    private let nextAssistant = NSTextField(wrappingLabelWithString: "")
+    private let defaultAssistant = NSPopUpButton()
+    private let destinations: [AssistantModel] =
+        [.onDevice] + AssistantProvider.allCases.map(AssistantModel.external)
+    private var providers = [SettingsView.Provider]()
+    private var updateControls: SettingsView.UpdateControls?
 
     init(preferences: ReadingPreferences? = nil) {
         self.preferences = preferences ?? .shared
@@ -41,21 +39,15 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     @objc private func show() {
-        #if !APP_STORE
-            if navigation.selected == .setup && !window.isVisible { toolSetup.rescan() }
-        #endif
+        if navigation.selected == .setup && !window.isVisible { toolSetup.rescan() }
         window.makeKeyAndOrderFront(nil)
         if !window.isKeyWindow { refreshActivePane() }
     }
 
     func showSetup(returningTo origin: ReviewAssistant? = nil) {
-        #if APP_STORE
-            navigation.visit(.assistant)
-        #else
-            setupOrigin = origin
-            toolSetup.returnToAssistant = origin == nil ? nil : { [weak self] in self?.window.close() }
-            navigation.visit(.setup)
-        #endif
+        setupOrigin = origin
+        toolSetup.returnToAssistant = origin == nil ? nil : { [weak self] in self?.window.close() }
+        navigation.visit(.setup)
         show()
     }
 
@@ -105,51 +97,40 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         localStatus.font = .preferredFont(forTextStyle: .callout)
         localStatus.textColor = .secondaryLabelColor
         sample.setAccessibilityLabel(localized("sampleTitle", table: "Settings"))
-        var root = SettingsView(
+
+        defaultAssistant.addItem(withTitle: localized("lastUsed", table: "Settings"))
+        for model in destinations {
+            defaultAssistant.addItem(withTitle: model.title)
+            defaultAssistant.lastItem?.representedObject = model.preference
+        }
+        defaultAssistant.target = self
+        defaultAssistant.action = #selector(setDefaultAssistant)
+        defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
+        nextAssistant.font = .preferredFont(forTextStyle: .callout)
+        nextAssistant.textColor = .secondaryLabelColor
+        nextAssistant.setAccessibilityLabel(localized("newChat", table: "Settings"))
+        providers = AssistantProvider.allCases.map { provider in
+            let row = SettingsView.Provider(provider, defaults: preferences.defaults)
+            row.sharing.target = self
+            row.sharing.action = #selector(setPermission(_:))
+            return row
+        }
+        center.addObserver(
+            self, selector: #selector(refreshOpenCode), name: .openCodeSessionChanged, object: nil)
+        center.addObserver(
+            self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
+        if let updates {
+            updateControls = SettingsView.UpdateControls(updates)
+            center.addObserver(self, selector: #selector(refresh), name: UpdateController.changed, object: updates)
+        }
+
+        let root = SettingsView(
             navigation: navigation, reading: readingChoices, sample: sample, localStatus: localStatus,
-            rescan: rescan, progress: progress)
-
-        #if !APP_STORE
-            defaultAssistant.addItem(withTitle: localized("lastUsed", table: "Settings"))
-            for model in destinations {
-                defaultAssistant.addItem(withTitle: model.title)
-                defaultAssistant.lastItem?.representedObject = model.preference
-            }
-            defaultAssistant.target = self
-            defaultAssistant.action = #selector(setDefaultAssistant)
-            defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
-            root.toolSetup = toolSetup
-            root.defaultAssistant = defaultAssistant
-            nextAssistant.font = .preferredFont(forTextStyle: .callout)
-            nextAssistant.textColor = .secondaryLabelColor
-            nextAssistant.setAccessibilityLabel(localized("newChat", table: "Settings"))
-            root.nextAssistant = nextAssistant
-            providers = AssistantProvider.allCases.map { provider in
-                let row = SettingsView.Provider(provider, defaults: preferences.defaults)
-                row.sharing.target = self
-                row.sharing.action = #selector(setPermission(_:))
-                return row
-            }
-            root.providers = providers
-            center.addObserver(
-                self, selector: #selector(refreshOpenCode), name: .openCodeSessionChanged, object: nil)
-            center.addObserver(
-                self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
-            if let updates {
-                updateControls = SettingsView.UpdateControls(updates)
-                root.updateControls = updateControls
-                center.addObserver(self, selector: #selector(refresh), name: UpdateController.changed, object: updates)
-            }
-        #endif
-
+            rescan: rescan, progress: progress, toolSetup: toolSetup, defaultAssistant: defaultAssistant,
+            nextAssistant: nextAssistant, providers: providers, updateControls: updateControls)
         refresh()
-        // The direct edition includes model, sharing and session controls for
-        // three providers. Keep the form scrollable on smaller displays.
-        #if APP_STORE
-            let size = NSSize(width: 724, height: 552)
-        #else
-            let size = NSSize(width: 724, height: 660)
-        #endif
+        // Keep model, sharing and session controls scrollable on smaller displays.
+        let size = NSSize(width: 724, height: 660)
         let panel = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -168,19 +149,15 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         navigation.onChange = { [weak self, weak panel] pane in
             guard let self, panel?.isVisible == true else { return }
             if pane != .assistant { leaveAssistant() }
-            #if !APP_STORE
-                if pane == .setup { toolSetup.rescan() } else { toolSetup.cancel() }
-            #endif
+            if pane == .setup { toolSetup.rescan() } else { toolSetup.cancel() }
             refreshActivePane()
         }
         center.addObserver(
             self, selector: #selector(refreshActivePane), name: NSWindow.didBecomeKeyNotification, object: panel)
         center.addObserver(
             self, selector: #selector(leaveAssistant), name: NSWindow.willCloseNotification, object: panel)
-        #if !APP_STORE
-            center.addObserver(
-                self, selector: #selector(stopSetup), name: NSWindow.willCloseNotification, object: panel)
-        #endif
+        center.addObserver(
+            self, selector: #selector(stopSetup), name: NSWindow.willCloseNotification, object: panel)
         return panel
     }
 
@@ -206,11 +183,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         stopScan()
         scanStopped = true
         // A stopped discovery cannot turn the previous snapshot into new permission.
-        #if APP_STORE
-            localStatus.stringValue = flowString("stopped")
-        #else
-            refreshDestination()
-        #endif
+        refreshDestination()
     }
 
     private func scanAssistants() {
@@ -221,44 +194,37 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         // A previous installation cannot authorize a new connection during
         // discovery. Keep the current policy visible and revocable.
         available.removeAll()
-        #if APP_STORE
-            localStatus.stringValue = activity
-        #else
-            // Announce a single search for all providers. Leave the last
-            // snapshot in place so status rows don't jump during a rescan.
-            for item in defaultAssistant.itemArray { item.subtitle = nil }
-            nextAssistant.stringValue = activity
-            refreshSharing()
-        #endif
+        // Announce a single search for all providers. Leave the last
+        // snapshot in place so status rows don't jump during a rescan.
+        for item in defaultAssistant.itemArray { item.subtitle = nil }
+        nextAssistant.stringValue = activity
+        refreshSharing()
         discovery = Task { [weak self, scan] in
             guard !Task.isCancelled else { return }
             let (availability, installations) = await scan()
             guard !Task.isCancelled, let self else { return }
             stopScan()
             localStatus.stringValue = availability.hint
-            available = availability == .available ? [.onDevice] : []
-            #if !APP_STORE
-                available += installations.map { .external($0.provider) }
-                refreshDestination()
-                refreshSharing()
-                for row in providers {
-                    let tool = installations.first { $0.provider == row.provider }
-                    if row.provider == .opencode {
-                        row.installation = tool == nil ? .missing : .installed
-                        row.status.stringValue = openCodeString(tool == nil ? "missing" : "session")
-                        row.access?.refresh()
-                        continue
-                    }
-                    let source = AssistantInstallation.source(of: row.provider, executable: tool?.executable)
-                    let installation = tool.map {
-                        SetupTool.Report(.installed, source: source, executable: $0.executable)
-                    }
-                    toolSetup.reconcile(row.provider, installation: installation)
+            available = AssistantModel.available(availability, installations)
+            refreshDestination()
+            refreshSharing()
+            for row in providers {
+                let tool = installations.first { $0.provider == row.provider }
+                if row.provider == .opencode {
                     row.installation = tool == nil ? .missing : .installed
-                    row.status.stringValue = source?.label ?? localized("notFound", table: "Settings")
-                    row.status.toolTip = tool?.executable?.path
+                    row.status.stringValue = openCodeString(tool == nil ? "missing" : "session")
+                    row.access?.refresh()
+                    continue
                 }
-            #endif
+                let source = AssistantInstallation.source(of: row.provider, executable: tool?.executable)
+                let installation = tool.map {
+                    SetupTool.Report(.installed, source: source, executable: $0.executable)
+                }
+                toolSetup.reconcile(row.provider, installation: installation)
+                row.installation = tool == nil ? .missing : .installed
+                row.status.stringValue = source?.label ?? localized("notFound", table: "Settings")
+                row.status.toolTip = tool?.executable?.path
+            }
         }
         updateDiscoveryControl()
     }
@@ -282,123 +248,114 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 picker.selectedSegment = selected
             }
         }
-        #if !APP_STORE
-            refreshDestination()
-            let pinned = preferences.defaults.string(forKey: AssistantModel.defaultKey)
-            defaultAssistant.select(defaultAssistant.itemArray.first { $0.representedObject as? String == pinned })
-            refreshSharing()
-            if let updates { updateControls?.refresh(updates) }
-        #endif
+        refreshDestination()
+        let pinned = preferences.defaults.string(forKey: AssistantModel.defaultKey)
+        defaultAssistant.select(defaultAssistant.itemArray.first { $0.representedObject as? String == pinned })
+        refreshSharing()
+        if let updates { updateControls?.refresh(updates) }
     }
 
-    #if !APP_STORE
-        @objc private func stopSetup() {
-            toolSetup.cancel()
-            let origin = setupOrigin
-            setupOrigin = nil
-            toolSetup.returnToAssistant = nil
-            origin?.returnFromSetup()
+    @objc private func stopSetup() {
+        toolSetup.cancel()
+        let origin = setupOrigin
+        setupOrigin = nil
+        toolSetup.returnToAssistant = nil
+        origin?.returnFromSetup()
+    }
+
+    @objc private func refreshOpenCode() {
+        stopScan()
+        // Assistant scans again whenever it comes into view.
+        if window.isVisible && navigation.selected == .assistant { scanAssistants() }
+    }
+
+    @objc private func setDefaultAssistant() {
+        preferences.defaults.set(
+            defaultAssistant.selectedItem?.representedObject as? String, forKey: AssistantModel.defaultKey)
+        refreshDestination()
+    }
+
+    private func refreshDestination() {
+        guard discovery == nil else { return }
+        if scanStopped {
+            nextAssistant.stringValue = flowString("stopped")
+            return
         }
-
-        @objc private func refreshOpenCode() {
-            stopScan()
-            // Assistant scans again whenever it comes into view.
-            if window.isVisible && navigation.selected == .assistant { scanAssistants() }
-        }
-
-        @objc private func setDefaultAssistant() {
-            preferences.defaults.set(
-                defaultAssistant.selectedItem?.representedObject as? String, forKey: AssistantModel.defaultKey)
-            refreshDestination()
-        }
-
-        private func refreshDestination() {
-            guard discovery == nil else { return }
-            if scanStopped {
-                nextAssistant.stringValue = flowString("stopped")
-                return
-            }
-            let defaults = preferences.defaults
-            let last = defaults.string(forKey: AssistantModel.lastUsedKey)
-            defaultAssistant.itemArray.first?.subtitle = destinations.first { $0.preference == last }?.title
-            for (item, model) in zip(defaultAssistant.itemArray.dropFirst(), destinations) {
-                if !available.contains(model) {
-                    item.subtitle = localized("notFound", table: "Settings")
-                } else if let provider = model.externalProvider {
-                    item.subtitle = AssistantPermission(provider: provider, defaults: defaults).mode.title
-                } else {
-                    item.subtitle = localized("state.ready", table: "Settings")
-                }
-            }
-
-            // A missing preference is still the intended recipient. Never
-            // describe another installed assistant as the user's choice.
-            let preference = AssistantModel.preferred(in: defaults)
-            let intended = preference == nil ? available.first : destinations.first { $0.preference == preference }
-            guard let intended, !available.isEmpty else {
-                nextAssistant.stringValue = localized("noAssistants", table: "Settings")
-                return
-            }
-            let key: String
-            if !available.contains(intended) {
-                key = "noDestination"
-            } else if let provider = intended.externalProvider,
-                AssistantPermission(provider: provider, defaults: defaults).mode == .never
-            {
-                key = "blockedDestination"
+        let defaults = preferences.defaults
+        let last = defaults.string(forKey: AssistantModel.lastUsedKey)
+        defaultAssistant.itemArray.first?.subtitle = destinations.first { $0.preference == last }?.title
+        for (item, model) in zip(defaultAssistant.itemArray.dropFirst(), destinations) {
+            if !available.contains(model) {
+                item.subtitle = localized("notFound", table: "Settings")
+            } else if let provider = model.externalProvider {
+                item.subtitle = AssistantPermission(provider: provider, defaults: defaults).mode.title
             } else {
-                key = "newChatDestination"
-            }
-            nextAssistant.stringValue = String(format: localized(key, table: "Settings"), intended.title)
-        }
-
-        private func refreshSharing() {
-            for row in providers {
-                let mode = row.permission.mode
-                let installed = available.contains(.external(row.provider))
-                for item in row.sharing.itemArray {
-                    guard let option = item.representedObject as? AssistantPermission.Mode else { continue }
-                    // Older saved-file grants remain visible only while active.
-                    item.isHidden = option == .always && mode != .always
-                    item.isEnabled = option == mode || (option != .always && (option != .connected || installed))
-                    if mode == option { row.sharing.select(item) }
-                }
-                row.canChooseModel = installed && mode != .never
-                if row.canChooseModel {
-                    row.model.configure(provider: row.provider, defaults: preferences.defaults)
-                }
+                item.subtitle = localized("state.ready", table: "Settings")
             }
         }
 
-        @objc private func setPermission(_ picker: NSPopUpButton) {
-            guard let row = providers.first(where: { $0.sharing === picker }),
-                let mode = picker.selectedItem?.representedObject as? AssistantPermission.Mode,
-                mode != .always, mode != .connected || available.contains(.external(row.provider))
-            else {
-                refreshSharing()
-                return
-            }
-            row.permission.mode = mode
+        // A missing preference is still the intended recipient. Never
+        // describe another installed assistant as the user's choice.
+        let preference = AssistantModel.preferred(in: defaults)
+        let intended = preference == nil ? available.first : destinations.first { $0.preference == preference }
+        guard let intended, !available.isEmpty else {
+            nextAssistant.stringValue = localized("noAssistants", table: "Settings")
+            return
         }
-    #endif
+        let key: String
+        if !available.contains(intended) {
+            key = "noDestination"
+        } else if let provider = intended.externalProvider,
+            AssistantPermission(provider: provider, defaults: defaults).mode == .never
+        {
+            key = "blockedDestination"
+        } else {
+            key = "newChatDestination"
+        }
+        nextAssistant.stringValue = String(format: localized(key, table: "Settings"), intended.title)
+    }
+
+    private func refreshSharing() {
+        for row in providers {
+            let mode = row.permission.mode
+            let installed = available.contains(.external(row.provider))
+            for item in row.sharing.itemArray {
+                guard let option = item.representedObject as? AssistantPermission.Mode else { continue }
+                // Older saved-file grants remain visible only while active.
+                item.isHidden = option == .always && mode != .always
+                item.isEnabled = option == mode || (option != .always && (option != .connected || installed))
+                if mode == option { row.sharing.select(item) }
+            }
+            row.canChooseModel = installed && mode != .never
+            if row.canChooseModel {
+                row.model.configure(provider: row.provider, defaults: preferences.defaults)
+            }
+        }
+    }
+
+    @objc private func setPermission(_ picker: NSPopUpButton) {
+        guard let row = providers.first(where: { $0.sharing === picker }),
+            let mode = picker.selectedItem?.representedObject as? AssistantPermission.Mode,
+            mode != .always, mode != .connected || available.contains(.external(row.provider))
+        else {
+            refreshSharing()
+            return
+        }
+        row.permission.mode = mode
+    }
 }
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
     enum Pane: CaseIterable {
-        case reading, assistant
-        #if !APP_STORE
-            case setup, updates
-        #endif
+        case reading, assistant, setup, updates
 
         var title: String {
             switch self {
             case .reading: return localized("reading", table: "Settings")
             case .assistant: return assistantString("Assistant")
-            #if !APP_STORE
-                case .setup: return localized("tools", table: "Settings")
-                case .updates: return localized("updates", table: "Settings")
-            #endif
+            case .setup: return localized("tools", table: "Settings")
+            case .updates: return localized("updates", table: "Settings")
             }
         }
 
@@ -406,10 +363,8 @@ final class SettingsNavigation: ObservableObject {
             switch self {
             case .reading: return "textformat.size"
             case .assistant: return "sparkles"
-            #if !APP_STORE
-                case .setup: return "wrench.and.screwdriver"
-                case .updates: return "arrow.triangle.2.circlepath"
-            #endif
+            case .setup: return "wrench.and.screwdriver"
+            case .updates: return "arrow.triangle.2.circlepath"
             }
         }
     }
@@ -450,84 +405,78 @@ private struct SettingsView: View {
     let localStatus: NSTextField
     let rescan: NSButton
     let progress: NSProgressIndicator
-    #if !APP_STORE
-        @MainActor
-        @Observable
-        final class Provider {
-            let provider: AssistantProvider
-            let permission: AssistantPermission
-            var installation: SetupTool.Status?
-            let status = NSTextField(labelWithString: "")
-            let model = AssistantModelPicker()
-            let access: OpenCodeAccessButton?
-            // An open AppKit menu must respect revocation immediately. SwiftUI
-            // also needs this value when it mounts the row after a new scan.
-            var canChooseModel = false {
-                didSet { model.isEnabled = canChooseModel }
-            }
-            let sharing = NSPopUpButton()
+    let toolSetup: ToolSetup
+    let defaultAssistant: NSPopUpButton
+    let nextAssistant: NSTextField
+    let providers: [Provider]
+    let updateControls: UpdateControls?
 
-            init(_ provider: AssistantProvider, defaults: UserDefaults) {
-                self.provider = provider
-                permission = AssistantPermission(provider: provider, defaults: defaults)
-                access = provider == .opencode ? OpenCodeAccessButton(permission: permission) : nil
-                status.font = .preferredFont(forTextStyle: .callout)
-                status.textColor = .secondaryLabelColor
-                status.setAccessibilityLabel(provider.title)
-                model.configure(provider: provider, defaults: defaults)
-                model.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
-                sharing.identifier = NSUserInterfaceItemIdentifier("sharing." + provider.rawValue)
-                sharing.setAccessibilityLabel(permission.menuTitle)
-                sharing.setAccessibilityHelp(localized("sharingHelp", table: "Settings"))
-                sharing.autoenablesItems = false
-                for mode in [AssistantPermission.Mode.ask, .connected, .never, .always] {
-                    sharing.addItem(withTitle: mode.title)
-                    sharing.lastItem?.representedObject = mode
-                }
+    @MainActor
+    @Observable
+    final class Provider {
+        let provider: AssistantProvider
+        let permission: AssistantPermission
+        var installation: SetupTool.Status?
+        let status = NSTextField(labelWithString: "")
+        let model = AssistantModelPicker()
+        let access: OpenCodeAccessButton?
+        // An open AppKit menu must respect revocation immediately. SwiftUI
+        // also needs this value when it mounts the row after a new scan.
+        var canChooseModel = false {
+            didSet { model.isEnabled = canChooseModel }
+        }
+        let sharing = NSPopUpButton()
+
+        init(_ provider: AssistantProvider, defaults: UserDefaults) {
+            self.provider = provider
+            permission = AssistantPermission(provider: provider, defaults: defaults)
+            access = provider == .opencode ? OpenCodeAccessButton(permission: permission) : nil
+            status.font = .preferredFont(forTextStyle: .callout)
+            status.textColor = .secondaryLabelColor
+            status.setAccessibilityLabel(provider.title)
+            model.configure(provider: provider, defaults: defaults)
+            model.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
+            sharing.identifier = NSUserInterfaceItemIdentifier("sharing." + provider.rawValue)
+            sharing.setAccessibilityLabel(permission.menuTitle)
+            sharing.setAccessibilityHelp(localized("sharingHelp", table: "Settings"))
+            sharing.autoenablesItems = false
+            for mode in [AssistantPermission.Mode.ask, .connected, .never, .always] {
+                sharing.addItem(withTitle: mode.title)
+                sharing.lastItem?.representedObject = mode
             }
         }
+    }
 
-        var toolSetup: ToolSetup?
-        var defaultAssistant: NSPopUpButton?
-        var nextAssistant: NSTextField?
-        var providers: [Provider] = []
-        @MainActor
-        @Observable
-        final class UpdateControls {
-            let automatic: NSButton
-            let manual: NSButton
-            let progress = NSProgressIndicator.smallSpinner()
-            var scheduled = false
-            var checking = false
+    @MainActor
+    @Observable
+    final class UpdateControls {
+        let automatic: NSButton
+        let manual: NSButton
+        let progress = NSProgressIndicator.smallSpinner()
+        var scheduled = false
+        var checking = false
 
-            init(_ updates: UpdateController) {
-                automatic = NSButton(
-                    checkboxWithTitle: updateString("automatic"), target: updates,
-                    action: #selector(UpdateController.toggleAutomatic))
-                manual = NSButton(
-                    title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
-            }
-
-            func refresh(_ updates: UpdateController) {
-                scheduled = updates.automatic
-                checking = updates.checking
-                automatic.state = scheduled ? .on : .off
-                automatic.setAccessibilityHelp(scheduled ? updateString("schedule") : nil)
-                manual.title = updates.checkTitle
-                manual.isEnabled = updates.canCheck
-                progress.indicate(checking ? updates.checkTitle : nil)
-            }
+        init(_ updates: UpdateController) {
+            automatic = NSButton(
+                checkboxWithTitle: updateString("automatic"), target: updates,
+                action: #selector(UpdateController.toggleAutomatic))
+            manual = NSButton(
+                title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
         }
 
-        var updateControls: UpdateControls?
-    #endif
+        func refresh(_ updates: UpdateController) {
+            scheduled = updates.automatic
+            checking = updates.checking
+            automatic.state = scheduled ? .on : .off
+            automatic.setAccessibilityHelp(scheduled ? updateString("schedule") : nil)
+            manual.title = updates.checkTitle
+            manual.isEnabled = updates.canCheck
+            progress.indicate(checking ? updates.checkTitle : nil)
+        }
+    }
 
     private var panes: [SettingsNavigation.Pane] {
-        #if APP_STORE
-            SettingsNavigation.Pane.allCases
-        #else
-            SettingsNavigation.Pane.allCases.filter { $0 != .updates || updateControls != nil }
-        #endif
+        SettingsNavigation.Pane.allCases.filter { $0 != .updates || updateControls != nil }
     }
 
     var body: some View {
@@ -553,32 +502,29 @@ private struct SettingsView: View {
                             .padding(.vertical, 8)
                     }
                 case .assistant: assistant
-                #if !APP_STORE
-                    case .setup:
-                        if let toolSetup { ToolSetupPane(model: toolSetup) }
-                    case .updates:
-                        if let controls = updateControls {
-                            Section {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    SettingControl(controls.automatic)
-                                    if controls.scheduled {
-                                        Text(updateString("schedule"))
-                                            .font(.callout).foregroundStyle(.secondary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .accessibilityHidden(true)
-                                    }
+                case .setup: ToolSetupPane(model: toolSetup)
+                case .updates:
+                    if let controls = updateControls {
+                        Section {
+                            VStack(alignment: .leading, spacing: 4) {
+                                SettingControl(controls.automatic)
+                                if controls.scheduled {
+                                    Text(updateString("schedule"))
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityHidden(true)
                                 }
-                                HStack {
-                                    if !controls.checking { SettingControl(controls.manual).fixedSize() }
-                                    SettingControl(controls.progress).fixedSize()
-                                    if controls.checking {
-                                        Text(updateString("checking")).accessibilityHidden(true)
-                                    }
-                                }
-                                .frame(minHeight: ReaderChrome.actionSize)
                             }
+                            HStack {
+                                if !controls.checking { SettingControl(controls.manual).fixedSize() }
+                                SettingControl(controls.progress).fixedSize()
+                                if controls.checking {
+                                    Text(updateString("checking")).accessibilityHidden(true)
+                                }
+                            }
+                            .frame(minHeight: ReaderChrome.actionSize)
                         }
-                #endif
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -621,129 +567,114 @@ private struct SettingsView: View {
     }
 
     @ViewBuilder private var assistant: some View {
-        #if !APP_STORE
-            if let defaultAssistant, let nextAssistant {
-                Section {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Text(localized("defaultAssistant", table: "Settings"))
-                            Spacer()
-                            choice(defaultAssistant)
-                        }
-                        HStack {
-                            SettingControl(nextAssistant).fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            discoveryControls
-                        }
-                    }
-                }
-            }
-        #endif
         Section {
             VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(AssistantModel.onDevice.title)
-                        SettingControl(localStatus).fixedSize(horizontal: false, vertical: true)
-                    }
+                HStack {
+                    Text(localized("defaultAssistant", table: "Settings"))
                     Spacer()
-                    #if APP_STORE
-                        discoveryControls
-                    #endif
+                    choice(defaultAssistant)
+                }
+                HStack {
+                    SettingControl(nextAssistant).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    discoveryControls
                 }
             }
         }
-        #if !APP_STORE
-            Section {
-                ForEach(providers, id: \.provider) { tool in
-                    let provider = SetupTool(rawValue: tool.provider.rawValue)
-                    let check = provider.flatMap { toolSetup?.lastChecks[$0] }
-                    HStack(alignment: .top, spacing: ReaderChrome.gap) {
-                        Group {
-                            if tool.access != nil {
-                                Image(systemName: "key").foregroundStyle(.secondary).accessibilityHidden(true)
-                            } else {
-                                ToolStatusIcon(status: check?.report.status ?? tool.installation)
+        Section {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AssistantModel.onDevice.title)
+                SettingControl(localStatus).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Section {
+            ForEach(providers, id: \.provider) { tool in
+                let provider = SetupTool(rawValue: tool.provider.rawValue)
+                let check = provider.flatMap { toolSetup.lastChecks[$0] }
+                HStack(alignment: .top, spacing: ReaderChrome.gap) {
+                    Group {
+                        if tool.access != nil {
+                            Image(systemName: "key").foregroundStyle(.secondary).accessibilityHidden(true)
+                        } else {
+                            ToolStatusIcon(status: check?.report.status ?? tool.installation)
+                        }
+                    }.frame(height: ReaderChrome.actionSize)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: ReaderChrome.gap) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tool.access == nil ? tool.provider.cliTitle : tool.provider.title).fontWeight(
+                                    .medium)
+                                SettingControl(tool.status).fixedSize()
                             }
-                        }.frame(height: ReaderChrome.actionSize)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: ReaderChrome.gap) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tool.access == nil ? tool.provider.cliTitle : tool.provider.title).fontWeight(
-                                        .medium)
-                                    SettingControl(tool.status).fixedSize()
-                                }
+                            Spacer(minLength: 0)
+                            SettingControl(tool.sharing).fixedSize()
+                        }
+                        if let access = tool.access {
+                            Text(openCodeString("cost")).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack {
+                                Link(openCodeString("guide"), destination: tool.provider.setupGuide)
                                 Spacer(minLength: 0)
-                                SettingControl(tool.sharing).fixedSize()
+                                SettingControl(access).fixedSize()
                             }
-                            if let access = tool.access {
-                                Text(openCodeString("cost")).font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                HStack {
-                                    Link(openCodeString("guide"), destination: tool.provider.setupGuide)
-                                    Spacer(minLength: 0)
-                                    SettingControl(access).fixedSize()
-                                }
+                        }
+                        if tool.installation == .installed {
+                            LabeledContent(
+                                tool.access == nil
+                                    ? localized("model", table: "Settings") : assistantString("model.name")
+                            ) {
+                                SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
                             }
-                            if tool.installation == .installed {
-                                LabeledContent(
-                                    tool.access == nil
-                                        ? localized("model", table: "Settings") : assistantString("model.name")
-                                ) {
-                                    SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
-                                }
-                                if let toolSetup, let provider {
-                                    LastToolCheck(model: toolSetup, tool: provider)
-                                }
+                            if let provider {
+                                LastToolCheck(model: toolSetup, tool: provider)
                             }
                         }
                     }
-                }
-            } header: {
-                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    SettingsSectionHeader(title: assistantString("Sharing")) {
-                        Button(localized("checkTools", table: "Settings"), systemImage: "wrench.and.screwdriver") {
-                            navigation.visit(.setup)
-                        }
-                    }
-                    Text(localized("sharingHelp", table: "Settings"))
-                        .font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        #endif
+        } header: {
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                SettingsSectionHeader(title: assistantString("Sharing")) {
+                    Button(localized("checkTools", table: "Settings"), systemImage: "wrench.and.screwdriver") {
+                        navigation.visit(.setup)
+                    }
+                }
+                Text(localized("sharingHelp", table: "Settings"))
+                    .font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
-#if !APP_STORE
-    /// Keep a section title and its actions distinct, even with long translations.
-    struct SettingsSectionHeader<Actions: View>: View {
-        let title: String
-        @ViewBuilder let actions: () -> Actions
+/// Keep a section title and its actions distinct, even with long translations.
+struct SettingsSectionHeader<Actions: View>: View {
+    let title: String
+    @ViewBuilder let actions: () -> Actions
 
-        var body: some View {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: ReaderChrome.inset) {
-                    heading.fixedSize()
-                    Spacer(minLength: 0)
-                    buttons.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    heading
-                    buttons
-                }
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: ReaderChrome.inset) {
+                heading.fixedSize()
+                Spacer(minLength: 0)
+                buttons.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                heading
+                buttons
             }
         }
-
-        private var heading: some View {
-            Text(verbatim: title).accessibilityAddTraits(.isHeader)
-        }
-
-        private var buttons: some View {
-            HStack(spacing: ReaderChrome.gap) { actions() }
-                .buttonStyle(.bordered)
-                .font(.body).fontWeight(.regular)
-                .textCase(nil)
-        }
     }
-#endif
+
+    private var heading: some View {
+        Text(verbatim: title).accessibilityAddTraits(.isHeader)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: ReaderChrome.gap) { actions() }
+            .buttonStyle(.bordered)
+            .font(.body).fontWeight(.regular)
+            .textCase(nil)
+    }
+}

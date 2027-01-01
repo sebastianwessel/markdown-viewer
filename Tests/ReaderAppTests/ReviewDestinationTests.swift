@@ -51,90 +51,88 @@ final class ReviewDestinationTests: XCTestCase {
         XCTAssertEqual(ReviewDestination.forPull(fork, feedback: try comments(fork)), .reviewer)
     }
 
-    #if !APP_STORE
-        func testCommittedFixRequiresTheReviewedDefinitionAndAnExactCheckoutOnlyForEditing() async throws {
-            let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-            defer { try? FileManager.default.removeItem(at: root) }
-            let inspection = GitInspection()
-            func git(_ arguments: String...) throws {
-                _ = try inspection.run(
-                    ["-c", "user.name=Station", "-c", "user.email=station@example.invalid"] + arguments, in: root)
-            }
-            let guide = root.appendingPathComponent("Checklist.md")
-            let limits = root.appendingPathComponent("Limits.md")
-            let instructions = "# Field station\n\n[Transfer limits](Limits.md)\n\nSet the upload timeout to 18.\n"
-            let definition = "The upload timeout is measured in minutes.\n"
-            try git("init", "-q", "-b", "main")
-            try Data(definition.utf8).write(to: limits)
-            try git("add", "Limits.md")
-            try git("commit", "-qm", "Define station units")
-            try git("checkout", "-qb", "upload-limits")
-            try Data(instructions.utf8).write(to: guide)
-            try git("add", "Checklist.md")
-            try git("commit", "-qm", "Document the field station transfer")
-            let pinned = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"))
-            let head = try XCTUnwrap(pinned.currentCommit)
-            let base = try XCTUnwrap(pinned.baseCommit)
-            let author = ReviewDestination.author(pull(head: head, base: base))
-            let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
-            XCTAssertEqual(fix.evidence.url, limits)
-            XCTAssertEqual(fix.replacement, "Set the upload timeout to 18 minutes.")
-            XCTAssertEqual(
-                fix.proposedComment,
-                knowledgeFixString("suggest") + "\n\n```suggestion\nSet the upload timeout to 18 minutes.\n```")
-            XCTAssertFalse(fix.supports(nil, destination: .reviewer))
-            XCTAssertTrue(fix.supports(nil, destination: .local))
-            let guess = AssistantFindings.Item(
-                kind: .fact, text: "Clarify the setting",
-                evidence: [
-                    AssistantEvidence(
-                        number: 1, quote: "18", sourceRange: (instructions as NSString).range(of: "18"),
-                        markerRange: NSRange())
-                ], replacement: "18 seconds")
-            XCTAssertNil(
-                PassageChange.mapped(guess, in: pinned, diff: false),
-                "A generated suggestion cannot choose a unit independently of the linked evidence")
-            XCTAssertFalse(fix.supports(nil, destination: .history))
-            XCTAssertTrue(fix.supports(pinned, destination: author))
-            XCTAssertTrue(fix.supports(pinned, destination: .local))
-            XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
-            XCTAssertFalse(fix.supports(pinned, destination: .history))
-            XCTAssertFalse(fix.supports(pinned, destination: .author(pull(head: base, base: base))))
-            XCTAssertFalse(
-                fix.supports(pinned, destination: .author(pull(branch: "calibration", head: head, base: base))))
-
-            // Same words in the checkout, but the definition now contradicts the reviewed revision.
-            try Data(definition.replacing("minutes", with: "seconds").utf8).write(to: limits)
-            let changedDefinition = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
-            XCTAssertEqual(changedDefinition.replacement, "Set the upload timeout to 18 seconds.")
-            XCTAssertFalse(changedDefinition.supports(pinned, destination: .reviewer))
-            XCTAssertFalse(changedDefinition.supports(pinned, destination: author))
-            try Data(definition.utf8).write(to: limits)
-
-            try Data(instructions.replacing("18", with: "25").utf8).write(to: guide)
-            let working = try await inspection.snapshot(for: guide)
-            let changedGuide = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
-            XCTAssertFalse(changedGuide.supports(pinned, destination: .reviewer))
-            XCTAssertFalse(fix.supports(pinned, destination: author))
-            XCTAssertTrue(changedGuide.supports(working, destination: .local))
-            XCTAssertFalse(changedGuide.supports(working, destination: .reviewer))
-            XCTAssertFalse(changedGuide.supports(working, destination: author))
-            try Data(instructions.utf8).write(to: guide)
-
-            // An unrelated branch may share the same tip. A reviewer can still
-            // prepare feedback against those pinned bytes without checking it out.
-            try git("checkout", "-qb", "calibration")
-            XCTAssertFalse(fix.supports(pinned, destination: author))
-            XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
-            try git("checkout", "-q", "upload-limits")
-            try git("commit", "--allow-empty", "-qm", "Start the next review round")
-            XCTAssertFalse(fix.supports(pinned, destination: author))
-            XCTAssertFalse(fix.supports(pinned, destination: .local))
-            XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
+    func testCommittedFixRequiresTheReviewedDefinitionAndAnExactCheckoutOnlyForEditing() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inspection = GitInspection()
+        func git(_ arguments: String...) throws {
+            _ = try inspection.run(
+                ["-c", "user.name=Station", "-c", "user.email=station@example.invalid"] + arguments, in: root)
         }
-    #endif
+        let guide = root.appendingPathComponent("Checklist.md")
+        let limits = root.appendingPathComponent("Limits.md")
+        let instructions = "# Field station\n\n[Transfer limits](Limits.md)\n\nSet the upload timeout to 18.\n"
+        let definition = "The upload timeout is measured in minutes.\n"
+        try git("init", "-q", "-b", "main")
+        try Data(definition.utf8).write(to: limits)
+        try git("add", "Limits.md")
+        try git("commit", "-qm", "Define station units")
+        try git("checkout", "-qb", "upload-limits")
+        try Data(instructions.utf8).write(to: guide)
+        try git("add", "Checklist.md")
+        try git("commit", "-qm", "Document the field station transfer")
+        let pinned = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"))
+        let head = try XCTUnwrap(pinned.currentCommit)
+        let base = try XCTUnwrap(pinned.baseCommit)
+        let author = ReviewDestination.author(pull(head: head, base: base))
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        XCTAssertEqual(fix.evidence.url, limits)
+        XCTAssertEqual(fix.replacement, "Set the upload timeout to 18 minutes.")
+        XCTAssertEqual(
+            fix.proposedComment,
+            knowledgeFixString("suggest") + "\n\n```suggestion\nSet the upload timeout to 18 minutes.\n```")
+        XCTAssertFalse(fix.supports(nil, destination: .reviewer))
+        XCTAssertTrue(fix.supports(nil, destination: .local))
+        let guess = AssistantFindings.Item(
+            kind: .fact, text: "Clarify the setting",
+            evidence: [
+                AssistantEvidence(
+                    number: 1, quote: "18", sourceRange: (instructions as NSString).range(of: "18"),
+                    markerRange: NSRange())
+            ], replacement: "18 seconds")
+        XCTAssertNil(
+            PassageChange.mapped(guess, in: pinned, diff: false),
+            "A generated suggestion cannot choose a unit independently of the linked evidence")
+        XCTAssertFalse(fix.supports(nil, destination: .history))
+        XCTAssertTrue(fix.supports(pinned, destination: author))
+        XCTAssertTrue(fix.supports(pinned, destination: .local))
+        XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
+        XCTAssertFalse(fix.supports(pinned, destination: .history))
+        XCTAssertFalse(fix.supports(pinned, destination: .author(pull(head: base, base: base))))
+        XCTAssertFalse(
+            fix.supports(pinned, destination: .author(pull(branch: "calibration", head: head, base: base))))
+
+        // Same words in the checkout, but the definition now contradicts the reviewed revision.
+        try Data(definition.replacing("minutes", with: "seconds").utf8).write(to: limits)
+        let changedDefinition = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        XCTAssertEqual(changedDefinition.replacement, "Set the upload timeout to 18 seconds.")
+        XCTAssertFalse(changedDefinition.supports(pinned, destination: .reviewer))
+        XCTAssertFalse(changedDefinition.supports(pinned, destination: author))
+        try Data(definition.utf8).write(to: limits)
+
+        try Data(instructions.replacing("18", with: "25").utf8).write(to: guide)
+        let working = try await inspection.snapshot(for: guide)
+        let changedGuide = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        XCTAssertFalse(changedGuide.supports(pinned, destination: .reviewer))
+        XCTAssertFalse(fix.supports(pinned, destination: author))
+        XCTAssertTrue(changedGuide.supports(working, destination: .local))
+        XCTAssertFalse(changedGuide.supports(working, destination: .reviewer))
+        XCTAssertFalse(changedGuide.supports(working, destination: author))
+        try Data(instructions.utf8).write(to: guide)
+
+        // An unrelated branch may share the same tip. A reviewer can still
+        // prepare feedback against those pinned bytes without checking it out.
+        try git("checkout", "-qb", "calibration")
+        XCTAssertFalse(fix.supports(pinned, destination: author))
+        XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
+        try git("checkout", "-q", "upload-limits")
+        try git("commit", "--allow-empty", "-qm", "Start the next review round")
+        XCTAssertFalse(fix.supports(pinned, destination: author))
+        XCTAssertFalse(fix.supports(pinned, destination: .local))
+        XCTAssertTrue(fix.supports(pinned, destination: .reviewer))
+    }
 
     func testProposedCommentPreservesTheEntireMarkdownLineAndRejectsAnUnsafeReplacement() throws {
         let line = "  - 📷 Set the exposure to 45. Keep the ``` marker."

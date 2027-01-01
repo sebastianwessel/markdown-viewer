@@ -9,11 +9,9 @@ func localized(_ key: String, table: String? = nil) -> String {
     appStringsBundle.localizedString(forKey: key, value: nil, table: table)
 }
 
-#if !APP_STORE
-    extension Notification.Name {
-        static let readerShowToolSetup = Notification.Name("ReaderShowToolSetup")
-    }
-#endif
+extension Notification.Name {
+    static let readerShowToolSetup = Notification.Name("ReaderShowToolSetup")
+}
 
 @main
 @MainActor
@@ -26,10 +24,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let delegate = Application()
     private let preferences = ReadingPreferences.shared
     private let settings = ReaderSettings()
-    #if !APP_STORE
-        private let updates = UpdateController()
-        private var pullChecks = [ObjectIdentifier: Task<Void, Never>]()
-    #endif
+    private let updates = UpdateController()
+    private var pullChecks = [ObjectIdentifier: Task<Void, Never>]()
     private let workspace = ReaderLaunchWorkspace()
     private weak var startupWindow: ReaderWindow?
     private var receivedOpenRequest = false
@@ -83,10 +79,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             for reader in readers.values { reader.setTextSize(size) }
         }
-        #if !APP_STORE
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(showToolSetup(_:)), name: .readerShowToolSetup, object: nil)
-        #endif
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(showToolSetup(_:)), name: .readerShowToolSetup, object: nil)
         NSApp.mainMenu = makeMenu()
         NotificationCenter.default.addObserver(
             self, selector: #selector(windowBecameKey(_:)),
@@ -107,9 +101,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !receivedOpenRequest, readers.isEmpty else { return }
             showStartupWindow()
         }
-        #if !APP_STORE
-            updates.start()
-        #endif
+        updates.start()
     }
 
     /// Only the active reader or its own floating chat can accept a shortcut.
@@ -182,7 +174,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openPanel?.cancel(nil)
         for url in urls {
             if ReviewBridge.handles(url) {
-                guard ReaderDistribution.current.supportsExternalTools, let request = ReviewBridge.open(url) else {
+                guard let request = ReviewBridge.open(url) else {
                     continue
                 }
                 if let reader = open(request.documentURL) {
@@ -229,12 +221,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case recent(URL)
         case folder
         case browse(URL)
-        #if !APP_STORE
-            case pullRequest
-        #endif
+        case pullRequest
     }
 
-    /// Locations are inert until selected. A sandbox grant may have expired
+    /// Locations are inert until selected. File access may have changed
     /// since the shortcut was displayed, so let AppKit authorize that folder.
     private func browseFolder(_ input: URL, from origin: ReaderWindow) {
         guard input.isFileURL, input.baseURL == nil, input.host?.isEmpty != false else { return }
@@ -279,11 +269,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .browse(let folder):
             panel.directoryURL = folder
             panel.message = String(format: workspaceLaunchString("authorizeFolder"), folder.lastPathComponent)
-        #if !APP_STORE
-            case .pullRequest:
-                panel.prompt = workspaceLaunchString("chooseRepository")
-                panel.message = workspaceLaunchString("repositoryHint")
-        #endif
+        case .pullRequest:
+            panel.prompt = workspaceLaunchString("chooseRepository")
+            panel.message = workspaceLaunchString("repositoryHint")
         }
         openPanel = panel
         let complete: (NSApplication.ModalResponse) -> Void = { [weak self, weak origin] result in
@@ -300,10 +288,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             case .browse:
                 self?.openFolder(url, openLandingDocument: false, replacing: origin)
-            #if !APP_STORE
-                case .pullRequest:
-                    if let origin { self?.preparePullRequest(from: origin, folder: url) }
-            #endif
+            case .pullRequest:
+                if let origin { self?.preparePullRequest(from: origin, folder: url) }
             }
         }
         if let window = origin?.window, window.isVisible, window.attachedSheet == nil {
@@ -530,17 +516,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let reader else { return }
             self?.browseFolder(url, from: reader)
         }
-        #if !APP_STORE
-            reader.onChoosePullRepository = { [weak self, weak reader] in
-                if let reader { self?.preparePullRequest(from: reader) }
+        reader.onChoosePullRepository = { [weak self, weak reader] in
+            if let reader { self?.preparePullRequest(from: reader) }
+        }
+        reader.onEditPullComment = { [weak self, weak reader] edit in
+            guard let self, let reader else { return }
+            writing.address(edit, from: reader) {
+                self.openSibling(of: reader, document: edit.url, destination: .tab)
             }
-            reader.onEditPullComment = { [weak self, weak reader] edit in
-                guard let self, let reader else { return }
-                writing.address(edit, from: reader) {
-                    self.openSibling(of: reader, document: edit.url, destination: .tab)
-                }
-            }
-        #endif
+        }
         reader.documentChanged = { [weak self, weak reader] url in
             if reader?.availableOriginalURL != nil {
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
@@ -549,9 +533,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
         }
         reader.didClose = { [weak self, weak reader] in
-            #if !APP_STORE
-                self?.pullChecks.removeValue(forKey: id)?.cancel()
-            #endif
+            self?.pullChecks.removeValue(forKey: id)?.cancel()
             self?.readers.removeValue(forKey: id)
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: nil) }
         }
@@ -683,8 +665,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openRecent(_ item: NSMenuItem) {
         guard let url = item.representedObject as? URL else { return }
-        if ReaderDistribution.current == .appStore && !FileManager.default.isReadableFile(atPath: url.path) {
-            // A recent path can outlive a sandbox grant. Let the user authorize
+        if !FileManager.default.isReadableFile(atPath: url.path) {
+            // Access to a recent document may have changed. Let the user authorize
             // this document again without requesting blanket folder access.
             choose(.recent(url), from: item)
             return
@@ -741,13 +723,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: String(format: localized("About %@"), name),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        #if !APP_STORE
-            settings.updates = updates
-        #endif
+        settings.updates = updates
         settings.addItem(to: app)
-        #if !APP_STORE
-            updates.addItem(to: app)
-        #endif
+        updates.addItem(to: app)
         app.addItem(.separator())
         let services = NSMenu(title: localized("Services"))
         app.addItem(withTitle: services.title, action: nil, keyEquivalent: "").submenu = services
@@ -805,10 +783,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let revert = file.addItem(
             withTitle: writingString("revertToSaved"), action: #selector(WritingWindow.revertToSaved(_:)),
             keyEquivalent: "")
-        #if !APP_STORE
-            file.addItem(
-                withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
-        #endif
+        file.addItem(
+            withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
         file.addItem(.separator())
         let rename = file.addItem(
             withTitle: localized("rename", table: "Files"), action: #selector(ReaderWindow.renameDocument(_:)),
@@ -887,38 +863,36 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sourceItem.keyEquivalentModifierMask = [.command, .shift]
         let writingSeparator = NSMenuItem.separator()
         view.addItem(writingSeparator)
-        #if !APP_STORE
-            let changes = view.addItem(
-                withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)),
-                keyEquivalent: "d")
-            changes.keyEquivalentModifierMask = [.command, .shift]
-            view.addItem(
-                withTitle: localized("comparison.refresh"), action: #selector(ReaderWindow.refreshChanges(_:)),
-                keyEquivalent: "")
-            let comparisonStart = view.numberOfItems
-            baselineItem = view.addItem(withTitle: localized("branchPicker.baseline"), action: nil, keyEquivalent: "")
-            baselineItem.submenu = baselineMenu
-            baselineItem.isEnabled = false
-            baselineMenu.delegate = self
-            baselineMenu.autoenablesItems = false
-            view.addItem(.separator())
-            view.addItem(
-                withTitle: DocumentChangesView.RenderMode.rendered.title,
-                action: #selector(ReaderWindow.showRenderedComparison(_:)), keyEquivalent: "")
-            view.addItem(
-                withTitle: DocumentChangesView.RenderMode.raw.title,
-                action: #selector(ReaderWindow.showRawComparison(_:)), keyEquivalent: "")
-            view.addItem(.separator())
-            view.addItem(
-                withTitle: DocumentChangesView.DisplayMode.inline.title,
-                action: #selector(ReaderWindow.showInlineComparison(_:)), keyEquivalent: "")
-            view.addItem(
-                withTitle: DocumentChangesView.DisplayMode.sideBySide.title,
-                action: #selector(ReaderWindow.showSideBySideComparison(_:)), keyEquivalent: "")
-            comparisonItems = Array(view.items.dropFirst(comparisonStart))
-            for item in comparisonItems { item.isHidden = true }
-            view.addItem(.separator())
-        #endif
+        let changes = view.addItem(
+            withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)),
+            keyEquivalent: "d")
+        changes.keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(
+            withTitle: localized("comparison.refresh"), action: #selector(ReaderWindow.refreshChanges(_:)),
+            keyEquivalent: "")
+        let comparisonStart = view.numberOfItems
+        baselineItem = view.addItem(withTitle: localized("branchPicker.baseline"), action: nil, keyEquivalent: "")
+        baselineItem.submenu = baselineMenu
+        baselineItem.isEnabled = false
+        baselineMenu.delegate = self
+        baselineMenu.autoenablesItems = false
+        view.addItem(.separator())
+        view.addItem(
+            withTitle: DocumentChangesView.RenderMode.rendered.title,
+            action: #selector(ReaderWindow.showRenderedComparison(_:)), keyEquivalent: "")
+        view.addItem(
+            withTitle: DocumentChangesView.RenderMode.raw.title,
+            action: #selector(ReaderWindow.showRawComparison(_:)), keyEquivalent: "")
+        view.addItem(.separator())
+        view.addItem(
+            withTitle: DocumentChangesView.DisplayMode.inline.title,
+            action: #selector(ReaderWindow.showInlineComparison(_:)), keyEquivalent: "")
+        view.addItem(
+            withTitle: DocumentChangesView.DisplayMode.sideBySide.title,
+            action: #selector(ReaderWindow.showSideBySideComparison(_:)), keyEquivalent: "")
+        comparisonItems = Array(view.items.dropFirst(comparisonStart))
+        for item in comparisonItems { item.isHidden = true }
+        view.addItem(.separator())
         view.addItem(
             withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
             keyEquivalent: "")
@@ -939,7 +913,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func addGoCommands(to go: NSMenu) {
         go.delegate = self
         for (index, destination) in ReaderWorkspaceDestination.allCases.enumerated() {
-            if destination == .reviews && !ReaderDistribution.current.supportsExternalTools { continue }
             let item = go.addItem(
                 withTitle: destination.title, action: #selector(ReaderWindow.navigateWorkspace(_:)),
                 keyEquivalent: String(index + 1))
@@ -965,39 +938,37 @@ private func workspaceLaunchString(_ key: String) -> String {
     localized(key, table: "WorkspaceLaunch")
 }
 
-#if !APP_STORE
-    extension Application {
-        @objc private func showToolSetup(_ request: Notification) {
-            settings.showSetup(returningTo: request.object as? ReviewAssistant)
-        }
+extension Application {
+    @objc private func showToolSetup(_ request: Notification) {
+        settings.showSetup(returningTo: request.object as? ReviewAssistant)
+    }
 
-        /// Only check local prerequisites. Account and repository access are
-        /// checked by the actual review, after the reader chooses a folder.
-        private func preparePullRequest(from reader: ReaderWindow, folder: URL? = nil) {
-            guard let window = reader.window, window.attachedSheet == nil else { return }
-            let document = reader.documentURL
-            let project = reader.treeRoot
-            let id = ObjectIdentifier(reader)
-            pullChecks[id]?.cancel()
-            pullChecks[id] = Task { [weak self, weak reader, weak window] in
-                let result = await PullRequestGuide.prepare(folder: folder)
-                guard !Task.isCancelled, let self else { return }
-                pullChecks[id] = nil
-                guard let reader, readers[id] === reader, let window, window.isVisible,
-                    reader.writer == nil, reader.documentURL == document, reader.treeRoot == project,
-                    window.attachedSheet == nil, openPanel == nil
-                else { return }
-                switch result {
-                case .choose: choose(.pullRequest, from: reader)
-                case .open(let root):
-                    openFolder(root, openLandingDocument: false, replacing: reader)?.reviewPullRequest()
-                case .help(let issue):
-                    PullRequestGuide.present(issue, on: window) { [weak self, weak reader] in
-                        guard let self, let reader, self.readers[id] === reader else { return }
-                        self.preparePullRequest(from: reader, folder: issue.chooseFolder ? nil : folder)
-                    }
+    /// Only check local prerequisites. Account and repository access are
+    /// checked by the actual review, after the reader chooses a folder.
+    private func preparePullRequest(from reader: ReaderWindow, folder: URL? = nil) {
+        guard let window = reader.window, window.attachedSheet == nil else { return }
+        let document = reader.documentURL
+        let project = reader.treeRoot
+        let id = ObjectIdentifier(reader)
+        pullChecks[id]?.cancel()
+        pullChecks[id] = Task { [weak self, weak reader, weak window] in
+            let result = await PullRequestGuide.prepare(folder: folder)
+            guard !Task.isCancelled, let self else { return }
+            pullChecks[id] = nil
+            guard let reader, readers[id] === reader, let window, window.isVisible,
+                reader.writer == nil, reader.documentURL == document, reader.treeRoot == project,
+                window.attachedSheet == nil, openPanel == nil
+            else { return }
+            switch result {
+            case .choose: choose(.pullRequest, from: reader)
+            case .open(let root):
+                openFolder(root, openLandingDocument: false, replacing: reader)?.reviewPullRequest()
+            case .help(let issue):
+                PullRequestGuide.present(issue, on: window) { [weak self, weak reader] in
+                    guard let self, let reader, self.readers[id] === reader else { return }
+                    self.preparePullRequest(from: reader, folder: issue.chooseFolder ? nil : folder)
                 }
             }
         }
     }
-#endif
+}

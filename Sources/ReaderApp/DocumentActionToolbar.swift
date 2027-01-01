@@ -67,6 +67,15 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         sharingPicker = nil
         if reader.writer == nil {
             appendSavedFileActions(to: menu, reader: reader)
+            let images = reader.comparison.visibleReaders.compactMap { $0.remoteImageAction }
+            if !images.isEmpty {
+                let item = menu.addItem(
+                    withTitle: localized("images.load"), action: #selector(loadImages(_:)), keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: "photo.badge.arrow.down", accessibilityDescription: nil)
+                item.toolTip = Set(images.flatMap(\.hosts)).sorted().joined(separator: ", ")
+                item.target = self
+                item.representedObject = images.map(\.load)
+            }
             menu.addItem(.separator())
         }
         let choices = ReadingPreferences.shared.makeAppearanceMenu()
@@ -83,6 +92,11 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         info.target = reader
         info.isEnabled = reader.validateMenuItem(info)
         if !info.isEnabled { info.toolTip = localized("properties.unavailable") }
+    }
+
+    @objc private func loadImages(_ sender: NSMenuItem) {
+        guard let actions = sender.representedObject as? [@MainActor () -> Void] else { return }
+        for load in actions { load() }
     }
 
     private func appendSavedFileActions(to menu: NSMenu, reader: ReaderWindow) {

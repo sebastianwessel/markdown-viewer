@@ -31,22 +31,20 @@ final class WorkspaceLocations: NSObject {
             sidebarString("Finder Favorites…"), symbol: "star", action: #selector(chooseDocument))
         favorites.toolTip = favoritesHelp
         favorites.setAccessibilityHelp(favoritesHelp)
-        if ReaderDistribution.current.supportsExternalTools {
-            let heading = NSTextField(labelWithString: sidebarString("Locations"))
-            heading.font = .systemFont(ofSize: 12, weight: .semibold)
-            heading.textColor = .secondaryLabelColor
-            if let last = places.arrangedSubviews.last { places.setCustomSpacing(16, after: last) }
-            places.addArrangedSubview(heading)
-            let manager = FileManager.default
-            addPlace(manager.homeDirectoryForCurrentUser, title: sidebarString("Home"), symbol: "house")
-            for (directory, name, symbol) in [
-                (FileManager.SearchPathDirectory.desktopDirectory, "Desktop", "desktopcomputer"),
-                (.documentDirectory, "Documents", "doc"),
-                (.downloadsDirectory, "Downloads", "arrow.down.circle"),
-            ] {
-                if let url = manager.urls(for: directory, in: .userDomainMask).first {
-                    addPlace(url, title: sidebarString(name), symbol: symbol)
-                }
+        let heading = NSTextField(labelWithString: sidebarString("Locations"))
+        heading.font = .systemFont(ofSize: 12, weight: .semibold)
+        heading.textColor = .secondaryLabelColor
+        if let last = places.arrangedSubviews.last { places.setCustomSpacing(16, after: last) }
+        places.addArrangedSubview(heading)
+        let manager = FileManager.default
+        addPlace(manager.homeDirectoryForCurrentUser, title: sidebarString("Home"), symbol: "house")
+        for (directory, name, symbol) in [
+            (FileManager.SearchPathDirectory.desktopDirectory, "Desktop", "desktopcomputer"),
+            (.documentDirectory, "Documents", "doc"),
+            (.downloadsDirectory, "Downloads", "arrow.down.circle"),
+        ] {
+            if let url = manager.urls(for: directory, in: .userDomainMask).first {
+                addPlace(url, title: sidebarString(name), symbol: symbol)
             }
         }
         menu.isHidden = true

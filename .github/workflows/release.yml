@@ -5,18 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version number without v (for example 0.5.1 creates v0.5.1)
+        description: Version number without v (for example 0.5.2 creates v0.5.2)
         required: true
-        default: '0.5.1'
+        default: '0.5.2'
         type: string
       distribution:
-        description: Without an Apple Developer account, choose Unsigned. macOS may block this app.
+        description: Unsigned works without Apple credentials. macOS may block it on first launch.
         required: true
-        default: Signed — requires Apple Developer ID
+        default: Unsigned — Apple has not verified this app
         type: choice
         options:
-          - Signed — requires Apple Developer ID
           - Unsigned — Apple has not verified this app
+          - Signed — requires Apple Developer ID
       mode:
         description: Test only builds and checks. Publish also creates the GitHub release and updates Homebrew.
         type: choice
@@ -39,7 +39,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       signing: ${{ steps.version.outputs.signing }}
     steps:
-      - name: Require main, matching app and extension versions, and a new release
+      - name: Check the requested branch, release version and tag
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,8 +49,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$DISTRIBUTION" in
-            "Unsigned — Apple has not verified this app") echo signing=AdHoc >> "$GITHUB_OUTPUT" ;;
-            "Signed — requires Apple Developer ID") echo signing=Signed >> "$GITHUB_OUTPUT" ;;
+            "Unsigned — Apple has not verified this app") signing=AdHoc ;;
+            "Signed — requires Apple Developer ID") signing=Signed ;;
             *) echo "Choose Signed or Unsigned." >&2; exit 1 ;;
           esac
           case "$MODE" in
@@ -58,10 +58,16 @@ jobs:
             *) echo "Choose Test release or Publish release." >&2; exit 1 ;;
           esac
           test "$GITHUB_REPOSITORY" = sebastianwessel/markdown-viewer
-          test "$GITHUB_REF" = refs/heads/main
+          # Only a read-only, unsigned rehearsal may run before merging.
+          [[ "$GITHUB_REF" == refs/heads/* ]]
+          if [[ "$MODE" == "Publish release" || "$signing" == Signed ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+          fi
+          echo "signing=$signing" >> "$GITHUB_OUTPUT"
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           repo="repos/$GITHUB_REPOSITORY"
-          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          branch="$(jq -rn --arg name "${GITHUB_REF#refs/heads/}" '$name | @uri')"
+          test "$(gh api "$repo/commits/$branch" --jq .sha)" = "$GITHUB_SHA"
           for file in App Preview; do
             gh api "$repo/contents/Packaging/$file-Info.plist?ref=$GITHUB_SHA" --jq .content | base64 -d > info.plist
             python3 -c 'import os,plistlib,sys; p=plistlib.load(open("info.plist","rb")); sys.exit(p["CFBundleShortVersionString"] != os.environ["VERSION"] or p["LSMinimumSystemVersion"] != "26.0")'
@@ -77,10 +83,15 @@ jobs:
   signing-preflight:
     needs: resolve
     runs-on: ubuntu-latest
-    environment: release-signing
+    environment: ${{ needs.resolve.outputs.signing == 'Signed' && 'release-signing' || 'release-unsigned' }}
     timeout-minutes: 5
     steps:
+      - name: Explain the unsigned release
+        id: warning
+        if: needs.resolve.outputs.signing == 'AdHoc'
+        run: echo '::warning::This app has no Developer ID signature or notarization. macOS may block it on first launch.'
       - name: Check that signing credentials are configured
+        id: credentials
         if: needs.resolve.outputs.signing == 'Signed'
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
@@ -93,7 +104,7 @@ jobs:
           set -euo pipefail
           for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_PASSWORD APPLE_TEAM_ID NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
             if [[ -z "${!name:-}" ]]; then
-              echo "Missing signing secret $name. Configure Apple signing or start a new run and choose Unsigned." >&2
+              echo "Missing signing secret $name. Set it in the release-signing environment." >&2
               exit 1
             fi
           done
@@ -103,7 +114,7 @@ jobs:
   package:
     needs: [resolve, verify]
     runs-on: macos-26
-    environment: release-signing
+    environment: ${{ needs.resolve.outputs.signing == 'Signed' && 'release-signing' || 'release-unsigned' }}
     timeout-minutes: 60
     env:
       APP_VERSION: ${{ inputs.version }}
@@ -111,6 +122,7 @@ jobs:
       APP_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
       artifact-id: ${{ steps.bundle.outputs.artifact-id }}
+      receipt: ${{ steps.receipt.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,7 +130,7 @@ jobs:
       - name: Download the verified app from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.verify.outputs.unsigned-artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.unsigned-artifact-id || 'missing' }}
           path: build
           merge-multiple: true
       - name: Verify the build identity and archive before signing
@@ -130,6 +142,7 @@ jobs:
           ditto -x -k build/MarkdownViewer-macOS-arm64.zip build
           ./scripts/prepare-release.sh --check-input
       - name: Sign, notarize, staple and assess the extracted archive
+        id: sign
         if: needs.resolve.outputs.signing == 'Signed'
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
@@ -139,31 +152,16 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: ./scripts/sign-release.sh
-      - name: Verify the local signature for an unsigned release
-        if: needs.resolve.outputs.signing == 'AdHoc'
-        run: |
-          set -euo pipefail
-          app='build/Markdown Viewer.app'
-          codesign --verify --deep --strict "$app"
-          codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
-          codesign -dv "$app" 2>&1 | grep -Fx 'TeamIdentifier=not set'
       - name: Prepare the release and tap from the final archive
-        run: |
-          set -euo pipefail
-          ./scripts/prepare-release.sh
-      # The unsigned ZIP is byte-for-byte the one already tested by Verify.
-      # Signing changes the archive, so run these tests again for that path.
+        run: ./scripts/prepare-release.sh
+      # The updater already tested the original ZIP. Signing creates a new one.
       - name: Test the signed release archive
+        id: retest
         if: needs.resolve.outputs.signing == 'Signed'
         run: |
           set -euo pipefail
           MD_RELEASE_VERSION="$APP_VERSION" MD_RELEASE_DIRECTORY="$PWD/build" \
             xcrun swift test --force-resolved-versions --filter ReleaseDownloadTests
-      - name: Confirm the unsigned archive is the verified archive
-        if: needs.resolve.outputs.signing == 'AdHoc'
-        run: |
-          set -euo pipefail
-          (cd build && test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)")
       - name: Read the current Homebrew cask
         env:
           GH_TOKEN: ${{ github.token }}
@@ -172,42 +170,99 @@ jobs:
           gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
       - name: Verify the Homebrew upgrade and fresh install before publication
         run: ./scripts/check-homebrew-upgrade.sh build/current.rb
+      - name: Bind the release candidate to this verified build
+        id: receipt
+        run: |
+          set -euo pipefail
+          cd build
+          archive=MarkdownViewer-macOS-arm64.zip
+          shasum -a 256 "$archive" | cmp - SHA256SUMS.txt
+          test -s release-highlights.md
+          test -s markdown-viewer.rb
+          notary=''
+          case "$MD_RELEASE_SIGNING" in
+            Signed)
+              notary="$(cat notarization-id.txt)"
+              [[ "$notary" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || exit 1
+              grep -Fq 'Signed with an Apple Developer ID and notarized by Apple.' release-highlights.md
+              ;;
+            AdHoc)
+              test ! -e notarization-id.txt
+              cmp unsigned-sha256.txt SHA256SUMS.txt
+              grep -Fq 'Unsigned — Apple has not verified this app.' release-highlights.md
+              grep -Fq 'Unsigned: Apple has not verified this app.' markdown-viewer.rb
+              ;;
+            *) echo 'Unknown signing mode.' >&2; exit 1 ;;
+          esac
+          jq -n --arg version "$APP_VERSION" --arg commit "$GITHUB_SHA" --arg build "$APP_BUILD_NUMBER" \
+            --arg signing "$MD_RELEASE_SIGNING" --arg notary "$notary" --arg sha256 "$(cut -d' ' -f1 SHA256SUMS.txt)" \
+            --arg notes "$(shasum -a 256 release-highlights.md | cut -d' ' -f1)" \
+            --arg cask "$(shasum -a 256 markdown-viewer.rb | cut -d' ' -f1)" \
+            '{version: $version, commit: $commit, build: $build, signing: $signing,
+              notarization: ($notary | if . == "" then null else . end), sha256: $sha256, notes: $notes, cask: $cask}' > candidate.json
+          echo "sha256=$(shasum -a 256 candidate.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Save verified release files
         id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-release-${{ github.run_attempt }}
           path: |
-            build/MarkdownViewer-macOS-*.zip
+            build/MarkdownViewer-macOS-arm64.zip
+            build/candidate.json
             build/SHA256SUMS.txt
             build/markdown-viewer.rb
             build/release-highlights.md
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Record the exact candidate for review
+        env:
+          ARTIFACT_ID: ${{ steps.bundle.outputs.artifact-id }}
+          ARTIFACT_URL: ${{ steps.bundle.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### [Release candidate $ARTIFACT_ID]($ARTIFACT_URL)"
+            echo
+            sed 's/^/    /' build/candidate.json
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     if: inputs.mode == 'Publish release'
     needs: [resolve, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release-publish
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id || 'missing' }}
           merge-multiple: true
       - name: Tag the tested commit and publish the verified ZIP and curated notes
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+          MD_RELEASE_SIGNING: ${{ needs.resolve.outputs.signing }}
+          EXPECTED_RECEIPT: ${{ needs.package.outputs.receipt }}
         run: |
           set -euo pipefail
           archive=MarkdownViewer-macOS-arm64.zip
+          test "$(sha256sum candidate.json | cut -d' ' -f1)" = "${EXPECTED_RECEIPT:?Missing candidate receipt}"
           sha256sum "$archive" | cmp - SHA256SUMS.txt
           test -s release-highlights.md
+          test -s markdown-viewer.rb
+          jq -e --arg version "${RELEASE_TAG#v}" --arg commit "$GITHUB_SHA" --arg build "$GITHUB_RUN_NUMBER" \
+            --arg signing "$MD_RELEASE_SIGNING" --arg sha256 "$(cut -d' ' -f1 SHA256SUMS.txt)" \
+            --arg notes "$(sha256sum release-highlights.md | cut -d' ' -f1)" \
+            --arg cask "$(sha256sum markdown-viewer.rb | cut -d' ' -f1)" \
+            '.version == $version and .commit == $commit and .build == $build and
+             .signing == $signing and
+             (($signing == "Signed" and (.notarization | type == "string" and length > 0)) or
+              ($signing == "AdHoc" and .notarization == null)) and
+             .sha256 == $sha256 and .notes == $notes and .cask == $cask' candidate.json
           repo="repos/$GH_REPO"
           test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
           latest="$(gh api "$repo/releases/latest" --jq .tag_name)"
@@ -237,7 +292,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id || 'missing' }}
           merge-multiple: true
       - name: Verify the published release metadata
         env:
@@ -319,6 +374,7 @@ jobs:
                   print('changed=true', file=output)
           PY
       - name: Publish to the dedicated tap
+        id: push
         if: steps.cask.outputs.changed == 'true'
         working-directory: tap
         env:
@@ -339,18 +395,23 @@ jobs:
 
   install:
     name: Install from the public Homebrew tap
-    needs: [package, homebrew]
+    needs: [resolve, package, homebrew]
     if: inputs.mode == 'Publish release'
     runs-on: macos-26
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
+      MD_RELEASE_SIGNING: ${{ needs.resolve.outputs.signing }}
       EXPECTED_VERSION: ${{ inputs.version }}
+      APP_BUILD_NUMBER: ${{ github.run_number }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id || 'missing' }}
           merge-multiple: true
       - name: Check the published cask and install its public download
         run: |
@@ -362,7 +423,7 @@ jobs:
           cmp markdown-viewer.rb "$tap/Casks/markdown-viewer.rb"
           brew install --cask sebastianwessel/tap/markdown-viewer </dev/null
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$EXPECTED_VERSION"
-          codesign --verify --deep --strict "$app"
+          ./scripts/check-bundle.py "$app" "$MD_RELEASE_SIGNING" --arch arm64
           ditto -x -k MarkdownViewer-macOS-arm64.zip verified
           diff -qr 'verified/Markdown Viewer.app' "$app"
           echo "Homebrew installed Markdown Viewer $EXPECTED_VERSION from the public tap." >> "$GITHUB_STEP_SUMMARY"

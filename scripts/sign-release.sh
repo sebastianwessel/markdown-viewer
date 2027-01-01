@@ -43,17 +43,30 @@ sign=(codesign --force --options runtime --timestamp --keychain "$keychain" --si
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$work/submission.zip"
-xcrun notarytool submit "$work/submission.zip" --wait --timeout 30m --output-format json \
-    --key "$work/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" > "$work/result.json"
-jq -e '{id,status} | select(.status == "Accepted")' "$work/result.json" || {
-    jq '{id,status}' "$work/result.json" >&2
+auth=(--key "$work/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+xcrun notarytool submit "$work/submission.zip" --output-format json "${auth[@]}" > "$work/submission.json"
+submission="$(jq -r '.id | strings' "$work/submission.json")"
+if [[ ! "$submission" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+    echo 'Notarization did not return a valid submission ID.' >&2
     exit 1
-}
+fi
+# Keep a reference for timeouts and rejections. Never upload the full log or credentials.
+echo "Notarization submission $submission"
+wait_status=0
+xcrun notarytool wait "$submission" --timeout 30m --output-format json "${auth[@]}" > "$work/result.json" || wait_status=$?
+jq -c '{id,status}' "$work/result.json"
+if xcrun notarytool log "$submission" "$work/log.json" "${auth[@]}"; then
+    jq -c '.issues[]? | {severity,code,architecture,path,message}' "$work/log.json"
+    jq -e 'all(.issues[]?; .severity != "error")' "$work/log.json" >/dev/null
+else
+    echo "Could not retrieve Apple's log for $submission." >&2
+    exit 1
+fi
+test "$wait_status" = 0
+jq -e '.status == "Accepted"' "$work/result.json" >/dev/null
 xcrun stapler staple "$app"
 ditto -c -k --keepParent "$app" "$work/release.zip"
 ditto -x -k "$work/release.zip" "$work/unpacked"
-final="$work/unpacked/Markdown Viewer.app"
-codesign --verify --deep --strict "$final"
-xcrun stapler validate "$final"
-spctl --assess --type execute --verbose=2 "$final"
+./scripts/check-bundle.py "$work/unpacked/Markdown Viewer.app" Signed --arch arm64
 mv "$work/release.zip" "$archive"
+printf '%s\n' "$submission" > build/notarization-id.txt

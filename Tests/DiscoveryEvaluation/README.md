@@ -19,6 +19,26 @@ The accompanying `ExploreScope` row measures the wider selection used for a new 
 
 For the [paired answer comparison](../../specs/verification.md#explore-selection-and-citation-checks), use the unlinked layout, a fresh conversation in English and the selection as the typed question. Capture the automatically checked passages before asking either provider. Grade answers separately from citation matches. Require both parts of a multi-part answer and an explicit disagreement for incompatible rules. In case 5 the passage establishes a waiting period for bicycle deliveries but does not state a cancellation deadline. In case 9 an invoice and a receipt are different documents. In case 19 the Sunday rule does not contradict the Saturday rule.
 
+## Automatic context and live answers
+
+The [context selection study](../../specs/verification.md#explore-automatic-context) uses `context-selection.json`. Each question has a separate folder. The expected indices are zero-based Markdown file names. Only the question and automatically checked passages go to the provider. Use the same test and fixture on both revisions with a fresh output directory for each.
+
+```sh
+xcrun swift build --build-tests --force-resolved-versions
+export EXPLORE_FILTER_OUTPUT="$(mktemp -d)"
+EXPLORE_CONTEXT_PROVIDER=preview xcrun xctest -XCTest ReaderAppTests.ExploreFilteringBenchmark/testFreshContext -AppleLanguages '(en)' .build/debug/ReaderAppTests.xctest
+```
+
+Inspect the `.txt` previews and compare each recorded `checked` list with `expected` before running live tests. The preview makes no provider calls. With explicit approval, repeat the last command in the same shell replacing `preview` with `apple` or `gpt-6.1-terra`. Terra sends the fictional examples through your Codex account and may incur charges. The test skips empty selections and existing answers and stops if the preview changes. Check quoted text, missing evidence and answer quality separately.
+
+## Answer support with fixed passages
+
+Use the commands above with `export EXPLORE_CONTEXT_SET=support` set before preview and a fresh output directory. This selects `answer-support.json`. Every question includes all its documents in fixture order, even distractors. Inspect `checked` against that order. The preview also records the search candidates and `automatic` choices so selection errors can be examined separately. The test only reads the question, documents, historical flags and case ID. The expected answers stay out of the prompts.
+
+The 24 initial questions and the separate 12-question check (IDs starting with `h`) cover six languages. Grade each answer against the rubric. Check the conclusion and decisive condition, whether a contradiction is explicit and whether the model avoids filling gaps with a related fact. A partial response must include the supported part and flag the gap. Count validation failures separately from deliberate abstentions. Compare each citation to the exact source text. Score the five source status and identifier controls separately. For the identifier pair, require the exact number and correct citation in both file orders, with no competing answer.
+
+To repeat the five controls through **Explain passages**, set `EXPLORE_CONTEXT_ACTION=explain` and `EXPLORE_CASE_PREFIX=control` in the environment before previewing in another fresh output directory. Keep both values for the live run. Unset those two variables and `EXPLORE_CONTEXT_SET` to return to automatic selection and typed questions.
+
 ## Conflict checks
 
 The [paired study](../../specs/verification.md#explore-conflict-checks) uses two frozen sets of 24 questions. Each has two contradictions and two compatible controls per language. The second set tests changed wording. For a new trial, use a fresh output directory and run the test separately for each set.

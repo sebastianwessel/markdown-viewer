@@ -57,9 +57,7 @@ struct PullDiscussionState: Equatable {
 final class PullReviewReport: ObservableObject {
     let pull: GitHubReviewClient.Pull
     let input: SummaryInput
-    #if !APP_STORE
-        var merge: MergeReview?
-    #endif
+    var merge: MergeReview?
     // A single trip back from a decision reveals the prepared reply. It
     // must not reopen on scrolling, re-rendering or an account change.
     enum DraftTarget: Hashable {
@@ -126,9 +124,7 @@ final class PullReviewReport: ObservableObject {
             discussions = ReportDiscussions(failed: failed || list != nil)
             return
         }
-        #if !APP_STORE
-            merge?.checkAccount(list.login)
-        #endif
+        merge?.checkAccount(list.login)
         let current = session.drafts(for: list)
         if current !== drafts { preparedDraft = nil }
         drafts = current
@@ -264,16 +260,12 @@ struct PullReviewReportView: InspectorAppearance {
     }
 
     var body: some View {
-        #if !APP_STORE
-            if let merge = report.merge, !commentsOnly {
-                MergeReportPane(review: merge, report: report) { overview }
-                    .environment(\.colorScheme, report.dark ? .dark : .light)
-            } else {
-                overview
-            }
-        #else
+        if let merge = report.merge, !commentsOnly {
+            MergeReportPane(review: merge, report: report) { overview }
+                .environment(\.colorScheme, report.dark ? .dark : .light)
+        } else {
             overview
-        #endif
+        }
     }
 
     private var overview: some View {
@@ -327,11 +319,9 @@ struct PullReviewReportView: InspectorAppearance {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
                         if !commentsOnly {
-                            #if !APP_STORE
-                                if let merge = report.merge {
-                                    MergeReportRow(review: merge).disabled(report.busy)
-                                }
-                            #endif
+                            if let merge = report.merge {
+                                MergeReportRow(review: merge).disabled(report.busy)
+                            }
                             reviewAction
                             Text(verbatim: report.status).font(.callout).foregroundStyle(.secondary)
                         }

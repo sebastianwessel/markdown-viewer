@@ -37,9 +37,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         let reader = try ReaderWindow(root: root, document: file)
         reader.assistantServices.defaults = defaults
         reader.assistantServices.availability = { .available }
-        #if !APP_STORE
-            reader.assistantServices.discover = { [] }
-        #endif
+        reader.assistantServices.discover = { [] }
         reader.assistantServices.inference.analysis = { _, _ in
             XCTFail("Unexpected local analysis")
             return ""
@@ -164,9 +162,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         host.setContentSize(NSSize(width: 1320, height: 830))
         result.assistantServices.defaults = defaults
         result.assistantServices.availability = { .available }
-        #if !APP_STORE
-            result.assistantServices.discover = { [] }
-        #endif
+        result.assistantServices.discover = { [] }
         var checks = 0
         let wording = "Set the gateway request timeout to 30."
         result.assistantServices.localAnswer = { prompt in
@@ -343,9 +339,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         defer { result.close() }
         result.assistantServices.defaults = defaults
         result.assistantServices.availability = { .available }
-        #if !APP_STORE
-            result.assistantServices.discover = { [] }
-        #endif
+        result.assistantServices.discover = { [] }
         let lines = ["Call Alex.", "Leave the box.", "Close the door."]
         let after = ["Call Alex on arrival.", "Leave the box inside.", "Lock the door."]
         result.assistantServices.localAnswer = { _ in
@@ -407,9 +401,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         defer { result.close() }
         result.assistantServices.defaults = defaults
         result.assistantServices.availability = { .available }
-        #if !APP_STORE
-            result.assistantServices.discover = { [] }
-        #endif
+        result.assistantServices.discover = { [] }
         var pending: CheckedContinuation<String, Never>?
         defer { pending?.resume(returning: answer) }
         result.assistantServices.localAnswer = { _ in await withCheckedContinuation { pending = $0 } }
@@ -447,9 +439,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         result.reader.textView.setSelectedRange(selection)
         result.assistantServices.defaults = defaults
         result.assistantServices.availability = { .available }
-        #if !APP_STORE
-            result.assistantServices.discover = { [] }
-        #endif
+        result.assistantServices.discover = { [] }
         var sends = 0
         result.assistantServices.localAnswer = { [answer] _ in
             sends += 1
@@ -497,9 +487,7 @@ final class AssistantLocalReviewTests: XCTestCase {
         defer { result.close() }
         result.assistantServices.defaults = defaults
         result.assistantServices.availability = { .available }
-        #if !APP_STORE
-            result.assistantServices.discover = { [] }
-        #endif
+        result.assistantServices.discover = { [] }
         var pending: CheckedContinuation<String, Never>?
         defer { pending?.resume(returning: answer) }
         result.assistantServices.localAnswer = { _ in
@@ -580,143 +568,141 @@ final class AssistantLocalReviewTests: XCTestCase {
         XCTAssertEqual(prompts.count, 1)
     }
 
-    #if !APP_STORE
-        func testAtlasOverviewChecksLinkedSettingsWithConnectedProviderAndKeepsUnsentText() async throws {
-            let (placeholder, defaults) = try fixture()
-            let root = placeholder.deletingLastPathComponent()
-            let atlas = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/product")
-            let file = root.appendingPathComponent("clarity.md")
-            let rule = root.appendingPathComponent("settings.md")
-            for url in [file, rule] {
-                try FileManager.default.copyItem(at: atlas.appendingPathComponent(url.lastPathComponent), to: url)
-            }
-            defaults.set("codex", forKey: AssistantModel.defaultKey)
-            AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
-            let reader = try reader(for: file, defaults: defaults, root: root)
-            defer { reader.close() }
-            reader.assistantServices.discover = {
-                [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
-            }
-            reader.assistantServices.confirm = { _, _ in
-                XCTFail("Already connected")
-                return .cancel
-            }
-            let definition = "The request timeout is measured in seconds."
-            var prompts = [String]()
-            reader.assistantServices.answer = { prompt, _ in
-                prompts.append(prompt)
-                if prompt.contains(definition) { return "Timeout.\n[fact] Seconds. [[cite:\(definition)]]" }
-                return "Pilot.\n[question] Which unit? [[cite:Set the request timeout to 30.]]"
-            }
-            let window = try XCTUnwrap(reader.window)
-            window.setContentSize(NSSize(width: 1320, height: 780))
-            window.makeKeyAndOrderFront(nil)
-            reader.fileBar.summary.performClick(nil)
-            let chat = try XCTUnwrap(reader.activeAssistant)
-            try await wait { chat.panel.ready && chat.analysis.linkedPages == ["settings.md"] }
-            let review = try XCTUnwrap(chat.analysis.onCheckLink)
-            XCTAssertEqual(prompts.count, 1)
-            XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
-            XCTAssertTrue(chat.prepareDraft("Keep my question"))
-            review("settings.md")
-            XCTAssertEqual(chat.panel.question.string, "Keep my question")
-            XCTAssertEqual(prompts.count, 1)
-            chat.panel.question.string = ""
-            chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
-            try await wait { !chat.analysis.linkedPages.isEmpty }
-            review("settings.md")
-            try await wait { chat.panel.ready && prompts.count == 2 && !chat.analysis.loading }
-            XCTAssertEqual(chat.project?.files.map(\.url), [file, rule])
-            XCTAssertTrue(try XCTUnwrap(prompts.last).contains(definition))
-            XCTAssertEqual(chat.analysis.aiRemaining, 0)
-            XCTAssertEqual(chat.analysis.findings.items.first?.evidence.first?.quote, definition)
-            try Data("Changed definition.".utf8).write(to: rule, options: .atomic)
-            try await wait { chat.analysis.stale }
-            XCTAssertEqual(prompts.count, 2)
+    func testAtlasOverviewChecksLinkedSettingsWithConnectedProviderAndKeepsUnsentText() async throws {
+        let (placeholder, defaults) = try fixture()
+        let root = placeholder.deletingLastPathComponent()
+        let atlas = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/product")
+        let file = root.appendingPathComponent("clarity.md")
+        let rule = root.appendingPathComponent("settings.md")
+        for url in [file, rule] {
+            try FileManager.default.copyItem(at: atlas.appendingPathComponent(url.lastPathComponent), to: url)
         }
+        defaults.set("codex", forKey: AssistantModel.defaultKey)
+        AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
+        let reader = try reader(for: file, defaults: defaults, root: root)
+        defer { reader.close() }
+        reader.assistantServices.discover = {
+            [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
+        }
+        reader.assistantServices.confirm = { _, _ in
+            XCTFail("Already connected")
+            return .cancel
+        }
+        let definition = "The request timeout is measured in seconds."
+        var prompts = [String]()
+        reader.assistantServices.answer = { prompt, _ in
+            prompts.append(prompt)
+            if prompt.contains(definition) { return "Timeout.\n[fact] Seconds. [[cite:\(definition)]]" }
+            return "Pilot.\n[question] Which unit? [[cite:Set the request timeout to 30.]]"
+        }
+        let window = try XCTUnwrap(reader.window)
+        window.setContentSize(NSSize(width: 1320, height: 780))
+        window.makeKeyAndOrderFront(nil)
+        reader.fileBar.summary.performClick(nil)
+        let chat = try XCTUnwrap(reader.activeAssistant)
+        try await wait { chat.panel.ready && chat.analysis.linkedPages == ["settings.md"] }
+        let review = try XCTUnwrap(chat.analysis.onCheckLink)
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
+        XCTAssertTrue(chat.prepareDraft("Keep my question"))
+        review("settings.md")
+        XCTAssertEqual(chat.panel.question.string, "Keep my question")
+        XCTAssertEqual(prompts.count, 1)
+        chat.panel.question.string = ""
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+        try await wait { !chat.analysis.linkedPages.isEmpty }
+        review("settings.md")
+        try await wait { chat.panel.ready && prompts.count == 2 && !chat.analysis.loading }
+        XCTAssertEqual(chat.project?.files.map(\.url), [file, rule])
+        XCTAssertTrue(try XCTUnwrap(prompts.last).contains(definition))
+        XCTAssertEqual(chat.analysis.aiRemaining, 0)
+        XCTAssertEqual(chat.analysis.findings.items.first?.evidence.first?.quote, definition)
+        try Data("Changed definition.".utf8).write(to: rule, options: .atomic)
+        try await wait { chat.analysis.stale }
+        XCTAssertEqual(prompts.count, 2)
+    }
 
-        func testLinkedReviewRechecksIgnoreRulesAfterApproval() async throws {
-            try await checkIgnoredLink(duringGeneration: false)
-        }
+    func testLinkedReviewRechecksIgnoreRulesAfterApproval() async throws {
+        try await checkIgnoredLink(duringGeneration: false)
+    }
 
-        func testLinkedReviewDiscardsAnswerWhenIgnoreRulesChangeDuringGeneration() async throws {
-            try await checkIgnoredLink(duringGeneration: true)
-        }
+    func testLinkedReviewDiscardsAnswerWhenIgnoreRulesChangeDuringGeneration() async throws {
+        try await checkIgnoredLink(duringGeneration: true)
+    }
 
-        private func checkIgnoredLink(duringGeneration: Bool) async throws {
-            let (file, defaults) = try fixture()
-            let root = file.deletingLastPathComponent()
-            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
-            try Data("Read [the handbook](details.md).".utf8).write(to: file)
-            try Data("Office hours start at noon.".utf8).write(to: root.appendingPathComponent("details.md"))
-            defaults.set("codex", forKey: AssistantModel.defaultKey)
-            AssistantPermission(provider: .codex, defaults: defaults).mode = .ask
-            let reader = try reader(for: file, defaults: defaults, root: root)
-            defer { reader.close() }
-            reader.assistantServices.discover = {
-                [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
-            }
-            func excludeDetails() {
-                do {
-                    try Data("details.md\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
-                } catch { XCTFail(error.localizedDescription) }
-            }
-            var approvals = 0
-            reader.assistantServices.confirm = { _, _ in
-                approvals += 1
-                if approvals == 2, !duringGeneration { excludeDetails() }
-                return .alertFirstButtonReturn
-            }
-            var sends = 0
-            reader.assistantServices.answer = { prompt, _ in
-                sends += 1
-                if sends == 2, duringGeneration {
-                    XCTAssertTrue(prompt.contains("Office hours start at noon."))
-                    excludeDetails()
-                    return "Opening time.\n[fact] Noon. [[cite:Office hours start at noon.]]"
-                }
-                XCTAssertFalse(prompt.contains("Office hours start at noon."))
-                return "Handbook.\n[question] When? [[cite:Read [the handbook](details.md).]]"
-            }
-            let window = try XCTUnwrap(reader.window)
-            window.makeKeyAndOrderFront(nil)
-            reader.fileBar.summary.performClick(nil)
-            let chat = try XCTUnwrap(reader.activeAssistant)
-            try await wait { chat.panel.ready && chat.analysis.linkedPages == ["details.md"] }
-            try XCTUnwrap(chat.analysis.onCheckLink)("details.md")
-            try await wait { chat.analysis.stale }
-            XCTAssertEqual(approvals, 2)
-            XCTAssertEqual(sends, duringGeneration ? 2 : 1)
-            XCTAssertFalse(chat.analysis.isAnalysis)
+    private func checkIgnoredLink(duringGeneration: Bool) async throws {
+        let (file, defaults) = try fixture()
+        let root = file.deletingLastPathComponent()
+        _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+        try Data("Read [the handbook](details.md).".utf8).write(to: file)
+        try Data("Office hours start at noon.".utf8).write(to: root.appendingPathComponent("details.md"))
+        defaults.set("codex", forKey: AssistantModel.defaultKey)
+        AssistantPermission(provider: .codex, defaults: defaults).mode = .ask
+        let reader = try reader(for: file, defaults: defaults, root: root)
+        defer { reader.close() }
+        reader.assistantServices.discover = {
+            [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
         }
+        func excludeDetails() {
+            do {
+                try Data("details.md\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+            } catch { XCTFail(error.localizedDescription) }
+        }
+        var approvals = 0
+        reader.assistantServices.confirm = { _, _ in
+            approvals += 1
+            if approvals == 2, !duringGeneration { excludeDetails() }
+            return .alertFirstButtonReturn
+        }
+        var sends = 0
+        reader.assistantServices.answer = { prompt, _ in
+            sends += 1
+            if sends == 2, duringGeneration {
+                XCTAssertTrue(prompt.contains("Office hours start at noon."))
+                excludeDetails()
+                return "Opening time.\n[fact] Noon. [[cite:Office hours start at noon.]]"
+            }
+            XCTAssertFalse(prompt.contains("Office hours start at noon."))
+            return "Handbook.\n[question] When? [[cite:Read [the handbook](details.md).]]"
+        }
+        let window = try XCTUnwrap(reader.window)
+        window.makeKeyAndOrderFront(nil)
+        reader.fileBar.summary.performClick(nil)
+        let chat = try XCTUnwrap(reader.activeAssistant)
+        try await wait { chat.panel.ready && chat.analysis.linkedPages == ["details.md"] }
+        try XCTUnwrap(chat.analysis.onCheckLink)("details.md")
+        try await wait { chat.analysis.stale }
+        XCTAssertEqual(approvals, 2)
+        XCTAssertEqual(sends, duringGeneration ? 2 : 1)
+        XCTAssertFalse(chat.analysis.isAnalysis)
+    }
 
-        func testDocumentSummaryUsesPreferredConnectedProvider() async throws {
-            let (file, defaults) = try fixture()
-            defaults.set("codex", forKey: AssistantModel.defaultKey)
-            AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
-            let reader = try reader(for: file, defaults: defaults)
-            defer { reader.close() }
-            reader.assistantServices.discover = {
-                [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
-            }
-            var prompts = [String]()
-            reader.assistantServices.answer = { [answer] prompt, installation in
-                XCTAssertEqual(installation.provider, .codex)
-                prompts.append(prompt)
-                return answer
-            }
-            let window = try XCTUnwrap(reader.window)
-            window.makeKeyAndOrderFront(nil)
-            reader.fileBar.summary.performClick(nil)
-            let chat = try XCTUnwrap(reader.activeAssistant)
-            try await wait { chat.panel.ready && reader.reviewContent != nil }
-            XCTAssertEqual(prompts.count, 1)
-            XCTAssertTrue(prompts.first?.contains(source) == true)
-            XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, AssistantProvider.codex.title)
-            XCTAssertTrue(chat.analysis.requestedReviewActions)
+    func testDocumentSummaryUsesPreferredConnectedProvider() async throws {
+        let (file, defaults) = try fixture()
+        defaults.set("codex", forKey: AssistantModel.defaultKey)
+        AssistantPermission(provider: .codex, defaults: defaults).mode = .connected
+        let reader = try reader(for: file, defaults: defaults)
+        defer { reader.close() }
+        reader.assistantServices.discover = {
+            [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
         }
-    #endif
+        var prompts = [String]()
+        reader.assistantServices.answer = { [answer] prompt, installation in
+            XCTAssertEqual(installation.provider, .codex)
+            prompts.append(prompt)
+            return answer
+        }
+        let window = try XCTUnwrap(reader.window)
+        window.makeKeyAndOrderFront(nil)
+        reader.fileBar.summary.performClick(nil)
+        let chat = try XCTUnwrap(reader.activeAssistant)
+        try await wait { chat.panel.ready && reader.reviewContent != nil }
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertTrue(prompts.first?.contains(source) == true)
+        XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, AssistantProvider.codex.title)
+        XCTAssertTrue(chat.analysis.requestedReviewActions)
+    }
 
     func testProposalReplacesQuestionInQueueUntilDeclinedAndRefinementWaitsForInput() async throws {
         let (file, defaults) = try fixture()
@@ -850,205 +836,203 @@ final class AssistantLocalReviewTests: XCTestCase {
         XCTAssertNil(chat.append(question: "?", answer: reply, scope: .document, provider: model, focused: match))
     }
 
-    #if !APP_STORE
-        private func preview(_ item: NSMenuItem, in chat: ReviewAssistant) throws -> String {
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-            let popover = try XCTUnwrap(chat.sharingPreview)
-            defer { popover.close() }
-            let stack = try XCTUnwrap(popover.contentViewController?.view as? NSStackView)
-            let transcript = try XCTUnwrap(stack.arrangedSubviews.last as? AssistantTranscript)
-            return transcript.textView.string
-        }
+    private func preview(_ item: NSMenuItem, in chat: ReviewAssistant) throws -> String {
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        let popover = try XCTUnwrap(chat.sharingPreview)
+        defer { popover.close() }
+        let stack = try XCTUnwrap(popover.contentViewController?.view as? NSStackView)
+        let transcript = try XCTUnwrap(stack.arrangedSubviews.last as? AssistantTranscript)
+        return transcript.textView.string
+    }
 
-        func testStoppedFocusedDraftRetainsProviderAndPermissionBoundaryWhenReopened() async throws {
-            _ = NSApplication.shared
-            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/operations/rollback.md")
-            let document = try String(contentsOf: url, encoding: .utf8)
+    func testStoppedFocusedDraftRetainsProviderAndPermissionBoundaryWhenReopened() async throws {
+        _ = NSApplication.shared
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/operations/rollback.md")
+        let document = try String(contentsOf: url, encoding: .utf8)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        defer {
+            host.close()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        for provider in [AssistantProvider.codex, .claude] {
+            AssistantPermission(provider: provider, defaults: defaults).mode = .connected
+        }
+        func make() throws -> ReviewAssistant {
+            let chat = try XCTUnwrap(ReviewAssistant(document: url, markdown: document, diff: nil, selection: nil))
+            chat.services.defaults = defaults
+            chat.services.availability = { .unsupported }
+            chat.services.discover = {
+                [AssistantProvider.codex, .claude].map {
+                    AssistantInstallation(provider: $0, executable: URL(fileURLWithPath: "/stub"))
+                }
+            }
+            chat.services.answer = { _, _ in
+                XCTFail("No full document should be sent")
+                return ""
+            }
+            return chat
+        }
+        let original = try make()
+        defer { original.close() }
+        defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
+        original.present(in: host)
+        var started = false
+        original.services.answer = { text, _ in
+            XCTAssertFalse(text.contains("## Restore service"))
+            started = true
+            try await Task.sleep(for: .seconds(15))
+            return "Late answer"
+        }
+        original.services.confirm = { _, _ in
+            XCTFail("Already connected")
+            return .cancel
+        }
+        try await wait { original.panel.ready }
+        XCTAssertTrue(original.prepareDraft("When does the alarm fire above 2% in eu-west?"))
+        let action = try XCTUnwrap(original.panel.suggestions.arrangedSubviews.first as? NSButton)
+        try await wait { action.title == assistantString("focused.ask") && action.isEnabled }
+        action.performClick(nil)
+        try await wait { started }
+        original.panel.submit.performClick(nil)
+        try await wait { original.panel.ready }
+        let saved = try XCTUnwrap(original.unsentQuestion)
+        XCTAssertTrue(saved.confirmScope)
+        original.close()
+
+        defaults.set(AssistantModel.external(.claude).preference, forKey: AssistantModel.defaultKey)
+        let reopened = try make()
+        defer { reopened.close() }
+        reopened.restoreQuestion(saved)
+        reopened.present(in: host)
+        try await wait { reopened.panel.ready }
+        XCTAssertEqual(reopened.panel.providers.titleOfSelectedItem, AssistantProvider.codex.title)
+        let providers = reopened.panel.providers
+        providers.selectItem(withTitle: AssistantProvider.claude.title)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(providers.action), to: providers.target, from: providers))
+        AssistantPermission(provider: .claude, defaults: defaults).mode = .ask
+        var asked = false
+        reopened.services.confirm = { [weak reopened] alert, _ in
+            XCTAssertTrue(reopened?.sharedContent.contains("## Restore service") == true)
+            XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
+            asked = true
+            return .cancel
+        }
+        reopened.panel.submit.performClick(nil)
+        try await wait { asked && reopened.panel.ready }
+        XCTAssertEqual(reopened.panel.question.string, saved.text)
+    }
+
+    func testFocusedAtlasQuestionPreviewAndSendStayIdenticalForBothProviders() async throws {
+        _ = NSApplication.shared
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/operations/rollback.md")
+        let document = try String(contentsOf: url, encoding: .utf8)
+        let question = "When does the alarm fire above 2% in eu-west?"
+        for provider in [AssistantProvider.codex, .claude] {
+            let chat = try XCTUnwrap(ReviewAssistant(document: url, markdown: document, diff: nil, selection: nil))
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            chat.services.defaults = defaults
+            chat.services.availability = { .unsupported }
+            chat.services.discover = {
+                [AssistantInstallation(provider: provider, executable: URL(fileURLWithPath: "/stub"))]
+            }
+            AssistantPermission(provider: provider, defaults: defaults).mode = .always
+            var confirmed = 0
+            var sent = 0
+            var approvedExcerpt = ""
+            chat.services.confirm = { [weak chat] alert, _ in
+                confirmed += 1
+                let content = chat?.sharedContent ?? ""
+                XCTAssertTrue(content.contains("09:07 UTC"))
+                XCTAssertEqual(content.contains("## Restore service"), confirmed == 2 || confirmed == 4)
+                if confirmed == 3 { approvedExcerpt = content }
+                XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
+                return confirmed == 3 ? .alertFirstButtonReturn : .cancel
+            }
+            chat.services.answer = { prompt, selected in
+                sent += 1
+                XCTAssertEqual(provider, selected.provider)
+                XCTAssertTrue(prompt.contains("09:07 UTC"))
+                XCTAssertFalse(prompt.contains("## Restore service"))
+                let prefix = question + "\n\n" + assistantString("focused.label") + "\n\n"
+                XCTAssertTrue(approvedExcerpt.hasPrefix(prefix))
+                XCTAssertTrue(prompt.contains(String(approvedExcerpt.dropFirst(prefix.count))))
+                XCTAssertLessThan(prompt.utf8.count, document.utf8.count)
+                return "Wait. [[cite:09:07 UTC]]"
+            }
             let host = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled],
-                backing: .buffered, defer: false)
+                contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered,
+                defer: false)
             host.isReleasedWhenClosed = false
             defer {
+                chat.close()
                 host.close()
                 defaults.removePersistentDomain(forName: suite)
             }
-            for provider in [AssistantProvider.codex, .claude] {
-                AssistantPermission(provider: provider, defaults: defaults).mode = .connected
-            }
-            func make() throws -> ReviewAssistant {
-                let chat = try XCTUnwrap(ReviewAssistant(document: url, markdown: document, diff: nil, selection: nil))
-                chat.services.defaults = defaults
-                chat.services.availability = { .unsupported }
-                chat.services.discover = {
-                    [AssistantProvider.codex, .claude].map {
-                        AssistantInstallation(provider: $0, executable: URL(fileURLWithPath: "/stub"))
-                    }
-                }
-                chat.services.answer = { _, _ in
-                    XCTFail("No full document should be sent")
-                    return ""
-                }
-                return chat
-            }
-            let original = try make()
-            defer { original.close() }
-            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
-            original.present(in: host)
-            var started = false
-            original.services.answer = { text, _ in
-                XCTAssertFalse(text.contains("## Restore service"))
-                started = true
-                try await Task.sleep(for: .seconds(15))
-                return "Late answer"
-            }
-            original.services.confirm = { _, _ in
-                XCTFail("Already connected")
-                return .cancel
-            }
-            try await wait { original.panel.ready }
-            XCTAssertTrue(original.prepareDraft("When does the alarm fire above 2% in eu-west?"))
-            let action = try XCTUnwrap(original.panel.suggestions.arrangedSubviews.first as? NSButton)
-            try await wait { action.title == assistantString("focused.ask") && action.isEnabled }
+            chat.present(in: host)
+            let panel = chat.panel
+            try await wait { panel.ready }
+            XCTAssertTrue(chat.prepareDraft(question))
+            let action = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
+            try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
+            XCTAssertEqual(sent, 0)
             action.performClick(nil)
-            try await wait { started }
-            original.panel.submit.performClick(nil)
-            try await wait { original.panel.ready }
-            let saved = try XCTUnwrap(original.unsentQuestion)
-            XCTAssertTrue(saved.confirmScope)
-            original.close()
+            try await wait { confirmed == 1 && panel.ready }
+            panel.submit.performClick(nil)
+            try await wait { confirmed == 2 && panel.ready }
+            XCTAssertEqual(sent, 0)
+            try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
+            action.performClick(nil)
+            try await wait { sent == 1 && panel.ready }
+            XCTAssertTrue(panel.transcript.textView.string.contains(assistantString("focused.label")))
+            XCTAssertTrue(chat.prepareDraft("Tell me more."))
+            panel.submit.performClick(nil)
+            try await wait { confirmed == 4 && panel.ready }
+            XCTAssertEqual(sent, 1)
 
-            defaults.set(AssistantModel.external(.claude).preference, forKey: AssistantModel.defaultKey)
-            let reopened = try make()
-            defer { reopened.close() }
-            reopened.restoreQuestion(saved)
-            reopened.present(in: host)
-            try await wait { reopened.panel.ready }
-            XCTAssertEqual(reopened.panel.providers.titleOfSelectedItem, AssistantProvider.codex.title)
-            let providers = reopened.panel.providers
-            providers.selectItem(withTitle: AssistantProvider.claude.title)
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(providers.action), to: providers.target, from: providers))
-            AssistantPermission(provider: .claude, defaults: defaults).mode = .ask
-            var asked = false
-            reopened.services.confirm = { [weak reopened] alert, _ in
-                XCTAssertTrue(reopened?.sharedContent.contains("## Restore service") == true)
-                XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
-                asked = true
-                return .cancel
+            // Connect covers the focused send only. A plain Return after
+            // that still asks before replacing excerpts with the document.
+            XCTAssertTrue(
+                NSApp.sendAction(try XCTUnwrap(panel.reset.action), to: panel.reset.target, from: panel.reset))
+            AssistantPermission(provider: provider, defaults: defaults).mode = .connected
+            XCTAssertTrue(chat.prepareDraft(question))
+            try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
+            let menu = try XCTUnwrap(chat.sharingMenu())
+            let normal = try XCTUnwrap(menu.item(withTitle: assistantString("Review Shared Content")))
+            let matches = try XCTUnwrap(menu.item(withTitle: assistantString("focused.review")))
+            XCTAssertEqual(try preview(matches, in: chat), approvedExcerpt)
+            XCTAssertTrue(chat.sharedContent.contains("## Restore service"))
+            XCTAssertEqual(try preview(normal, in: chat), chat.sharedContent)
+            XCTAssertEqual(sent, 1)
+            action.performClick(nil)
+            try await wait { sent == 2 && panel.ready }
+            XCTAssertEqual(confirmed, 4)
+            XCTAssertTrue(chat.prepareDraft("Tell me more."))
+            XCTAssertNil(chat.sharingMenu()?.item(withTitle: assistantString("focused.review")))
+            // The old popover can still be animating out. A stale action
+            // must never create a new popover for the full document.
+            let previousPreview = chat.sharingPreview
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(matches.action), to: matches.target, from: matches))
+            XCTAssertTrue(chat.sharingPreview === previousPreview)
+            chat.services.answer = { request, selected in
+                XCTAssertEqual(selected.provider, provider)
+                XCTAssertTrue(request.contains("## Restore service"))
+                XCTAssertTrue(request.contains("Tell me more."))
+                sent += 1
+                return "Checked the full text."
             }
-            reopened.panel.submit.performClick(nil)
-            try await wait { asked && reopened.panel.ready }
-            XCTAssertEqual(reopened.panel.question.string, saved.text)
+            panel.submit.performClick(nil)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmed, 4)
+            XCTAssertEqual(sent, 3)
+            XCTAssertTrue(panel.question.string.isEmpty)
         }
-
-        func testFocusedAtlasQuestionPreviewAndSendStayIdenticalForBothProviders() async throws {
-            _ = NSApplication.shared
-            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/operations/rollback.md")
-            let document = try String(contentsOf: url, encoding: .utf8)
-            let question = "When does the alarm fire above 2% in eu-west?"
-            for provider in [AssistantProvider.codex, .claude] {
-                let chat = try XCTUnwrap(ReviewAssistant(document: url, markdown: document, diff: nil, selection: nil))
-                let suite = UUID().uuidString
-                let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-                chat.services.defaults = defaults
-                chat.services.availability = { .unsupported }
-                chat.services.discover = {
-                    [AssistantInstallation(provider: provider, executable: URL(fileURLWithPath: "/stub"))]
-                }
-                AssistantPermission(provider: provider, defaults: defaults).mode = .always
-                var confirmed = 0
-                var sent = 0
-                var approvedExcerpt = ""
-                chat.services.confirm = { [weak chat] alert, _ in
-                    confirmed += 1
-                    let content = chat?.sharedContent ?? ""
-                    XCTAssertTrue(content.contains("09:07 UTC"))
-                    XCTAssertEqual(content.contains("## Restore service"), confirmed == 2 || confirmed == 4)
-                    if confirmed == 3 { approvedExcerpt = content }
-                    XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
-                    return confirmed == 3 ? .alertFirstButtonReturn : .cancel
-                }
-                chat.services.answer = { prompt, selected in
-                    sent += 1
-                    XCTAssertEqual(provider, selected.provider)
-                    XCTAssertTrue(prompt.contains("09:07 UTC"))
-                    XCTAssertFalse(prompt.contains("## Restore service"))
-                    let prefix = question + "\n\n" + assistantString("focused.label") + "\n\n"
-                    XCTAssertTrue(approvedExcerpt.hasPrefix(prefix))
-                    XCTAssertTrue(prompt.contains(String(approvedExcerpt.dropFirst(prefix.count))))
-                    XCTAssertLessThan(prompt.utf8.count, document.utf8.count)
-                    return "Wait. [[cite:09:07 UTC]]"
-                }
-                let host = NSWindow(
-                    contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered,
-                    defer: false)
-                host.isReleasedWhenClosed = false
-                defer {
-                    chat.close()
-                    host.close()
-                    defaults.removePersistentDomain(forName: suite)
-                }
-                chat.present(in: host)
-                let panel = chat.panel
-                try await wait { panel.ready }
-                XCTAssertTrue(chat.prepareDraft(question))
-                let action = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
-                try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
-                XCTAssertEqual(sent, 0)
-                action.performClick(nil)
-                try await wait { confirmed == 1 && panel.ready }
-                panel.submit.performClick(nil)
-                try await wait { confirmed == 2 && panel.ready }
-                XCTAssertEqual(sent, 0)
-                try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
-                action.performClick(nil)
-                try await wait { sent == 1 && panel.ready }
-                XCTAssertTrue(panel.transcript.textView.string.contains(assistantString("focused.label")))
-                XCTAssertTrue(chat.prepareDraft("Tell me more."))
-                panel.submit.performClick(nil)
-                try await wait { confirmed == 4 && panel.ready }
-                XCTAssertEqual(sent, 1)
-
-                // Connect covers the focused send only. A plain Return after
-                // that still asks before replacing excerpts with the document.
-                XCTAssertTrue(
-                    NSApp.sendAction(try XCTUnwrap(panel.reset.action), to: panel.reset.target, from: panel.reset))
-                AssistantPermission(provider: provider, defaults: defaults).mode = .connected
-                XCTAssertTrue(chat.prepareDraft(question))
-                try await wait { !panel.suggestions.isHidden && action.title == assistantString("focused.ask") }
-                let menu = try XCTUnwrap(chat.sharingMenu())
-                let normal = try XCTUnwrap(menu.item(withTitle: assistantString("Review Shared Content")))
-                let matches = try XCTUnwrap(menu.item(withTitle: assistantString("focused.review")))
-                XCTAssertEqual(try preview(matches, in: chat), approvedExcerpt)
-                XCTAssertTrue(chat.sharedContent.contains("## Restore service"))
-                XCTAssertEqual(try preview(normal, in: chat), chat.sharedContent)
-                XCTAssertEqual(sent, 1)
-                action.performClick(nil)
-                try await wait { sent == 2 && panel.ready }
-                XCTAssertEqual(confirmed, 4)
-                XCTAssertTrue(chat.prepareDraft("Tell me more."))
-                XCTAssertNil(chat.sharingMenu()?.item(withTitle: assistantString("focused.review")))
-                // The old popover can still be animating out. A stale action
-                // must never create a new popover for the full document.
-                let previousPreview = chat.sharingPreview
-                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(matches.action), to: matches.target, from: matches))
-                XCTAssertTrue(chat.sharingPreview === previousPreview)
-                chat.services.answer = { request, selected in
-                    XCTAssertEqual(selected.provider, provider)
-                    XCTAssertTrue(request.contains("## Restore service"))
-                    XCTAssertTrue(request.contains("Tell me more."))
-                    sent += 1
-                    return "Checked the full text."
-                }
-                panel.submit.performClick(nil)
-                try await wait { panel.ready }
-                XCTAssertEqual(confirmed, 4)
-                XCTAssertEqual(sent, 3)
-                XCTAssertTrue(panel.question.string.isEmpty)
-            }
-        }
-    #endif
+    }
 }

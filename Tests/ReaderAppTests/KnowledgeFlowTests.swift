@@ -353,13 +353,11 @@ extension KnowledgeFlowTests {
         XCTAssertEqual(rows.first?.range, issue.source.range)
         XCTAssertEqual(rows.first?.quote, issue.source.quote)
         XCTAssertTrue(rows.dropFirst().contains(where: { $0.quote.contains("export timeout") }))
-        #if !APP_STORE
-            let selected = try XCTUnwrap(target.relatedPassages.list?.selected)
-            XCTAssertTrue(
-                selected.contains(where: {
-                    rows[$0].quote.contains("export timeout") && rows[$0].url != issue.source.url
-                }))
-        #endif
+        let selected = try XCTUnwrap(target.relatedPassages.list?.selected)
+        XCTAssertTrue(
+            selected.contains(where: {
+                rows[$0].quote.contains("export timeout") && rows[$0].url != issue.source.url
+            }))
         XCTAssertFalse(target.relatedPassages.chat?.hasConversation == true)
         XCTAssertEqual(model.selection, issue.id)
         XCTAssertEqual(owner.documentURL?.lastPathComponent, "README.md")

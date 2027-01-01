@@ -44,21 +44,19 @@ final class AssistantDestination {
     var hasModels: Bool { !models.isEmpty }
     var localHint: String { availability.hint }
 
+    var missingPreferenceTitle: String? {
+        guard provider == nil, let preferredModel else { return nil }
+        if preferredModel == AssistantModel.onDevice.preference { return AssistantModel.onDevice.title }
+        return AssistantProvider(rawValue: preferredModel)?.title
+    }
+
     var needsModelChoice: Bool {
-        #if APP_STORE
-            return false
-        #else
-            return provider?.externalProvider != nil && !panel.modelPicker.hasValidChoice
-        #endif
+        return provider?.externalProvider != nil && !panel.modelPicker.hasValidChoice
     }
 
     /// A new Console connection has no model yet. Nothing was rejected.
     var awaitsFirstModel: Bool {
-        #if APP_STORE
-            return false
-        #else
-            return needsModelChoice && panel.modelPicker.options.model == nil
-        #endif
+        return needsModelChoice && panel.modelPicker.options.model == nil
     }
 
     func restore(_ preference: String?) { preferredModel = preference }
@@ -67,28 +65,24 @@ final class AssistantDestination {
         discovery = nil
     }
 
-    #if !APP_STORE
-        var selected: AssistantInstallation? {
-            guard !needsModelChoice,
-                var selected = installations.first(where: { $0.provider == provider?.externalProvider })
-            else { return nil }
-            selected.options = panel.modelPicker.options
-            return selected
-        }
-    #endif
+    var selected: AssistantInstallation? {
+        guard !needsModelChoice,
+            var selected = installations.first(where: { $0.provider == provider?.externalProvider })
+        else { return nil }
+        selected.options = panel.modelPicker.options
+        return selected
+    }
 
     func render(busy: Bool, defaults: UserDefaults) {
         panel.sharing.isHidden = provider?.externalProvider == nil
-        #if !APP_STORE
-            let missingExternal = preferredModel != AssistantModel.onDevice.preference
-            panel.setup.isHidden =
-                busy || discovery != nil || provider != nil || !(missingExternal || installations.isEmpty)
-            panel.modelPicker.isHidden = provider?.externalProvider == nil
-            panel.modelPicker.isEnabled = !busy && discovery == nil
-            if !busy, let external = provider?.externalProvider {
-                panel.modelPicker.configure(provider: external, defaults: defaults)
-            }
-        #endif
+        let missingExternal = preferredModel != AssistantModel.onDevice.preference
+        panel.setup.isHidden =
+            busy || discovery != nil || provider != nil || !(missingExternal || installations.isEmpty)
+        panel.modelPicker.isHidden = provider?.externalProvider == nil
+        panel.modelPicker.isEnabled = !busy && discovery == nil
+        if !busy, let external = provider?.externalProvider {
+            panel.modelPicker.configure(provider: external, defaults: defaults)
+        }
     }
 
     /// The caller checks whether editing or replying currently locks the choice.
@@ -129,9 +123,7 @@ final class AssistantDestination {
             installations = available
             models = AssistantModel.available(local, available)
             provider = AssistantModel.choose(from: models, preferred: &preferredModel)
-            #if APP_STORE
-                copyOnly = !exploring && models.isEmpty
-            #endif
+            copyOnly = !exploring && models.isEmpty
             let menu = panel.providers
             menu.removeAllItems()
             menu.addItems(withTitles: models.map(\.title))

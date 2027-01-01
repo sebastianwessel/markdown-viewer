@@ -15,7 +15,7 @@ final class GitHubAvailability {
     }
 
     func refresh(root: URL?, force: Bool = false) {
-        guard ReaderDistribution.current.supportsExternalTools, force || self.root != root else { return }
+        guard force || self.root != root else { return }
         lookup?.cancel()
         if self.root != root {
             self.root = root

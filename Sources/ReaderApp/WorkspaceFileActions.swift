@@ -37,7 +37,6 @@ final class WorkspaceFileActions {
                 }
                 switch action {
                 case .propose:
-                    guard ReaderDistribution.current.supportsExternalTools else { return }
                     try await propose(file, from: window, reader: reader)
                 case .rename:
                     try checkAvailability(file)

@@ -72,12 +72,10 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertEqual(save.keyEquivalent, "s")
         XCTAssertEqual(source.keyEquivalent, "r")
         XCTAssertEqual(source.keyEquivalentModifierMask, [.shift, .command])
-        #if !APP_STORE
-            let raw = try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.showRawComparison(_:)) })
-            XCTAssertTrue(raw.isHidden)
-            XCTAssertFalse(
-                try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }).isHidden)
-        #endif
+        let raw = try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.showRawComparison(_:)) })
+        XCTAssertTrue(raw.isHidden)
+        XCTAssertFalse(
+            try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }).isHidden)
         let sessions = WritingSessions()
         let writer = sessions.show(try MarkdownDraft(contentsOf: url), owner: owner)
         app.updateDocumentMenus(for: owner)
@@ -519,29 +517,27 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNil(field.currentEditor())
         XCTAssertFalse(owner.validateMenuItem(command))
         owner.showWorkspace(.work)
-        if ReaderDistribution.current.supportsExternalTools {
-            owner.showDraftMode(.compare)
-            func panes(_ view: NSView) -> [ReaderView] {
-                if view.isHidden { return [] }
-                if let pane = view as? ReaderView { return [pane] }
-                return view.subviews.flatMap(panes)
-            }
-            let comparison = try XCTUnwrap(writer.presentation?.view)
-            let baseline = try XCTUnwrap(panes(comparison).first { $0.textView.string.contains("noon") }?.textView)
-            let word = (baseline.string as NSString).range(of: "noon")
-            XCTAssertTrue(window.makeFirstResponder(baseline))
-            baseline.setSelectedRange(word)
-            writer.visibleText.setSelectedRange(NSRange())
-            command.tag = NSTextFinder.Action.setSearchString.rawValue
-            XCTAssertTrue(owner.validateMenuItem(command))
-            owner.findInDocument(command)
-            XCTAssertEqual(field.stringValue, "noon")
-            baseline.setSelectedRange(NSRange())
-            command.tag = NSTextFinder.Action.nextMatch.rawValue
-            owner.findInDocument(command)
-            XCTAssertEqual(baseline.selectedRange(), word)
-            try await captureExploreWindow(window, named: "find-draft-compare")
+        owner.showDraftMode(.compare)
+        func panes(_ view: NSView) -> [ReaderView] {
+            if view.isHidden { return [] }
+            if let pane = view as? ReaderView { return [pane] }
+            return view.subviews.flatMap(panes)
         }
+        let comparison = try XCTUnwrap(writer.presentation?.view)
+        let baseline = try XCTUnwrap(panes(comparison).first { $0.textView.string.contains("noon") }?.textView)
+        let word = (baseline.string as NSString).range(of: "noon")
+        XCTAssertTrue(window.makeFirstResponder(baseline))
+        baseline.setSelectedRange(word)
+        writer.visibleText.setSelectedRange(NSRange())
+        command.tag = NSTextFinder.Action.setSearchString.rawValue
+        XCTAssertTrue(owner.validateMenuItem(command))
+        owner.findInDocument(command)
+        XCTAssertEqual(field.stringValue, "noon")
+        baseline.setSelectedRange(NSRange())
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        owner.findInDocument(command)
+        XCTAssertEqual(baseline.selectedRange(), word)
+        try await captureExploreWindow(window, named: "find-draft-compare")
         XCTAssertEqual(try Data(contentsOf: url), Data(saved.utf8))
     }
 
@@ -695,6 +691,26 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNil(field.toolTip)
     }
 
+    func testRemoteImageMenuRequiresAnExplicitActionForTheCurrentDocument() throws {
+        let url = try scheduleFile("![Photo](https://one.example/photo.png) ![Hidden](https://localhost/a)")
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let menu = try XCTUnwrap(DocumentActionToolbar.moreItem(in: try XCTUnwrap(reader.window))?.menu)
+        menu.delegate?.menuNeedsUpdate?(menu)
+        let item = try XCTUnwrap(menu.item(withTitle: localized("images.load")))
+        XCTAssertEqual(item.toolTip, "one.example")
+        XCTAssertNotNil(item.image)
+        XCTAssertNotNil(reader.reader.remoteImageAction)
+        // Do not yield the main actor before cancelling. No request should reach the network.
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        XCTAssertNil(reader.reader.remoteImageAction)
+        reader.reader.cancelImageLoading()
+        XCTAssertNotNil(reader.reader.remoteImageAction)
+        try reader.reader.showDocument("# Local only", at: url)
+        menu.delegate?.menuNeedsUpdate?(menu)
+        XCTAssertNil(menu.item(withTitle: localized("images.load")))
+    }
+
     func testToolbarGroupsModeAndDocumentActions() throws {
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -714,7 +730,7 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertEqual(ids.prefix(3), ["filesSidebar", "history", "documentPath"])
         XCTAssertTrue(Set(ids).isDisjoint(with: ["compareDocument", "askAssistant", "addComment", "explorePassage"]))
         XCTAssertFalse(modes.isHiddenOrHasHiddenAncestor)
-        XCTAssertEqual(modes.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.segmentCount, 3)
         XCTAssertEqual(modes.selectedSegment, 0)
         let destinations = try XCTUnwrap(
             toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)

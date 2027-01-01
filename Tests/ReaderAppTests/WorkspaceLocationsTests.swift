@@ -64,12 +64,8 @@ final class WorkspaceLocationsTests: XCTestCase {
         XCTAssertFalse(requested)
         try XCTUnwrap(buttons.first { $0.title == localized("Open Folder…") }).performClick(nil)
         XCTAssertTrue(requested)
-        if ReaderDistribution.current.supportsExternalTools {
-            try XCTUnwrap(buttons.first { $0.title == sidebarString("Home") }).performClick(nil)
-            XCTAssertEqual(chosen, FileManager.default.homeDirectoryForCurrentUser)
-        } else {
-            XCTAssertEqual(buttons.count, 2)
-        }
+        try XCTUnwrap(buttons.first { $0.title == sidebarString("Home") }).performClick(nil)
+        XCTAssertEqual(chosen, FileManager.default.homeDirectoryForCurrentUser)
     }
 
     func testFolderMenuTargetsTheActiveFolderAndItsParents() throws {

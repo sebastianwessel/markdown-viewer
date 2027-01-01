@@ -58,6 +58,38 @@ struct PassageQuery {
         var terms = Set<String>()
     }
 
+    /// Keep code-shaped names literal. The ordinary word index deliberately
+    /// folds case and cannot distinguish two keys that differ by one letter.
+    struct Identifiers {
+        private var names = Set<String>()
+
+        init(_ text: String, includePlainWords: Bool = false) {
+            for match in text.matches(of: #/[\p{L}\p{M}\p{N}_]+(?:[.-][\p{L}\p{M}\p{N}_]+)*/#) {
+                let name = match.0
+                guard name.contains(where: \.isLetter),
+                    includePlainWords || name.contains(where: { !$0.isLetter }) || name.contains(#/\p{Ll}\p{Lu}/#)
+                else { continue }
+                names.insert(String(name))
+            }
+        }
+
+        var isEmpty: Bool { names.isEmpty }
+
+        func contains(_ key: String) -> Bool { names.contains(key) }
+
+        static func fieldName(in text: String) -> String? {
+            guard text.contains(":") || text.contains("="),
+                let field = text.prefixMatch(of: #/\s*(`?)([\p{L}\p{M}\p{N}_.-]+)\1\s*[:=](?![=>:])\s*\S/#)
+            else { return nil }
+            return String(field.2)
+        }
+
+        func definesField(in text: String) -> Bool {
+            !isEmpty && Self.fieldName(in: text).map(contains) == true
+        }
+    }
+
+    let identifiers: Identifiers
     let topic: PassageTopic?
     private let focus: Words
     private let termPair: String?
@@ -74,16 +106,19 @@ struct PassageQuery {
 
     init(
         source: String, subject: String?, range: NSRange?, outline: ReaderDraftOutline, evidence: [String],
-        isolateTask: Bool = false, useLanguageModels: Bool = true, embeddingProvider: LocalEmbeddingProvider = .apple
+        isolateTask: Bool = false, matchFields: Bool = false, useLanguageModels: Bool = true,
+        embeddingProvider: LocalEmbeddingProvider = .apple
     ) {
         let selection = subject ?? source
         partial = subject != nil && selection.utf8.count > 8192
         let phrase = partial ? String(decoding: selection.utf8.prefix(8192), as: UTF8.self) : selection
         let words = Words(phrase)
+        let keys = Identifiers(matchFields && subject != nil && !partial ? phrase : "")
+        identifiers = keys
         let quotes = evidence.filter { !$0.isEmpty && source.contains($0) }.map { String($0.prefix(300)) }
         cited = Words(quotes.joined(separator: " ")).terms.intersection(words.terms)
         literals =
-            subject == nil
+            subject == nil || keys.contains(phrase)
             ? []
             : phrase.split(whereSeparator: \.isNewline).prefix(24).compactMap {
                 let value = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -153,7 +188,7 @@ struct PassageQuery {
         identifiersOnly = !words.terms.isEmpty && words.terms.allSatisfy { $0.contains("_") }
         topic =
             subject != nil && !partial && !identifiersOnly && !phrase.isEmpty
-            ? PassageTopic(text: phrase, heading: title) : nil
+            ? PassageTopic(text: phrase, heading: title, identifiers: identifiers) : nil
         let query = Self.embeddingText(heading: title, context: context, anchor: anchorInLine, quotes: quotes)
         embeddings =
             useLanguageModels && !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
@@ -199,7 +234,8 @@ struct PassageQuery {
         let shared = words.terms.intersection(focus.terms)
         let common = words.terms.intersection(line.terms).filter { $0.contains(where: \.isLetter) }
         let identifier =
-            edge?.identifier == true || shared.contains { $0.contains("_") && $0.contains(where: \.isLetter) }
+            edge?.identifier == true || identifiers.definesField(in: text)
+            || shared.contains { $0.contains("_") && $0.contains(where: \.isLetter) }
         let literal = literals.contains {
             text.localizedCaseInsensitiveContains($0) && (linked || focus.terms.count > 1 || $0.count > 8)
         }

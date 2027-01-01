@@ -53,9 +53,7 @@ final class AssistantPreviewTests: XCTestCase {
         }
         chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         let panel = chat.panel
         chat.services.inference.analysis = { [weak panel] prompt, _ in
             let panel = try XCTUnwrap(panel)

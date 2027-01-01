@@ -115,9 +115,7 @@ final class DocumentChangesViewTests: XCTestCase {
         defer { window.close() }
         var visits = [Int]()
         accessory.onSelectChange = { visits.append($0) }
-        #if !APP_STORE
-            accessory.onCheckTogether = {}
-        #endif
+        accessory.onCheckTogether = {}
         let entries = [
             "1 · Confirm the arrival date", "2 · Check the route and notify the coordinator",
             "3 · Return the keys",

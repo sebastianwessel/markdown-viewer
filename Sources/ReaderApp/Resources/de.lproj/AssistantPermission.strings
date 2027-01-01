@@ -3,4 +3,5 @@
 "Sharing with %@" = "Freigabe für %@";
 "connected" = "In allen Chats erlauben";
 "savedOnly" = "Nur Dateien und Git";
-"connectHint" = "Um gespeicherte Texte in allen Chats freizugeben, wähle für %@ unter Einstellungen → Assistent „In allen Chats erlauben“.";
+"connectHint" = "Die Freigabe für %@ änderst du unter Einstellungen → Assistent.";
+"clipboardHint" = "Andere Apps auf diesem Mac können die Zwischenablage lesen. Prüfe den Text vor dem Kopieren.";

@@ -283,9 +283,7 @@ final class AssistantBriefTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         chat.services.defaults = defaults
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         var calls = 0
         chat.services.inference.analysis = { _, _ in
             calls += 1

@@ -7,7 +7,7 @@ on:
   workflow_call:
     outputs:
       unsigned-artifact-id:
-        value: ${{ jobs.direct.outputs.unsigned-artifact-id }}
+        value: ${{ jobs.verify.outputs.unsigned-artifact-id }}
   workflow_dispatch:
 
 permissions:
@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  direct:
-    name: Direct app and tests
+  verify:
+    name: Build and test
     runs-on: macos-26
     # A cold PR run exhausted the shared deadline after its tests passed.
     # Keep one runner and allow each Swift build its own existing limit.
@@ -52,7 +52,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: direct-swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Vendor/**', 'Packaging/**', 'scripts/build-app.sh') }}
+          key: reader-swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Vendor/**', 'Packaging/**', 'scripts/build-app.sh') }}
       - name: Clear restored coverage data
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: |
@@ -91,7 +91,7 @@ jobs:
           while IFS= read -r -d '' strings; do
             plutil -lint "$strings"
           done < <(find Sources -name '*.strings' -print0)
-          for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
+          for plist in Packaging/*.plist Packaging/*.entitlements Packaging/*.xcprivacy; do plutil -lint "$plist"; done
       - name: Compile and run tests
         timeout-minutes: 30
         run: xcrun swift test --force-resolved-versions --enable-code-coverage
@@ -124,7 +124,7 @@ jobs:
         timeout-minutes: 30
         run: |
           ./scripts/build-app.sh
-          codesign --verify --deep --strict 'build/Markdown Viewer.app'
+          ./scripts/test-bundle.py
           ./scripts/prepare-release.sh
           grep -Fq 'Unsigned — Apple has not verified this app.' build/release-highlights.md
           grep -Fq 'Unsigned: Apple has not verified this app.' build/markdown-viewer.rb
@@ -164,38 +164,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
-  store:
-    name: App Store build and tests
-    if: vars.VERIFY_APP_STORE == 'true'
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and verify the App Store variant
-        run: |
-          MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
-          ./scripts/check-store-build.sh
-          xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ReaderWelcomeTests|ToolSetupTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
-
-  verify:
-    name: Build and test
-    needs: [direct, store]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require configured macOS checks
-        env:
-          DIRECT_RESULT: ${{ needs.direct.result }}
-          STORE_RESULT: ${{ needs.store.result }}
-          STORE_ENABLED: ${{ vars.VERIFY_APP_STORE == 'true' }}
-        run: |
-          set -euo pipefail
-          test "$DIRECT_RESULT" = success
-          if [[ "$STORE_ENABLED" == true ]]; then
-            test "$STORE_RESULT" = success
-          else
-            test "$STORE_RESULT" = skipped
-          fi

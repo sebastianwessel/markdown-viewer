@@ -11,15 +11,11 @@ struct AssistantFailure {
 
     let message: String
     let recovery: Recovery?
-    #if !APP_STORE
-        let localRetry: (turn: AssistantTurn, command: Bool)?
-    #endif
+    let localRetry: (turn: AssistantTurn, command: Bool)?
 
     init(_ error: Error?, turn: AssistantTurn, command: Bool) {
-        #if !APP_STORE
-            // A reply belongs to a particular provider's question, proposal or decision.
-            localRetry = turn.provider.externalProvider != nil && turn.replying == nil ? (turn, command) : nil
-        #endif
+        // A reply belongs to a particular provider's question, proposal or decision.
+        localRetry = turn.provider.externalProvider != nil && turn.replying == nil ? (turn, command) : nil
         let retry = Recovery.retry(turn, command: command)
         let empty = assistantString("No answer received. Try again or choose another assistant.")
         guard let error else {
@@ -44,45 +40,43 @@ struct AssistantFailure {
         case is LocalEvidenceReasoner.Failure:
             message = passageString("unverifiedExplanation")
             recovery = retry
-        #if !APP_STORE
-            case AssistantRunner.Failure.installation:
-                message =
-                    turn.provider == .external(.opencode)
-                    ? openCodeString("reconnect") : assistantString("setup.changed")
+        case AssistantRunner.Failure.installation:
+            message =
+                turn.provider == .external(.opencode)
+                ? openCodeString("reconnect") : assistantString("setup.changed")
+            recovery = .rescan
+        case AssistantRunner.Failure.timeout:
+            message = assistantString("response.timeout")
+            recovery = retry
+        case AssistantRunner.Failure.context:
+            message = assistantString("response.context")
+            recovery = nil
+        case AssistantRunner.Failure.responseTooLarge:
+            message = assistantString("response.tooLarge")
+            recovery = nil
+        case AssistantRunner.Failure.permissionDenied:
+            message = assistantString("setup.denied")
+            recovery = .setup
+        case AssistantRunner.Failure.signIn:
+            if turn.provider == .external(.opencode) {
+                message = openCodeString("reconnect")
                 recovery = .rescan
-            case AssistantRunner.Failure.timeout:
-                message = assistantString("response.timeout")
-                recovery = retry
-            case AssistantRunner.Failure.context:
-                message = assistantString("response.context")
-                recovery = nil
-            case AssistantRunner.Failure.responseTooLarge:
-                message = assistantString("response.tooLarge")
-                recovery = nil
-            case AssistantRunner.Failure.permissionDenied:
-                message = assistantString("setup.denied")
+            } else {
+                message = assistantString("setup.signIn")
                 recovery = .setup
-            case AssistantRunner.Failure.signIn:
-                if turn.provider == .external(.opencode) {
-                    message = openCodeString("reconnect")
-                    recovery = .rescan
-                } else {
-                    message = assistantString("setup.signIn")
-                    recovery = .setup
-                }
-            case AssistantRunner.Failure.network:
-                message = assistantString("Check your connection, then try again.")
-                recovery = retry
-            case AssistantRunner.Failure.usageLimit:
-                message = assistantString("Usage limit reached. Try later or choose another assistant.")
-                recovery = nil
-            case AssistantRunner.Failure.unsupportedModel:
-                message = assistantString("model.rejected")
-                recovery = nil
-            case AssistantRunner.Failure.unsupportedCLI:
-                message = assistantString("setup.update")
-                recovery = .setup
-        #endif
+            }
+        case AssistantRunner.Failure.network:
+            message = assistantString("Check your connection, then try again.")
+            recovery = retry
+        case AssistantRunner.Failure.usageLimit:
+            message = assistantString("Usage limit reached. Try later or choose another assistant.")
+            recovery = nil
+        case AssistantRunner.Failure.unsupportedModel:
+            message = assistantString("model.rejected")
+            recovery = nil
+        case AssistantRunner.Failure.unsupportedCLI:
+            message = assistantString("setup.update")
+            recovery = .setup
         default:
             message = empty
             recovery = retry

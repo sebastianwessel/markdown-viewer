@@ -1,41 +1,100 @@
 import Foundation
 
 extension RelatedPassageIndex {
-    /// Keep the strongest matches, then include complementary evidence before
-    /// asking the model to decide which passages apply. A single shared word
-    /// (for example “timeout”) is insufficient to widen the scope.
     static func exploreRows(in rows: [RelatedPassage]) -> Set<Int> {
+        selection(in: rows, includeSupporting: true)
+    }
+
+    /// The narrower set is retained for local retrieval comparisons.
+    static func suggestedRows(in rows: [RelatedPassage]) -> Set<Int> {
+        selection(in: rows, includeSupporting: false)
+    }
+
+    /// Qualify a passage once, before spending any of the shared snapshot budget.
+    /// Additional evidence cannot bypass source, link, or measurement checks.
+    private static func selection(in rows: [RelatedPassage], includeSupporting: Bool) -> Set<Int> {
         guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return [] }
-        var shortlist = strongestRows(in: rows, pin: pin)
-        let focus = PassageQuery.Words(String(decoding: pin.quote.utf8.prefix(8192), as: UTF8.self))
-            .terms.filter { $0.contains(where: \.isLetter) }
-        for index in rows.indices.dropFirst() {
-            let item = rows[index]
-            // Do not fill spare space with historical rules. A strong match
-            // can still be useful, and the full local list remains available.
-            guard index != shortlist.excluded, !shortlist.selected.contains(index), !item.isRetired,
-                item.scopeEvidence != .manual,
-                item.reason != .selection,
-                item.reason != .ambiguous,
-                item.url != pin.url, item.score > 0, item.range.length > 0, item.isBodyEvidence,
-                !item.quote.contains("]("), !item.quote.contains("[[")
-            else { continue }
-            if item.scopeEvidence == .standard {
-                guard item.supportsTask else { continue }
-                let shared = focus.intersection(PassageQuery.Words(item.quote).terms)
-                guard shared.count >= 2 || (item.reason == .semantic && item.score >= 9) else { continue }
+        let focus = String(decoding: pin.quote.utf8.prefix(8192), as: UTF8.self)
+        lazy var terms = PassageQuery.Words(focus).terms.filter { $0.contains(where: \.isLetter) }
+        func eligible(_ item: RelatedPassage) -> Bool {
+            guard item.url != pin.url, item.range.length > 0, item.score > 0, item.scopeEvidence != .manual,
+                item.supportsTask || item.scopeEvidence == .complementary, item.isBodyEvidence
+            else { return false }
+            // Index paragraphs can score highly just because of link labels or
+            // destinations. Multiple links need support in the surrounding prose.
+            if item.quote.contains("[") {
+                let links = #/!?\[[^\]\n]*\]\([^\)\n]*\)|\[\[[^\]\n]+\]\]/#
+                if item.quote.matches(of: links).prefix(2).count == 2 {
+                    let prose = item.quote.replacing(links, with: " ")
+                    guard !terms.isDisjoint(with: PassageQuery.Words(prose).terms) else { return false }
+                }
             }
-            shortlist.include(item, at: index)
+            guard let evidence = item.evidence, evidence.first?.isNumber == true, focus.contains(evidence) else {
+                return true
+            }
+            let shared = terms.intersection(PassageQuery.Words(item.quote).terms)
+            return shared.contains { !evidence.lowercased().contains($0) }
         }
-        return shortlist.finalSelection(in: rows)
+
+        var primary = [Int]()
+        var supporting = [Int]()
+        var historical = [Int]()
+        var fallback: Int?
+        let singleLink = rows.lazy.filter { $0.reason == .linked }.prefix(2).count == 1
+        for i in rows.indices.dropFirst() {
+            let item = rows[i]
+            let strong: Bool
+            switch item.reason {
+            case .selection, .ambiguous, .context: continue
+            case .linked, .backlink: strong = item.score >= 13
+            case .possible: strong = item.score >= 10
+            case .semantic: strong = item.score >= 9
+            }
+            guard eligible(item) else { continue }
+            if strong && item.supportsTask {
+                if item.isRetired { historical.append(i) } else { primary.append(i) }
+                continue
+            }
+            if singleLink, item.reason == .linked, item.soleLinkedBody, item.supportsTask {
+                fallback = i
+            }
+            guard includeSupporting, !item.isRetired, !item.quote.contains("]("), !item.quote.contains("[[")
+            else { continue }
+            if item.scopeEvidence == .complementary
+                || terms.intersection(PassageQuery.Words(item.quote).terms).count >= 2
+            {
+                supporting.append(i)
+            }
+        }
+
+        func precedes(_ a: Int, _ b: Int) -> Bool {
+            rows[a].score == rows[b].score ? a < b : rows[a].score > rows[b].score
+        }
+        var result = Shortlist(pin: pin)
+        for i in primary.sorted(by: precedes) { result.include(rows[i], at: i) }
+        if result.snapshots.count > 1 {
+            result.selected.subtract(unrelatedSiblings(result.selected, in: rows, focus: terms))
+        }
+        if result.selected.isEmpty, historical.isEmpty, let fallback {
+            if rows[fallback].isRetired {
+                historical.append(fallback)
+            } else {
+                result.include(rows[fallback], at: fallback)
+            }
+        }
+        for i in supporting { result.include(rows[i], at: i) }
+        // Never let an archived copy consume a current quotation's budget.
+        let original = normalized(pin.quote)
+        for i in historical.sorted(by: precedes) where normalized(rows[i].quote) != original {
+            result.include(rows[i], at: i)
+        }
+        return result.selected
     }
 
     /// The budget belongs to saved snapshots, not to the number of excerpts.
     /// Track ranges per file so unrelated files never need pairwise checks.
     private struct Shortlist {
         var selected = Set<Int>()
-        var excluded: Int?
-        var historical = [Int]()
         var remaining: Int
         var texts: Set<String>
         var snapshots = [URL: Data]()
@@ -43,14 +102,7 @@ extension RelatedPassageIndex {
 
         init(pin: RelatedPassage) {
             remaining = AssistantProject.maxBytes - pin.bytes.count
-            texts = [normalized(pin.quote)]
-        }
-
-        // A strong archived copy must not consume the text key or byte
-        // budget before a current match in the wider selection pass.
-        mutating func finalSelection(in rows: [RelatedPassage]) -> Set<Int> {
-            for i in historical { include(rows[i], at: i) }
-            return selected
+            texts = pin.isRetired ? [] : [normalized(pin.quote)]
         }
 
         mutating func include(_ item: RelatedPassage, at index: Int) {
@@ -77,116 +129,44 @@ extension RelatedPassageIndex {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// Return indices only. Ranking never extends the pinned quote, checks a
-    /// box, reads a file or sends a request. Manual selection stays independent.
-    static func suggestedRows(in rows: [RelatedPassage]) -> Set<Int> {
-        guard let pin = rows.first, pin.reason == .selection, !pin.quote.isEmpty else { return [] }
-        var shortlist = strongestRows(in: rows, pin: pin)
-        return shortlist.finalSelection(in: rows)
-    }
-
-    private static func strongestRows(in rows: [RelatedPassage], pin: RelatedPassage) -> Shortlist {
-        var result = Shortlist(pin: pin)
-        // The list can hold hundreds of candidates. Tokenize the bounded
-        // focus at most once and only when a shared measurement needs a check.
-        let focus = String(decoding: pin.quote.utf8.prefix(8192), as: UTF8.self)
-        lazy var terms = PassageQuery.Words(focus).terms
-        func supportsSelection(_ item: RelatedPassage) -> Bool {
-            guard item.supportsTask, item.isBodyEvidence else { return false }
-            // Index paragraphs can score highly just because of link labels or
-            // destinations. Multiple links need support in the surrounding prose.
-            if item.quote.contains("[") {
-                let links = #/!?\[[^\]\n]*\]\([^\)\n]*\)|\[\[[^\]\n]+\]\]/#
-                if item.quote.matches(of: links).prefix(2).count == 2 {
-                    let prose = item.quote.replacing(links, with: " ")
-                    guard !terms.isDisjoint(with: PassageQuery.Words(prose).terms) else { return false }
-                }
-            }
-            guard let evidence = item.evidence, evidence.first?.isNumber == true, focus.contains(evidence) else {
-                return true
-            }
-            let shared = terms.intersection(PassageQuery.Words(item.quote).terms)
-            return shared.contains { $0.contains(where: \.isLetter) && !evidence.lowercased().contains($0) }
+    /// Look for a leading subject named by a separate checked source. Only
+    /// compare parallel statements in one section with the same following
+    /// phrase. A repeated value or a shared verb is not subject evidence.
+    private static func unrelatedSiblings(_ primary: Set<Int>, in rows: [RelatedPassage], focus: Set<String>) -> Set<
+        Int
+    > {
+        struct Rule: Hashable {
+            let file: URL
+            let heading: String?
+            let prefix: Substring?
+            let predicate: String
         }
-        let ranked = rows.indices.dropFirst().sorted {
-            rows[$0].score == rows[$1].score ? $0 < $1 : rows[$0].score > rows[$1].score
-        }
-        let links = ranked.filter { rows[$0].reason == .linked }
-        var fallback: Int?
-        for i in ranked {
-            let item = rows[i]
-            guard item.url != pin.url, item.range.length > 0, item.score > 0, item.scopeEvidence != .manual else {
-                continue
-            }
-            // A direct link contributes five points. Require independent
-            // support, except for one nearby link to a single body passage.
-            // Keep that fallback behind any better evidence.
-            switch item.reason {
-            case .selection, .ambiguous, .context: continue
-            case .linked, .backlink:
-                if item.score < 13 {
-                    if links.count == 1, item.soleLinkedBody { fallback = i }
-                    continue
-                }
-            case .possible: guard item.score >= 10 else { continue }
-            case .semantic: guard item.score >= 9 else { continue }
-            }
-            guard supportsSelection(item) else { continue }
-            if item.isRetired { result.historical.append(i) } else { result.include(item, at: i) }
-        }
-        if result.selected.isEmpty, result.historical.isEmpty, let fallback, supportsSelection(rows[fallback]) {
-            result.include(rows[fallback], at: fallback)
-        }
-
-        // Disambiguate only when one source can settle a competing pair.
-        // Conflicting guidance across multiple independent sources stays visible.
-        if result.snapshots.count == 2, result.selected.count == 3 {
-            let groups = Dictionary(grouping: result.selected) { rows[$0].url }
-            if let pair = groups.values.first(where: { $0.count == 2 }),
-                let context = result.selected.subtracting(pair).first,
-                let weaker = competingRule(pair, in: rows, context: rows[context], focus: terms)
-            {
-                result.selected.remove(weaker)
-                result.excluded = weaker
+        let peers = primary.filter { rows[$0].reason == .possible || rows[$0].reason == .semantic }
+        guard Set(peers.map { rows[$0].url }).count < peers.count else { return [] }
+        var mentions = [String: Set<URL>]()
+        var rules = [Rule: [Int: String]]()
+        for i in primary {
+            let row = rows[i]
+            let words = row.quote.prefix(1024).lowercased().split { !$0.isLetter }
+            let phrases = zip(words, words.dropFirst()).map { String($0) + " " + $1 }
+            for phrase in phrases { mentions[phrase, default: []].insert(row.url) }
+            guard row.reason == .possible || row.reason == .semantic else { continue }
+            // Match a leading pair directly or after a shared introductory
+            // word. Word length cannot tell an article from a short name.
+            for start in 0...1 where phrases.indices.contains(start + 2) {
+                let rule = Rule(
+                    file: row.url, heading: row.heading, prefix: start == 0 ? nil : words.first,
+                    predicate: phrases[start + 2])
+                rules[rule, default: [:]][i] = phrases[start]
             }
         }
-        return result
-    }
-
-    /// A first source can name the subject of a second question. If two
-    /// rules otherwise match equally, prefer the one naming that same subject.
-    /// Keep competing values for the same subject and independent questions.
-    private static func competingRule(
-        _ peers: [Int], in rows: [RelatedPassage], context: RelatedPassage, focus: Set<String>
-    ) -> Int? {
-        guard let a = peers.first, let b = peers.last,
-            peers.allSatisfy({ rows[$0].reason == .possible || rows[$0].reason == .semantic }),
-            rows[a].heading == rows[b].heading
-        else { return nil }
-        func words(_ row: RelatedPassage) -> [Substring] {
-            row.quote.prefix(1024).lowercased().split { !$0.isLetter }
+        var excluded = Set<Int>()
+        for (rule, group) in rules where group.count > 1 {
+            guard !group.values.contains(where: { $0.split(separator: " ").contains { focus.contains(String($0)) } })
+            else { continue }
+            let supported = group.filter { _, phrase in mentions[phrase]?.contains { $0 != rule.file } == true }
+            if !supported.isEmpty { excluded.formUnion(group.keys.filter { supported[$0] == nil }) }
         }
-        let left = words(rows[a])
-        let right = words(rows[b])
-        let common = Set(left).intersection(right)
-        guard common.count >= 3, common.contains(where: { $0.count >= 5 }) else { return nil }
-        func phrases(_ words: [Substring]) -> Set<String> {
-            Set(
-                zip(words, words.dropFirst()).compactMap { first, second in
-                    guard first.count >= 3, second.count >= 3, !common.contains(first), !common.contains(second)
-                    else { return nil }
-                    return String(first) + " " + second
-                })
-        }
-        guard
-            ![left, right].contains(where: { rule in
-                rule.contains { !common.contains($0) && focus.contains(String($0)) }
-            })
-        else { return nil }
-        let subjects = phrases(words(context))
-        let supportsLeft = !subjects.isDisjoint(with: phrases(left))
-        let supportsRight = !subjects.isDisjoint(with: phrases(right))
-        guard supportsLeft != supportsRight else { return nil }
-        return supportsLeft ? b : a
+        return excluded
     }
 }

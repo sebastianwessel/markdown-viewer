@@ -15,6 +15,53 @@ final class RelatedPassageSuggestionTests: XCTestCase {
             reason: reason, score: score, evidence: evidence)
     }
 
+    func testWideningCannotReinstateARejectedMeasurementOrContextLabel() {
+        let pin = passage("lens", "The lens settings are 15% and 80%.", .selection, 0)
+        let unrelated = passage("tax", "Tax bands are 15% and 80%.", .semantic, 13, evidence: "15%")
+        let label = passage("other", "Lens settings for photography", .context, 20)
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: [pin, unrelated, label]).isEmpty)
+    }
+
+    func testArchivedSelectionCanBeCorroboratedByOneCurrentCopy() {
+        let text = "Keep the return slip with the receipt."
+        var pin = passage("pin", text, .selection, 0)
+        pin.isRetired = true
+        var archive = passage("old", text, .possible, 26)
+        archive.isRetired = true
+        let live = passage("guide", text, .possible, 21)
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: [pin, archive, live]), [2])
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: [pin, archive]).isEmpty)
+    }
+
+    func testAnAdditionalSourceDoesNotChangeWhichSiblingRuleIsRelevant() {
+        let first = "The south pier opens at noon for visitors."
+        let second = "The north hall opens at dawn for visitors."
+        let hours = first + "\n" + second
+        let rows = [
+            passage("pin", "Where do visitors check in and when does it open?", .selection, 0),
+            passage("map", "Visitors check in at the south pier.", .possible, 19),
+            passage("hours", first, .possible, 17, source: hours),
+            passage("hours", second, .possible, 19, source: hours),
+            passage("fees", "Visitors pay no admission at check in.", .possible, 21),
+        ]
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [1, 2, 4])
+    }
+
+    func testRepeatingOneValueCannotSuppressADifferentAnswer() {
+        let first = "The red barrel holds exactly one hundred liters."
+        let second = "The red barrel holds exactly sixty seven liters."
+        for pair in [[first, second], [second, first]] {
+            let source = pair.joined(separator: "\n")
+            let rows = [
+                passage("pin", "What capacity does the red barrel have?", .selection, 0),
+                passage("guide", "The red barrel capacity is one hundred liters.", .possible, 22),
+                passage("rules", pair[0], .possible, 17, source: source),
+                passage("rules", pair[1], .possible, 17, source: source),
+            ]
+            XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows), [1, 2, 3])
+        }
+    }
+
     func testFirstAnswerCanIdentifyWhichParallelRuleApplies() {
         let question = "Which desk handles winter permits and when does it open?"
         let instruction = "Pick up winter permits at the mountain lodge."

@@ -92,9 +92,14 @@
       "expected_output": "Compare the restricted process failure with the desktop reader using only a synthetic document. Verify the destination, context and a follow-up answer. Cover recovery with local fixtures, exclude secrets from reports and keep ordinary CI offline."
     },
     {
-      "id": "store-boundaries",
-      "prompt": "The sandbox package still shows the GitHub updater and tries to download images in Finder. Fix both without losing the normal release archive.",
-      "expected_output": "Trace the compile conditions and both signed bundles. Check store resources, permissions, menus, offline image loading and retained direct ZIP. Record remaining signing and Finder checks separately."
+      "id": "distribution-boundaries",
+      "prompt": "Finder requests remote images. Keep the reader’s explicit image action and the existing GitHub and Homebrew download.",
+      "expected_output": "Inspect the host, CLI and sandboxed extension together. Check offline Quick Look, explicit image loading and permissions. Verify a single signed archive across both channels. Record pending live signing and Finder checks separately."
+    },
+    {
+      "id": "release-without-membership",
+      "prompt": "We want only one full-featured Mac app. Can we still release to GitHub and Homebrew before our Apple membership is active?",
+      "expected_output": "Keep one bundle. Test Unsigned with ad hoc signatures, no Apple secrets, and first-launch warnings in the notes and cask. Confirm Signed rejects missing credentials without switching modes. Verify both channels use the selected ZIP and checksum. Do not publish during a test."
     },
     {
       "id": "file-action-sheet",

@@ -92,8 +92,10 @@ struct PassageTopic {
     private let focus: Field
     private let title: Field
     private let scoped: Bool
+    private let identifiers: PassageQuery.Identifiers
 
-    init(text: String, heading: String) {
+    init(text: String, heading: String, identifiers: PassageQuery.Identifiers = .init("")) {
+        self.identifiers = identifiers
         selection = String(text.prefix(1024))
         self.heading = String(heading.prefix(240))
         focus = Field(text)
@@ -151,7 +153,7 @@ struct PassageTopic {
         let literalForms = words.isEmpty ? focus.terms.map { (word: $0, forms: Field.shortForms($0)) } : []
         let literalPhrases = words.isEmpty ? Field.phrases(selection) : []
         let context = subjects(heading, title)
-        let keys = PassageFacts.extract(selection).filter { $0.first?.isLetter == true }
+        let keys = Set(PassageFacts.extract(selection).filter { $0.first?.isLetter == true })
         var support = [Int: Int]()
         var literalEvidence = [Int: Set<String>]()
         var headingSupport = false
@@ -200,7 +202,9 @@ struct PassageTopic {
             let subjects = pin.intersection(text).union(fromTitle)
             bodySubjects[index] = subjects
             let inSection = section.intersection(pin.union(context))
-            let technical = keys.contains { item.quote.contains($0) }
+            let technical =
+                identifiers.definesField(in: item.quote)
+                || (!keys.isEmpty && !keys.isDisjoint(with: PassageFacts.extract(item.quote)))
             let primary = words.first.map(text.contains) == true
             // A title that independently identifies a subject is stronger
             // than a string of incidental nouns in a longer paragraph.
@@ -248,6 +252,7 @@ struct PassageTopic {
             }
         }
         guard let best = support.values.max(), best >= 2 else { return }
+        let strongest = choices.first.map { matches[$0].score }
         for (index, count) in support {
             if !task, count == best, corroborated.contains(index) {
                 matches[index].topicCorroborated = true
@@ -276,11 +281,16 @@ struct PassageTopic {
                 // Multi-part questions and checklists have independent answers.
                 // A stronger heading does not settle a disagreement between
                 // two passages covering the same subject.
+                // Do not discard an equally strong lexical match just because
+                // the other passage repeats more of the question's nouns.
                 let parallel = bodySubjects.contains { other, subjects in
-                    !subjects.isEmpty && subjects == bodySubjects[index] && (support[other] ?? 0) > count
+                    guard !subjects.isEmpty, (support[other] ?? 0) > count,
+                        let shared = bodySubjects[index]
+                    else { return false }
+                    return subjects == shared
+                        || (!headingSupport && shared.count > 1
+                            && shared.isSubset(of: subjects) && matches[index].score == strongest)
                 }
-                // Raw word counts alone cannot distinguish the subject
-                // from incidental matches when grammar tools are absent.
                 if !task, !coordinated, !parallel, !words.isEmpty || headingSupport {
                     matches[index].scopeEvidence = .manual
                 }

@@ -141,7 +141,6 @@
 "Hide Others" = "Hide Others";
 "Show All" = "Show All";
 "Bring All to Front" = "Bring All to Front";
-"repository.requestAccess" = "Choose File → Open Folder… to browse nearby files.";
 "toolbar.findMany" = "More than 999 matches. Type more to narrow the search.";
 "Services" = "Services";
 "openRecent.authorize" = "Select “%@” to reopen this file.";
@@ -152,3 +151,4 @@
 "Make Text Smaller" = "Make Text Smaller";
 "Actual Size" = "Actual Size";
 "New Tab" = "New Tab";
+"images.load" = "Load Remote Images";

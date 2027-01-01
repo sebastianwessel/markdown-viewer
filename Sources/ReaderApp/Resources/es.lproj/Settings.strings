@@ -43,4 +43,4 @@
 "bundled" = "En %@";
 "desktopOnly" = "Solo app de escritorio";
 "cliHelp" = "Codex y Claude Code requieren una herramienta de línea de comandos (CLI) verificada. Si la app de escritorio no la incluye, instálala por separado.";
-"sharingHelp" = "Al permitir todos los chats, cada solicitud comparte el contexto elegido, incluidos borradores, comentarios, archivos añadidos y mensajes recientes. Puede haber cargos.";
+"sharingHelp" = "«Permitir en todos los chats» envía el contexto seleccionado con cada solicitud sin volver a preguntar. Puede incluir cambios sin guardar, comentarios privados, archivos añadidos y mensajes recientes. Puede haber cargos.";

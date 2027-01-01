@@ -302,112 +302,110 @@ final class KnowledgeFixTests: XCTestCase {
         XCTAssertEqual(change.acceptance("Use a one-minute upload timeout.")?.adjusted, true)
     }
 
-    #if !APP_STORE
-        func testAnalyzeChangesOffersOneLocalReviewWithoutSharingTheDefinition() async throws {
-            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
-            _ = NSApplication.shared
-            let root = try folder(link + "\n\n" + instruction + "\n\nCheck the queue.\n")
-            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
-            let file = root.appendingPathComponent("pilot.md")
-            let owner = try ReaderWindow(root: root, document: file)
-            defer { owner.close() }
-            let writing = WritingSessions()
-            owner.writingSessions = writing
-            let host = try XCTUnwrap(owner.window)
-            host.setFrameAutosaveName("")
-            owner.showWindow(nil)
-            owner.toggleChanges(nil)
-            for _ in 0..<500 where !owner.comparison.isReady { try await Task.sleep(for: .milliseconds(10)) }
-            let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
-            let chat = try XCTUnwrap(
-                ReviewAssistant(
-                    document: file, markdown: nil, diff: snapshot.diff, selection: nil,
-                    current: try String(contentsOf: file, encoding: .utf8)))
-            defer { chat.close() }
-            owner.onOpenSourceTab = { _ in
-                XCTFail("No edit was requested")
-                return nil
-            }
-            chat.knowledgeOwner = owner
-            chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
-            chat.services.availability = { .available }
-            chat.services.discover = { [] }
-            var prompts = [String]()
-            let cite = "[[cite:+" + instruction + "]]"
-            chat.services.localAnswer = { text in
-                prompts.append(text)
-                return
-                    "Review\n[risk] Timeout unit missing \(cite)\n[question] Which unit applies? \(cite)\n[fact] Clarify the destination [[cite:+Check the queue.]] => Check the delivery queue."
-            }
-            chat.present(in: host)
-            XCTAssertTrue(chat.prepareChangeSummary())
-            for _ in 0..<400 where chat.analysis.knowledgeFixes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(prompts.count, 1)
-            XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
-            let original = chat.analysis
-            let picker = chat.panel.source
-            func choose(_ scope: AssistantConversation.Scope) throws {
-                picker.selectItem(withTitle: assistantString(scope.rawValue))
-                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
-            }
-            try choose(.current)
-            XCTAssertTrue(original.knowledgeFixes.isEmpty)
-            XCTAssertTrue(original.comparisonActions.isEmpty)
-            XCTAssertFalse(chat.analysis.isAnalysis)
-            try choose(.diff)
-            let model = chat.analysis
-            XCTAssertFalse(model === original)
-            await model.knowledgeTask?.value
-            XCTAssertEqual(model.total, 2)
-            XCTAssertEqual(model.comparisonActions[1]?.title, proposalReviewString("draft"))
-            XCTAssertNil(model.comparisonActions[0])
-            let fix = try XCTUnwrap(model.knowledgeFixes[0])
-            XCTAssertEqual(fix.evidence.quote, definition)
-            XCTAssertTrue(model.copyForTab().knowledgeFixes.isEmpty)
-            model.perform(.reply, at: 0, revision: model.revision)
-            XCTAssertTrue(chat.panel.replyBanner.isHidden)
-            model.inspectKnowledgeFix(at: 0, revision: model.revision)
-            for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
-            let sheet = try XCTUnwrap(host.attachedSheet)
-            XCTAssertEqual(sheet.title, proposalReviewString("title"))
-            try Data("The upload timeout is measured in hours.".utf8).write(to: fix.evidence.url)
-            owner.onOpenSourceTab = { _ in
-                XCTFail("Opened an editor after the linked definition changed")
-                return nil
-            }
-            host.endSheet(sheet, returnCode: .OK)
-            for _ in 0..<250 where host.attachedSheet == nil || host.attachedSheet === sheet {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            let stale = try XCTUnwrap(host.attachedSheet)
-            XCTAssertFalse(stale === sheet)
-            host.endSheet(stale)
-            XCTAssertNil(writing.existing(for: file))
-            XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
-            XCTAssertEqual(prompts.count, 1)
-            XCTAssertTrue(model.status.isEmpty, "A rejected stale draft cannot settle a finding")
-            for _ in 0..<250 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
-            var target: ReaderWindow?
-            defer {
-                owner.onOpenSourceTab = nil
-                target?.close()
-            }
-            owner.onOpenSourceTab = { url in
-                guard let tab = try? ReaderWindow(root: root, document: url) else { return nil }
-                tab.writingSessions = writing
-                tab.onEditMarkdown = { _, _, _ in }
-                tab.showWindow(nil)
-                target = tab
-                return tab
-            }
-            model.go(to: 1)
-            try XCTUnwrap(model.comparisonActions[1]).perform()
-            for _ in 0..<250 where target?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(try XCTUnwrap(target?.writer).editor.string.contains("Check the delivery queue."))
-            XCTAssertEqual(model.status, [1: .draftOpened])
-            XCTAssertEqual(
-                model.selection, 0, "Continue with the remaining issue instead of leaving the draft selected")
-            XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
+    func testAnalyzeChangesOffersOneLocalReviewWithoutSharingTheDefinition() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let root = try folder(link + "\n\n" + instruction + "\n\nCheck the queue.\n")
+        _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+        let file = root.appendingPathComponent("pilot.md")
+        let owner = try ReaderWindow(root: root, document: file)
+        defer { owner.close() }
+        let writing = WritingSessions()
+        owner.writingSessions = writing
+        let host = try XCTUnwrap(owner.window)
+        host.setFrameAutosaveName("")
+        owner.showWindow(nil)
+        owner.toggleChanges(nil)
+        for _ in 0..<500 where !owner.comparison.isReady { try await Task.sleep(for: .milliseconds(10)) }
+        let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
+        let chat = try XCTUnwrap(
+            ReviewAssistant(
+                document: file, markdown: nil, diff: snapshot.diff, selection: nil,
+                current: try String(contentsOf: file, encoding: .utf8)))
+        defer { chat.close() }
+        owner.onOpenSourceTab = { _ in
+            XCTFail("No edit was requested")
+            return nil
         }
-    #endif
+        chat.knowledgeOwner = owner
+        chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+        chat.services.availability = { .available }
+        chat.services.discover = { [] }
+        var prompts = [String]()
+        let cite = "[[cite:+" + instruction + "]]"
+        chat.services.localAnswer = { text in
+            prompts.append(text)
+            return
+                "Review\n[risk] Timeout unit missing \(cite)\n[question] Which unit applies? \(cite)\n[fact] Clarify the destination [[cite:+Check the queue.]] => Check the delivery queue."
+        }
+        chat.present(in: host)
+        XCTAssertTrue(chat.prepareChangeSummary())
+        for _ in 0..<400 where chat.analysis.knowledgeFixes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
+        let original = chat.analysis
+        let picker = chat.panel.source
+        func choose(_ scope: AssistantConversation.Scope) throws {
+            picker.selectItem(withTitle: assistantString(scope.rawValue))
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+        }
+        try choose(.current)
+        XCTAssertTrue(original.knowledgeFixes.isEmpty)
+        XCTAssertTrue(original.comparisonActions.isEmpty)
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        try choose(.diff)
+        let model = chat.analysis
+        XCTAssertFalse(model === original)
+        await model.knowledgeTask?.value
+        XCTAssertEqual(model.total, 2)
+        XCTAssertEqual(model.comparisonActions[1]?.title, proposalReviewString("draft"))
+        XCTAssertNil(model.comparisonActions[0])
+        let fix = try XCTUnwrap(model.knowledgeFixes[0])
+        XCTAssertEqual(fix.evidence.quote, definition)
+        XCTAssertTrue(model.copyForTab().knowledgeFixes.isEmpty)
+        model.perform(.reply, at: 0, revision: model.revision)
+        XCTAssertTrue(chat.panel.replyBanner.isHidden)
+        model.inspectKnowledgeFix(at: 0, revision: model.revision)
+        for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let sheet = try XCTUnwrap(host.attachedSheet)
+        XCTAssertEqual(sheet.title, proposalReviewString("title"))
+        try Data("The upload timeout is measured in hours.".utf8).write(to: fix.evidence.url)
+        owner.onOpenSourceTab = { _ in
+            XCTFail("Opened an editor after the linked definition changed")
+            return nil
+        }
+        host.endSheet(sheet, returnCode: .OK)
+        for _ in 0..<250 where host.attachedSheet == nil || host.attachedSheet === sheet {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let stale = try XCTUnwrap(host.attachedSheet)
+        XCTAssertFalse(stale === sheet)
+        host.endSheet(stale)
+        XCTAssertNil(writing.existing(for: file))
+        XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertTrue(model.status.isEmpty, "A rejected stale draft cannot settle a finding")
+        for _ in 0..<250 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+        var target: ReaderWindow?
+        defer {
+            owner.onOpenSourceTab = nil
+            target?.close()
+        }
+        owner.onOpenSourceTab = { url in
+            guard let tab = try? ReaderWindow(root: root, document: url) else { return nil }
+            tab.writingSessions = writing
+            tab.onEditMarkdown = { _, _, _ in }
+            tab.showWindow(nil)
+            target = tab
+            return tab
+        }
+        model.go(to: 1)
+        try XCTUnwrap(model.comparisonActions[1]).perform()
+        for _ in 0..<250 where target?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(try XCTUnwrap(target?.writer).editor.string.contains("Check the delivery queue."))
+        XCTAssertEqual(model.status, [1: .draftOpened])
+        XCTAssertEqual(
+            model.selection, 0, "Continue with the remaining issue instead of leaving the draft selected")
+        XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
+    }
 }

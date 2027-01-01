@@ -3,4 +3,5 @@
 "Sharing with %@" = "Compartir con %@";
 "connected" = "Permitir en todos los chats";
 "savedOnly" = "Solo archivos y Git";
-"connectHint" = "Para compartir textos guardados en todos los chats, elige «Permitir en todos los chats» para %@ en Ajustes → Asistente.";
+"connectHint" = "Gestiona el acceso de %@ en Ajustes → Asistente.";
+"clipboardHint" = "Otras apps de este Mac pueden leer el portapapeles. Revisa el texto antes de copiarlo.";

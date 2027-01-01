@@ -54,6 +54,38 @@ final class ExploreAnchorTests: XCTestCase {
         return [index.selection(in: url, range: range, text: selection, bytes: Data(source.utf8))] + index.matches
     }
 
+    func testCompactFieldsUseExactIdentifiersAndKeepAlternativeValues() throws {
+        for name in ["shelfDepth", "shelf2B", "shelf_Depth", "étageMax", "rack.rows", "rack-rows"] {
+            let question = "What value is configured for \(name)?"
+            let expected = ["\(name) = narrow", "\(name): 31"]
+            let others = [
+                "\(name.uppercased()) = 81", "\(name)Limit: 61", "other.\(name) = 72",
+                "The index mentions \(name).", "---\nstatus: archived\n---\n\n\(name): 41",
+            ]
+            let rows = try explore(question, selection: question, guides: others + expected)
+            let selected = RelatedPassageIndex.exploreRows(in: rows)
+            XCTAssertEqual(Set(selected.map { rows[$0].quote }), Set(expected))
+        }
+    }
+
+    func testBareFieldSelectionDoesNotTreatLookalikesOrComparisonsAsDefinitions() throws {
+        let key = "refreshTokenCount"
+        let definition = "refreshTokenCount = 6"
+        let rows = try explore(
+            key, selection: key,
+            guides: [
+                definition, "refreshtokencount = 4", "refreshTokenCountOld = 2", "refreshTokenCount == 10",
+                "---\nstatus: archived\n---\n\nrefreshTokenCount: 3", "# Sandbox\n\nrefreshTokenCount: 4",
+            ])
+        XCTAssertEqual(RelatedPassageIndex.exploreRows(in: rows).map { rows[$0].quote }, [definition])
+    }
+
+    func testACommonWordAloneDoesNotMakeAFieldRelevant() throws {
+        let question = "What is the limit for evening visitors?"
+        let rows = try explore(question, selection: question, guides: ["limit: 92"])
+        XCTAssertTrue(RelatedPassageIndex.exploreRows(in: rows).isEmpty)
+    }
+
     func testConflictingRulesSurviveFileOrderButCopiesStayCollapsed() throws {
         for (question, left, right) in [
             (

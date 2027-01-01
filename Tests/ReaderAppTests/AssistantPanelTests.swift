@@ -130,9 +130,7 @@ final class AssistantPanelTests: XCTestCase {
         defer { chat.close() }
         chat.services.availability = { .available }
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         chat.configure(summary: sidebar.summary, revision: "large", pull: false, writer: false)
         chat.dock(in: sidebar)
         let panel = chat.panel
@@ -178,9 +176,7 @@ final class AssistantPanelTests: XCTestCase {
         defer { chat.close() }
         chat.services.availability = { .available }
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         chat.services.localAnswer = { _ in
             XCTFail("Opening Git changes must not generate a reply")
             return ""
@@ -239,9 +235,7 @@ final class AssistantPanelTests: XCTestCase {
         defer { chat.close() }
         chat.services.availability = { .available }
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         chat.services.localAnswer = { _ in
             XCTFail("Changing pages must stay local")
             return ""

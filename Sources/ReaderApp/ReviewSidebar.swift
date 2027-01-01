@@ -708,7 +708,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 command(.rename, localized("rename", table: "Files"), "pencil", key: "\r")
             }
         }
-        if local, workspace?.relativePath(for: url) != nil, ReaderDistribution.current.supportsExternalTools,
+        if local, workspace?.relativePath(for: url) != nil,
             repositoryNavigation.canPropose(url), onProposeFile != nil
         {
             menu.addItem(.separator())
