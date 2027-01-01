@@ -3,4 +3,5 @@
 "Sharing with %@" = "Sharing with %@";
 "connected" = "Allow in all chats";
 "savedOnly" = "Files and Git only";
-"connectHint" = "To share saved text across chats, choose “Allow in all chats” for %@ in Settings → Assistant.";
+"connectHint" = "Manage sharing for %@ in Settings → Assistant.";
+"clipboardHint" = "Other apps on this Mac can read the clipboard. Review the text before copying.";

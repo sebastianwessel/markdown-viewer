@@ -96,22 +96,20 @@ final class InspectorResizeTests: XCTestCase {
                 at: samples.appendingPathComponent(name), to: project.appendingPathComponent(name))
         }
         let file = project.appendingPathComponent("clarity.md")
-        #if !APP_STORE
-            let git = GitInspection()
-            let current = try String(contentsOf: file, encoding: .utf8)
-            let previous = current.replacingOccurrences(
-                of: "request timeout to 30.", with: "request timeout to 20 seconds.")
-            try Data(previous.utf8).write(to: file)
-            _ = try git.run(["init", "-q", "--template="], in: project)
-            _ = try git.run(["add", "."], in: project)
-            _ = try git.run(
-                [
-                    "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm",
-                    "Pilot instructions",
-                ],
-                in: project)
-            try Data(current.utf8).write(to: file)
-        #endif
+        let git = GitInspection()
+        let current = try String(contentsOf: file, encoding: .utf8)
+        let previous = current.replacingOccurrences(
+            of: "request timeout to 30.", with: "request timeout to 20 seconds.")
+        try Data(previous.utf8).write(to: file)
+        _ = try git.run(["init", "-q", "--template="], in: project)
+        _ = try git.run(["add", "."], in: project)
+        _ = try git.run(
+            [
+                "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm",
+                "Pilot instructions",
+            ],
+            in: project)
+        try Data(current.utf8).write(to: file)
         let note = ReviewNote(
             anchor: .document, comment: "Is the timeout in seconds or milliseconds?", intent: .question,
             isDocument: true)
@@ -204,17 +202,15 @@ final class InspectorResizeTests: XCTestCase {
         try await capture("edit")
         reader.editMarkdown(nil)
         XCTAssertEqual(notes.selectedNote, note)
-        #if !APP_STORE
-            reader.toggleChanges(nil)
-            for _ in 0..<300 where !reader.comparison.isReady { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(reader.comparison.isReady)
-            XCTAssertEqual(tabs.selectedSegment, 2)
-            XCTAssertEqual(inspector.view.bounds.width, 445, accuracy: 1)
-            try await capture("compare") { reader.activeAssistant?.panel.ready == true }
-            reader.toggleChanges(nil)
-            XCTAssertEqual(tabs.selectedSegment, 1)
-            XCTAssertEqual(inspector.view.bounds.width, 445, accuracy: 1)
-        #endif
+        reader.toggleChanges(nil)
+        for _ in 0..<300 where !reader.comparison.isReady { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(reader.comparison.isReady)
+        XCTAssertEqual(tabs.selectedSegment, 2)
+        XCTAssertEqual(inspector.view.bounds.width, 445, accuracy: 1)
+        try await capture("compare") { reader.activeAssistant?.panel.ready == true }
+        reader.toggleChanges(nil)
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertEqual(inspector.view.bounds.width, 445, accuracy: 1)
     }
 
     func testExploreWithoutSelectionSharesTheDocumentChatAndReturnsToNotes() throws {

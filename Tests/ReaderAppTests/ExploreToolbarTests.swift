@@ -103,9 +103,7 @@ final class ExploreToolbarTests: XCTestCase {
     func testModeFollowsExplicitFolderAccessInTheSameTab() throws {
         let owner = try reader(folderAccess: false)
         defer { owner.close() }
-        let basic =
-            [guidanceString("Read"), localized("Edit")]
-            + (ReaderDistribution.current.supportsExternalTools ? [guidanceString("Compare")] : [])
+        let basic = [guidanceString("Read"), localized("Edit"), guidanceString("Compare")]
         func names() -> [String] {
             let modes = owner.fileBar.modes
             return (0..<modes.segmentCount).compactMap { modes.image(forSegment: $0)?.accessibilityDescription }
@@ -152,90 +150,88 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertNil(owner.window?.attachedSheet)
     }
 
-    #if !APP_STORE
-        func testResumeKeepsQuestionWhenTextChangedAndExplicitReplacementCanBeCancelled() async throws {
-            let owner = try reader(folderAccess: true)
-            defer { owner.close() }
-            try prepareExploreProvider(owner)
-            owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
-            let window = try XCTUnwrap(owner.window)
-            let modes = owner.fileBar.modes
-            let text = owner.reader.textView
-            text.setSelectedRange((text.string as NSString).range(of: phrase))
-            XCTAssertTrue(window.makeFirstResponder(text))
-            try toggleExplore(owner)
-            let controller = owner.relatedPassages
-            for _ in 0..<300 where controller.chat?.assistant.panel.ready != true {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            let chat = try XCTUnwrap(controller.chat)
-            let question = "When does the audience leave?"
-            XCTAssertTrue(chat.assistant.prepareDraft(question))
-            let composer = chat.assistant.panel.question
-            XCTAssertTrue(window.makeFirstResponder(composer))
-            composer.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-            XCTAssertFalse(owner.exploreActive)
-            XCTAssertTrue(controller.hasWorkspace)
-            XCTAssertEqual(composer.string, question)
-            try select(0, in: modes)
-            let menu = NSMenu()
-            owner.populateReviewMenu(menu)
-            let resume = try XCTUnwrap(menu.items.first { $0.action == #selector(ReaderWindow.resumeExploration(_:)) })
-            XCTAssertEqual(resume.keyEquivalent, "e")
-            XCTAssertEqual(resume.keyEquivalentModifierMask, [.command, .option])
-            XCTAssertFalse(menu.items.contains { $0.action == #selector(ReaderWindow.showRelatedPassages(_:)) })
-            let different = (text.string as NSString).range(of: "Venue")
-            text.setSelectedRange(different)
-            XCTAssertTrue(window.makeFirstResponder(text))
-            try toggleExplore(owner)
-            XCTAssertNil(window.attachedSheet)
-            XCTAssertTrue(controller.chat === chat)
-            XCTAssertEqual(chat.assistant.panel.question.string, question)
-            XCTAssertEqual(text.selectedRange(), different)
-            let list = try XCTUnwrap(controller.list)
-            try select(0, in: modes)
-            XCTAssertTrue(controller.list === list)
-            try toggleExplore(owner)
-
-            // An explicit passage action is the only gesture here that can replace the draft.
-            owner.populateReviewMenu(menu)
-            let action = try XCTUnwrap(
-                menu.items.first { $0.action == #selector(ReaderWindow.showRelatedPassages(_:)) })
-            XCTAssertEqual(action.title, passageString("exploreSelection"))
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
-            let sheet = try XCTUnwrap(window.attachedSheet)
-            func buttons(_ view: NSView) -> [NSButton] {
-                if let button = view as? NSButton { return [button] }
-                return view.subviews.flatMap(buttons)
-            }
-            let actions = buttons(try XCTUnwrap(sheet.contentView))
-            let cancel = try XCTUnwrap(actions.first { $0.title == reviewString("Cancel") })
-            let replace = try XCTUnwrap(actions.first { $0.title == passageString("start") })
-            XCTAssertTrue(replace.hasDestructiveAction)
-            XCTAssertNotEqual(replace.keyEquivalent, "\r")
-            XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
-            cancel.performClick(nil)
-            for _ in 0..<300 where window.attachedSheet != nil {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertNil(window.attachedSheet)
-            XCTAssertTrue(controller.chat === chat)
-            XCTAssertEqual(chat.assistant.panel.question.string, question)
-            XCTAssertEqual(text.selectedRange(), different)
-
-            owner.showRelatedPassages(nil)
-            let confirmation = try XCTUnwrap(window.attachedSheet?.contentView)
-            try XCTUnwrap(buttons(confirmation).first { $0.title == passageString("start") }).performClick(nil)
-            for _ in 0..<300 where controller.chat === chat || controller.chat?.assistant.panel.ready != true {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertNil(window.attachedSheet)
-            XCTAssertTrue(owner.exploreActive)
-            XCTAssertFalse(controller.chat === chat)
-            XCTAssertEqual(controller.list?.rows.first?.quote, "Venue")
-            XCTAssertFalse(controller.chat?.hasConversation == true)
+    func testResumeKeepsQuestionWhenTextChangedAndExplicitReplacementCanBeCancelled() async throws {
+        let owner = try reader(folderAccess: true)
+        defer { owner.close() }
+        try prepareExploreProvider(owner)
+        owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
+        let window = try XCTUnwrap(owner.window)
+        let modes = owner.fileBar.modes
+        let text = owner.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: phrase))
+        XCTAssertTrue(window.makeFirstResponder(text))
+        try toggleExplore(owner)
+        let controller = owner.relatedPassages
+        for _ in 0..<300 where controller.chat?.assistant.panel.ready != true {
+            try await Task.sleep(for: .milliseconds(10))
         }
-    #endif
+        let chat = try XCTUnwrap(controller.chat)
+        let question = "When does the audience leave?"
+        XCTAssertTrue(chat.assistant.prepareDraft(question))
+        let composer = chat.assistant.panel.question
+        XCTAssertTrue(window.makeFirstResponder(composer))
+        composer.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertFalse(owner.exploreActive)
+        XCTAssertTrue(controller.hasWorkspace)
+        XCTAssertEqual(composer.string, question)
+        try select(0, in: modes)
+        let menu = NSMenu()
+        owner.populateReviewMenu(menu)
+        let resume = try XCTUnwrap(menu.items.first { $0.action == #selector(ReaderWindow.resumeExploration(_:)) })
+        XCTAssertEqual(resume.keyEquivalent, "e")
+        XCTAssertEqual(resume.keyEquivalentModifierMask, [.command, .option])
+        XCTAssertFalse(menu.items.contains { $0.action == #selector(ReaderWindow.showRelatedPassages(_:)) })
+        let different = (text.string as NSString).range(of: "Venue")
+        text.setSelectedRange(different)
+        XCTAssertTrue(window.makeFirstResponder(text))
+        try toggleExplore(owner)
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(controller.chat === chat)
+        XCTAssertEqual(chat.assistant.panel.question.string, question)
+        XCTAssertEqual(text.selectedRange(), different)
+        let list = try XCTUnwrap(controller.list)
+        try select(0, in: modes)
+        XCTAssertTrue(controller.list === list)
+        try toggleExplore(owner)
+
+        // An explicit passage action is the only gesture here that can replace the draft.
+        owner.populateReviewMenu(menu)
+        let action = try XCTUnwrap(
+            menu.items.first { $0.action == #selector(ReaderWindow.showRelatedPassages(_:)) })
+        XCTAssertEqual(action.title, passageString("exploreSelection"))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        func buttons(_ view: NSView) -> [NSButton] {
+            if let button = view as? NSButton { return [button] }
+            return view.subviews.flatMap(buttons)
+        }
+        let actions = buttons(try XCTUnwrap(sheet.contentView))
+        let cancel = try XCTUnwrap(actions.first { $0.title == reviewString("Cancel") })
+        let replace = try XCTUnwrap(actions.first { $0.title == passageString("start") })
+        XCTAssertTrue(replace.hasDestructiveAction)
+        XCTAssertNotEqual(replace.keyEquivalent, "\r")
+        XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
+        cancel.performClick(nil)
+        for _ in 0..<300 where window.attachedSheet != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(controller.chat === chat)
+        XCTAssertEqual(chat.assistant.panel.question.string, question)
+        XCTAssertEqual(text.selectedRange(), different)
+
+        owner.showRelatedPassages(nil)
+        let confirmation = try XCTUnwrap(window.attachedSheet?.contentView)
+        try XCTUnwrap(buttons(confirmation).first { $0.title == passageString("start") }).performClick(nil)
+        for _ in 0..<300 where controller.chat === chat || controller.chat?.assistant.panel.ready != true {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(owner.exploreActive)
+        XCTAssertFalse(controller.chat === chat)
+        XCTAssertEqual(controller.list?.rows.first?.quote, "Venue")
+        XCTAssertFalse(controller.chat?.hasConversation == true)
+    }
 
     func testExploreSelectionSurvivesResizeAndReturnsToTheSameReader() async throws {
         let owner = try reader(folderAccess: true)
@@ -244,7 +240,7 @@ final class ExploreToolbarTests: XCTestCase {
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         split.splitViewItems.first?.isCollapsed = true
         let group = owner.fileBar.modes
-        XCTAssertEqual(group.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(group.segmentCount, 3)
         window.setContentSize(NSSize(width: 520, height: 620))
         window.contentView?.superview?.layoutSubtreeIfNeeded()
         XCTAssertFalse(group.isHiddenOrHasHiddenAncestor)

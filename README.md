@@ -20,7 +20,7 @@ Preview a file in Finder, edit it in place or open a folder to check related ins
 
 This guide covers the code in this branch. Check [the latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) for features available in the download and Homebrew package.
 
-[What’s new in 0.5.1](docs/releases/v0.5.1.md) · Explore can flag conflicting instructions and show both passages side by side.
+[What’s new in 0.5.2](docs/releases/v0.5.2.md) · Control remote images and see when Explore has only part of the answer.
 
 **Upgrading from before 0.5.0?** Private comments and topics now last until you quit. [Import earlier notes](docs/reader-guide.md#what-lasts-when-you-quit) when you need them. Save decisions in Markdown or send feedback to GitHub to keep a shared record.
 
@@ -69,7 +69,7 @@ Select a passage and choose **Edit** below the tabs. In **Live**, format a selec
 - **For one passage**, select the words and choose **Explore** beside them to ask for an explanation. With a folder open, choose **More (…) → Explore** to [inspect matching passages](docs/reader-guide.md#explore-a-passage) locally before asking.
 - **For a whole page**, choose **Analyze Document** in Read. Switch between the file and its [Overview](docs/reader-guide.md#check-a-finding-and-act-on-it). Check citations, clarify a question in chat or turn a finding into a comment or draft.
 
-**On This Mac** is the first choice for new chats when Apple Intelligence is ready. Markdown Viewer remembers your choice. The direct download also offers [Codex, Claude Code and OpenCode Console](docs/reader-guide.md#manage-providers-and-sharing). External requests share text and may cost money.
+**On This Mac** is the first choice for new chats when Apple Intelligence is ready. Markdown Viewer remembers your choice. You can also use [Codex, Claude Code and OpenCode Console](docs/reader-guide.md#manage-providers-and-sharing). External requests share text and may cost money.
 
 [Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Choose a model](docs/reader-guide.md#choose-a-model) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
 
@@ -87,9 +87,9 @@ Trace a paragraph through Git history, compare branches or [check two changes to
 
 ## Updates and support
 
-The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Turn off automatic checks in **Settings… → Updates** (⌘,). See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
+Markdown Viewer checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Turn off automatic checks in **Settings… → Updates** (⌘,). See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
 
-The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for what leaves your Mac and how to clear local history.
+In 0.5.2, use **More → Load Remote Images** to request linked HTTPS images. Quick Look stays offline. Version 0.5.1 can request images automatically, including in Finder. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for what leaves your Mac and how to clear local history.
 
 Use **Help → Report a Problem…** to review limited diagnostics and open a draft in GitHub Issues. You decide whether to submit it. Never include private data in a public report.
 
@@ -120,9 +120,9 @@ xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/prepare-release.sh
 ```
 
-CI verifies the direct app and Finder extension. The [App Store sandbox checks](docs/app-store.md) are optional and run when the repository variable `VERIFY_APP_STORE` is set to `true`.
+CI verifies one app, its CLI and the sandboxed Quick Look extension. The [release workflow](docs/releasing.md) defaults to **Unsigned** with a first-launch warning. **Signed** requires Developer ID signing, notarization and Gatekeeper checks. GitHub and Homebrew distribute the same ZIP.
 
-From a logged-in macOS desktop session, you can also run `xcrun swift scripts/check-launch.swift` to launch a separate instance with a sample document and verify that it presents a window. Some system integrations require manual testing; see [verification evidence](specs/verification.md).
+From a logged-in macOS desktop session, you can also run `xcrun swift scripts/check-launch.swift` to launch a separate instance with a sample document and verify that it presents a window. Some system integrations require manual testing. See [verification evidence](specs/verification.md).
 
 | Directory | Contents |
 | --- | --- |

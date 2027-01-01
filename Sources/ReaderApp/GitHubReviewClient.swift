@@ -379,53 +379,47 @@ actor GitHubReviewClient {
         return review.id.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    #if !APP_STORE
-        static func githubCLI() throws -> URL {
-            guard case .installed(let cli) = ToolLocation.github() else { throw GitHubReviewError.missingCLI }
-            return cli
-        }
-    #endif
+    static func githubCLI() throws -> URL {
+        guard case .installed(let cli) = ToolLocation.github() else { throw GitHubReviewError.missingCLI }
+        return cli
+    }
 
     private static func execute(_ command: Command, root: URL) throws -> Data {
-        #if APP_STORE
-            throw GitHubReviewError.missingCLI
-        #else
-            try Task.checkCancellation()
-            switch command {
-            case .git(let args):
-                let expected = root.standardizedFileURL.resolvingSymlinksInPath()
-                guard GitInspection.root(containing: root)?.path == expected.path else { throw GitHubReviewError.stale }
-                return try GitInspection().run(args, in: root)
-            case .api(let path, let body):
-                // Don't let the repository choose an executable, host, pager or credentials.
-                let process = Process()
-                process.environment = [
-                    "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
-                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1", "LC_ALL": "C",
-                ]
-                process.currentDirectoryURL = URL(fileURLWithPath: "/")
-                process.executableURL = try githubCLI()
-                process.arguments =
-                    ["api", "--hostname", "github.com", path, "--include"]
-                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-"])
-                let data: Data
-                do {
-                    data = try GitInspection(timeout: .seconds(45), outputLimit: 16 * 1_024 * 1_024)
-                        .runBounded(process, input: body, includeDiagnostics: body == nil)
-                } catch {
-                    // After launch even cancellation can race a successful POST.
-                    if body != nil {
-                        throw process.processIdentifier > 0 ? GitHubReviewError.uncertain : GitHubReviewError.rejected
-                    }
-                    if error is CancellationError { throw error }
-                    if case GitInspectionError.unsupported = error { throw GitHubReviewError.tooLarge }
-                    if case GitInspectionError.unavailable = error { throw GitHubReviewError.missingCLI }
-                    throw GitHubReviewError.cannotRead
+        try Task.checkCancellation()
+        switch command {
+        case .git(let args):
+            let expected = root.standardizedFileURL.resolvingSymlinksInPath()
+            guard GitInspection.root(containing: root)?.path == expected.path else { throw GitHubReviewError.stale }
+            return try GitInspection().run(args, in: root)
+        case .api(let path, let body):
+            // Don't let the repository choose an executable, host, pager or credentials.
+            let process = Process()
+            process.environment = [
+                "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
+                "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1", "LC_ALL": "C",
+            ]
+            process.currentDirectoryURL = URL(fileURLWithPath: "/")
+            process.executableURL = try githubCLI()
+            process.arguments =
+                ["api", "--hostname", "github.com", path, "--include"]
+                + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-"])
+            let data: Data
+            do {
+                data = try GitInspection(timeout: .seconds(45), outputLimit: 16 * 1_024 * 1_024)
+                    .runBounded(process, input: body, includeDiagnostics: body == nil)
+            } catch {
+                // After launch even cancellation can race a successful POST.
+                if body != nil {
+                    throw process.processIdentifier > 0 ? GitHubReviewError.uncertain : GitHubReviewError.rejected
                 }
-                if body != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
-                return try getResponse(data, exitStatus: process.terminationStatus)
+                if error is CancellationError { throw error }
+                if case GitInspectionError.unsupported = error { throw GitHubReviewError.tooLarge }
+                if case GitInspectionError.unavailable = error { throw GitHubReviewError.missingCLI }
+                throw GitHubReviewError.cannotRead
             }
-        #endif
+            if body != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
+            return try getResponse(data, exitStatus: process.terminationStatus)
+        }
     }
 
     /// Read errors never include command output, response bodies or account details.

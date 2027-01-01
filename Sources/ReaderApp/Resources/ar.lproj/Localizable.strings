@@ -139,7 +139,6 @@
 "Hide Others" = "إخفاء الآخرين";
 "Show All" = "إظهار الكل";
 "Bring All to Front" = "إحضار الكل إلى المقدمة";
-"repository.requestAccess" = "اختر «ملف» ← «فتح مجلد…» لتصفّح الملفات المجاورة.";
 "toolbar.findMany" = "أكثر من 999 نتيجة. أدخل مزيدًا من النص لتضييق نطاق البحث.";
 "Services" = "الخدمات";
 "openRecent.authorize" = "اختر «%@» لإعادة فتح الملف.";
@@ -150,3 +149,4 @@
 "Make Text Smaller" = "تصغير النص";
 "Actual Size" = "الحجم الفعلي";
 "New Tab" = "علامة تبويب جديدة";
+"images.load" = "تحميل الصور البعيدة";

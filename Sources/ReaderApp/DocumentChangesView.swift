@@ -51,18 +51,16 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     var onNext: (() -> Void)?
     var onSelectChange: ((Int) -> Void)?
 
-    #if !APP_STORE
-        var onCheckTogether: (() -> Void)? {
-            didSet { together.isHidden = onCheckTogether == nil }
-        }
-        private lazy var together = NSButton(
-            title: parallelString("together"), target: self, action: #selector(checkTogether))
+    var onCheckTogether: (() -> Void)? {
+        didSet { together.isHidden = onCheckTogether == nil }
+    }
+    private lazy var together = NSButton(
+        title: parallelString("together"), target: self, action: #selector(checkTogether))
 
-        @objc private func checkTogether() {
-            list.performClose(nil)
-            onCheckTogether?()
-        }
-    #endif
+    @objc private func checkTogether() {
+        list.performClose(nil)
+        onCheckTogether?()
+    }
 
     private let rendering = NSSegmentedControl()
     private let display = NSSegmentedControl()
@@ -190,18 +188,14 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         let controller = NSViewController()
-        #if !APP_STORE
-            together.isHidden = onCheckTogether == nil
-            let stack = NSStackView(views: [scroll, together])
-            stack.orientation = .vertical
-            stack.alignment = .centerX
-            stack.spacing = ReaderChrome.gap
-            stack.edgeInsets.bottom = ReaderChrome.gap
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            controller.view = stack
-        #else
-            controller.view = scroll
-        #endif
+        together.isHidden = onCheckTogether == nil
+        let stack = NSStackView(views: [scroll, together])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = ReaderChrome.gap
+        stack.edgeInsets.bottom = ReaderChrome.gap
+        scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        controller.view = stack
         list.contentViewController = controller
         list.behavior = .transient
         list.delegate = self
@@ -323,9 +317,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private func sizeChangeList() {
         let rowHeight = table.rowHeight + table.intercellSpacing.height
         var height = CGFloat(min(changes.count, 8)) * rowHeight + 8
-        #if !APP_STORE
-            if !together.isHidden { height += together.fittingSize.height + 2 * ReaderChrome.gap }
-        #endif
+        if !together.isHidden { height += together.fittingSize.height + 2 * ReaderChrome.gap }
         // AppKit consults the controller again when the popover opens.
         // The scroll view itself has no intrinsic height.
         let size = NSSize(width: min(390, max(240, view.bounds.width - 24)), height: height)

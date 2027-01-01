@@ -275,11 +275,9 @@ final class RepositoryNavigation: NSObject {
                 let failure = error as? GitHubReviewError ?? .cannotRead
                 let message = showPulls ? failure.message : navigationString("branchFailure")
                 children = [Item(.failure, message)]
-                #if !APP_STORE
-                    if showPulls, self?.onSetup != nil, PullRequestGuide.Issue(failure)?.tools == true {
-                        children.append(Item(.setup, assistantString("setup.open")))
-                    }
-                #endif
+                if showPulls, self?.onSetup != nil, PullRequestGuide.Issue(failure)?.tools == true {
+                    children.append(Item(.setup, assistantString("setup.open")))
+                }
                 let retry = Item(.retry, navigationString("retry"))
                 retry.help = message
                 children.append(retry)

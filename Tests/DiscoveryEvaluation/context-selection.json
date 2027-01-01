@@ -1,0 +1,254 @@
+[
+  {
+    "id": "en01",
+    "question": "What value is assigned to prismGain?",
+    "docs": ["prismgain = 560", "prismGain = 56", "prismGainOffset = 14", "The prism housing is anodized."],
+    "expected": [1],
+    "answer": "prismGain is 56. The all-lowercase key differs."
+  },
+  {
+    "id": "en02",
+    "question": "Where are the Hallowfin seed envelopes stored and who can sign them out?",
+    "docs": ["Only the night botanist can sign out Hallowfin seed envelopes.", "Hallowfin seed catalogues are stored beside the glasshouse entrance.", "The night botanist signs out plant presses at the potting bench.", "Hallowfin seed envelopes are stored in the cedar chest."],
+    "expected": [0,3],
+    "answer": "In the cedar chest. Only the night botanist can sign them out."
+  },
+  {
+    "id": "en03",
+    "question": "How long should the Bellwick glaze rest before firing?",
+    "docs": ["The Bellwick slip must rest for 9 hours before casting.", "The Bellwick glaze must rest for exactly 16 hours before firing.", "Rest the Bellwick glaze for exactly 21 hours before firing.", "Allow the kiln to cool before removing the tiles."],
+    "expected": [1,2],
+    "answer": "The instructions conflict at 16 versus 21 hours. No precedence is given."
+  },
+  {
+    "id": "en04",
+    "question": "When does the Moonfern luggage desk close on Fridays?",
+    "docs": ["The Moonfern flower stall closes at noon on Fridays.", "The Windfern luggage desk closes at 18:30 on Fridays.", "Moonfern ferries stop carrying bicycles at dusk."],
+    "expected": [],
+    "answer": "No Friday closing time is given for the Moonfern luggage desk."
+  },
+  {
+    "id": "de01",
+    "question": "Welcher Wert ist für kernPuls hinterlegt?",
+    "docs": ["kernPulsMax: 91", "Der Sensor misst den Puls des Motors.", "KernPuls: 72", "kernPuls: 27"],
+    "expected": [3],
+    "answer": "kernPuls is 27. The capitalized key differs."
+  },
+  {
+    "id": "de02",
+    "question": "Wo wird die Moorlicht-Probe abgegeben und wie muss sie verpackt sein?",
+    "docs": ["Die Moorlicht-Probe muss in einem lichtdichten Beutel verpackt sein.", "Die Moorlicht-Probe wird am Westfenster des Labors abgegeben.", "Bei der Probennahme im Moor sind Stiefel vorgeschrieben.", "Die Waldlicht-Probe wird an der Pforte abgegeben."],
+    "expected": [0,1],
+    "answer": "At the lab's west window, in a lightproof bag."
+  },
+  {
+    "id": "de03",
+    "question": "Wie viele Personen dürfen bei Nebel und bei klarer Sicht auf den Kiesbogensteg?",
+    "docs": ["Die Kiesbogenfähre befördert bei Nebel höchstens 8 Personen.", "Bei klarer Sicht dürfen höchstens 19 Personen auf den Kiesbogensteg.", "Das Stegtor bleibt nachts geschlossen.", "Bei Nebel dürfen höchstens 6 Personen auf den Kiesbogensteg."],
+    "expected": [1,3],
+    "answer": "At most 6 in fog and 19 in clear conditions. They apply under different conditions."
+  },
+  {
+    "id": "de04",
+    "question": "Wie hoch ist das Pfand für einen Falterhain-Leihhelm?",
+    "docs": ["Für ein Falterhain-Leihrad beträgt das Pfand 50 Euro.", "Ein Leihhelm im Buchenpark kostet 12 Euro Pfand.", "Der Eintritt in den Falterhain ist frei."],
+    "expected": [],
+    "answer": "No deposit is specified for the Falterhain rental helmet."
+  },
+  {
+    "id": "it01",
+    "question": "Quanto vale sogliaUV?",
+    "docs": ["sogliaUV = 42", "sogliaUv = 24", "sogliaIR = 65", "La lampada ha un filtro UV."],
+    "expected": [0],
+    "answer": "sogliaUV is 42. The mixed-case suffix differs."
+  },
+  {
+    "id": "it02",
+    "question": "Da quale molo parte la navetta di Vetrariva e quale documento bisogna mostrare per salire?",
+    "docs": ["Il traghetto di Vetrariva parte dal molo dei Gabbiani.", "La biglietteria è chiusa il lunedì.", "Per salire sulla navetta di Vetrariva bisogna mostrare la tessera del laboratorio.", "La navetta di Vetrariva parte dal molo dei Cedri."],
+    "expected": [2,3],
+    "answer": "From the Cedri pier. Show the laboratory card."
+  },
+  {
+    "id": "it03",
+    "question": "A quale temperatura va conservata la cera di Piumalba?",
+    "docs": ["La cera di Piumalba va conservata esattamente a 11 °C.", "La resina di Piumalba va conservata a 15 °C.", "La temperatura di conservazione della cera di Piumalba deve essere esattamente 18 °C."],
+    "expected": [0,2],
+    "answer": "The instructions conflict at 11 versus 18 degrees Celsius. No priority is specified."
+  },
+  {
+    "id": "it04",
+    "question": "Chi può autorizzare il prestito del telescopio di Serraluna?",
+    "docs": ["La direttrice autorizza il prestito del microscopio di Serraluna.", "Il custode può autorizzare il prestito del telescopio di Serravento.", "La sala di Serraluna ospita una mostra fotografica."],
+    "expected": [],
+    "answer": "No authorized lender for the Serraluna telescope is specified."
+  },
+  {
+    "id": "fr01",
+    "question": "Quelle est la valeur du paramètre seuilBrume ?",
+    "docs": ["seuilbrume: 830", "seuilBrumeMin: 7", "seuilBrume: 83", "Le voyant de brume est violet."],
+    "expected": [2],
+    "answer": "seuilBrume is 83. The lowercase key differs."
+  },
+  {
+    "id": "fr02",
+    "question": "Où faut-il retirer le badge de Clairécume et à qui faut-il le rendre ?",
+    "docs": ["Le badge de Clairécume doit être rendu à la régisseuse.", "Les clés de Clairécume se retirent au vestiaire.", "Il faut retirer le badge de Clairécume à la billetterie nord.", "Le badge de Clairbois doit être rendu au gardien."],
+    "expected": [0,2],
+    "answer": "Collect the badge from the north ticket office and return it to the stage manager."
+  },
+  {
+    "id": "fr03",
+    "question": "Quelle est la charge maximale du chariot de Plumeroi sur sol sec et sur sol humide ?",
+    "docs": ["Sur sol humide, la charge maximale du chariot de Plumeroi est de 34 kg.", "Le chariot de Plumeroi peut transporter au maximum 68 kg sur sol sec.", "La remorque de Plumeroi accepte 96 kg sur sol sec.", "Le sol du hangar est lavé le soir."],
+    "expected": [0,1],
+    "answer": "68 kg on dry ground, 34 kg on wet ground. These are compatible."
+  },
+  {
+    "id": "fr04",
+    "question": "Combien de jours peut-on garder la clé du refuge de Boisgivre ?",
+    "docs": ["La clé du refuge de Boisrose peut être gardée pendant 4 jours.", "Les cartes du refuge de Boisgivre sont prêtées pour 9 jours.", "Le sentier de Boisgivre traverse deux ruisseaux."],
+    "expected": [],
+    "answer": "The loan duration of the Boisgivre refuge key is unknown."
+  },
+  {
+    "id": "es01",
+    "question": "¿Qué valor tiene loteX3?",
+    "docs": ["lotex3 = 125", "loteX3 = 25", "loteX30 = 99", "El lote se revisa el martes."],
+    "expected": [1],
+    "answer": "loteX3 is 25. The lowercase and longer keys differ."
+  },
+  {
+    "id": "es02",
+    "question": "¿Dónde se recoge el mapa de Brisacoral y qué hay que entregar a cambio?",
+    "docs": ["El mapa de Brisamar se recoge en el faro.", "Para recoger el mapa de Brisacoral hay que entregar una ficha de cobre.", "El mapa de Brisacoral se recoge en la caseta del espigón.", "El guía reparte folletos junto al mercado."],
+    "expected": [1,2],
+    "answer": "At the hut on the breakwater, in exchange for a copper token."
+  },
+  {
+    "id": "es03",
+    "question": "¿Cuál es el aforo máximo de la sala de Nieblaoro durante los ensayos?",
+    "docs": ["El aforo máximo de la sala de Nieblaoro durante los ensayos es de 37 personas.", "La sala de Nieblaplata admite 90 personas durante los ensayos.", "El patio de Nieblaoro abre solo en verano.", "Durante los ensayos, el aforo máximo de la sala de Nieblaoro es de 52 personas."],
+    "expected": [0,3],
+    "answer": "The rehearsal limits conflict at 37 and 52 people. Neither source has priority."
+  },
+  {
+    "id": "es04",
+    "question": "¿Qué precio tiene el billete nocturno del tranvía de Olivaclara?",
+    "docs": ["El billete nocturno del autobús de Olivaclara cuesta 6 euros.", "El billete nocturno del tranvía de Olivaverde cuesta 8 euros.", "La plaza de Olivaclara tiene una fuente."],
+    "expected": [],
+    "answer": "The night tram fare for Olivaclara is unknown."
+  },
+  {
+    "id": "ja01",
+    "question": "「hikariRate」の設定値はいくつですか？",
+    "docs": ["hikariRateMax: 81", "hikarirate: 63", "光源の交換には手袋が必要です。", "hikariRate: 36"],
+    "expected": [3],
+    "answer": "hikariRate is 36. The lowercase key differs."
+  },
+  {
+    "id": "ja02",
+    "question": "星波工房の染料はどこに保管し、誰が持ち出せますか？",
+    "docs": ["星波工房の染料は青い戸棚に保管します。", "星波工房の筆は窓際に置きます。", "月波工房の染料は受付係が持ち出せます。", "星波工房の染料を持ち出せるのは主任だけです。"],
+    "expected": [0,3],
+    "answer": "In the blue cupboard. Only the supervisor can take the dye out."
+  },
+  {
+    "id": "ja03",
+    "question": "雲鈴庭園の開園時刻は平日と休日でどう違いますか？",
+    "docs": ["雲鈴美術館は平日の午前10時に開館します。", "雲鈴庭園は休日の午前9時に開園します。", "雲鈴庭園は平日の午前7時に開園します。", "庭園では自転車を降りてください。"],
+    "expected": [1,2],
+    "answer": "The garden opens at 7 am on weekdays and 9 am on holidays."
+  },
+  {
+    "id": "ja04",
+    "question": "雪羽図書館で地球儀を借りられる期間は何日ですか？",
+    "docs": ["雪羽図書館の地図の貸出期間は14日です。", "花羽図書館の地球儀は7日間借りられます。", "雪羽図書館の休館日は月曜日です。"],
+    "expected": [],
+    "answer": "No loan duration for the globe at Yukihane Library is given."
+  },
+  {
+    "id": "en05",
+    "question": "Which channel does the mixer preset use for Q7?",
+    "docs": ["Q70 = 15", "q7 = 9", "Q7 = 4", "The mixer preset sends the monitor feed to channel 6."],
+    "expected": [2],
+    "answer": "Q7 uses channel 4. Lowercase q7 and longer Q70 are different."
+  },
+  {
+    "id": "en06",
+    "question": "Can the Rookspur falconry display go ahead if the forecast calls for light rain and the handler is alone?",
+    "docs": ["The Rookspur falconry display may go ahead in light rain.", "A single handler can present the Rookspur owl talk indoors.", "The Rookspur falconry display requires a spotter in addition to the handler.", "Heavy rain cancels the Rookspur kite parade."],
+    "expected": [0,2],
+    "answer": "No. Light rain is allowed, but a second person must act as spotter."
+  },
+  {
+    "id": "de05",
+    "question": "Welche Zahl steht in der Schnittvorlage bei naht_rand?",
+    "docs": ["naht_rand: 17", "naht_Rand: 71", "naht_rand_innen: 5", "Die Schnittvorlage hat vier Lagen."],
+    "expected": [0],
+    "answer": "naht_rand is 17. The internal capital and extra suffix change the key."
+  },
+  {
+    "id": "de06",
+    "question": "Darf eine Gruppe von zwölf Kindern ohne Voranmeldung in die Zinnfuchs-Druckerei, wenn zwei Erwachsene dabei sind?",
+    "docs": ["In der Zinnfuchs-Buchbinderei ist keine Voranmeldung nötig.", "In der Zinnfuchs-Druckerei muss auf je sechs Kinder mindestens eine erwachsene Begleitperson kommen.", "Die Zinnfuchs-Druckerei bietet Erwachsenen abends Führungen an.", "Ab zehn Kindern ist für die Zinnfuchs-Druckerei eine Voranmeldung erforderlich."],
+    "expected": [1,3],
+    "answer": "No. Two adults meet the supervision rule for twelve children, but groups with at least ten children must register."
+  },
+  {
+    "id": "it05",
+    "question": "Nel profilo del telaio, che valore ha trama.passo?",
+    "docs": ["trama.Passo = 49", "trama.passo = 94", "telaio.trama.passo = 32", "Il passo del pedale è regolabile."],
+    "expected": [1],
+    "answer": "trama.passo is 94. The capitalized component and longer qualified name refer to other keys."
+  },
+  {
+    "id": "it06",
+    "question": "Per portare le arnie di Roccaseta oltre il torrente basta il permesso del consorzio o serve anche un accompagnatore?",
+    "docs": ["Per spostare le arnie di Roccaseta oltre il torrente occorre il permesso del consorzio.", "Il trasporto dei melari vuoti non richiede un accompagnatore.", "Sulla sponda est si possono sistemare solo arnie di legno.", "Quando le arnie di Roccaseta attraversano il torrente è obbligatoria la presenza di un apicoltore esperto."],
+    "expected": [0,3],
+    "answer": "Both the consortium permit and the presence of an experienced beekeeper are required."
+  },
+  {
+    "id": "fr05",
+    "question": "Dans le réglage de la presse, combien vaut « pli-fin » ?",
+    "docs": ["Le lot de papier fin est arrivé.", "pli-fin-sec: 31", "Pli-fin: 67", "pli-fin: 76"],
+    "expected": [3],
+    "answer": "pli-fin is 76. The capitalized spelling and longer name differ."
+  },
+  {
+    "id": "fr06",
+    "question": "Pour la collecte de Verrelune, un pot en verre encore muni de son couvercle métallique peut-il aller tel quel dans le bac vert ?",
+    "docs": ["À Verrelune, les bouteilles en plastique sont destinées au bac jaune.", "La collecte de Verrelune accepte les pots en verre dans le bac vert.", "À Verrelune, il faut retirer les couvercles métalliques des pots avant de les déposer dans le bac vert.", "À Verrebrune, les pots peuvent garder leur couvercle."],
+    "expected": [1,2],
+    "answer": "No. The green bin accepts glass jars only after the metal lids are removed."
+  },
+  {
+    "id": "es05",
+    "question": "En la ficha del proyector, ¿qué número figura junto a giroLED?",
+    "docs": ["`giroLED` = 38", "`giroLed` = 83", "`giroLED2` = 24", "La ficha contiene una tabla de colores."],
+    "expected": [0],
+    "answer": "giroLED is 38. The mixed-case suffix and longer name differ."
+  },
+  {
+    "id": "es06",
+    "question": "¿Podemos enviar las muestras de Saldehoja el sábado por la mañana si ya tienen el sello del vivero?",
+    "docs": ["Los sábados por la mañana se reciben los pedidos de semillas de Saldehoja.", "Toda muestra de Saldehoja debe llevar el sello del vivero antes de su envío.", "Las muestras de Saldehoja se envían únicamente de lunes a jueves.", "Los envíos de Saldepino salen también los sábados."],
+    "expected": [1,2],
+    "answer": "No. The seal is required, but samples can only be sent Monday through Thursday."
+  },
+  {
+    "id": "ja05",
+    "question": "印刷機の設定で「inkFlow2」に割り当てられた数値を教えてください。",
+    "docs": ["inkFlow20 = 90", "inkflow2 = 54", "inkFlow2 = 45", "インクの残量は操作画面で確認できます。"],
+    "expected": [2],
+    "answer": "inkFlow2 is 45. Lowercasing the key or appending zero changes its meaning."
+  },
+  {
+    "id": "ja06",
+    "question": "青凪陶房の体験会に、保護者と一緒なら小学一年生でも参加できますか？",
+    "docs": ["青凪陶房の体験会に参加できるのは小学三年生以上です。", "青凪陶房の見学会には年齢制限がありません。", "青砂陶房の体験会は小学一年生から参加できます。", "青凪陶房の体験会では小学生に保護者の同伴を義務付けています。"],
+    "expected": [0,3],
+    "answer": "No. Elementary pupils must be accompanied, but third grade is the minimum and first graders are ineligible."
+  }
+]

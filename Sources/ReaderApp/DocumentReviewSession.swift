@@ -44,21 +44,19 @@ final class DocumentReviewSession: NSViewController {
     private let comparison = ReaderView()
     private let previous = ReaderView()
     private let changesView = DocumentChangesView()
-    #if !APP_STORE
-        var parallelPull: (() -> GitHubReviewClient.Pull?)?
-        private var parallelContext: ParallelContext? {
-            guard isReady, !isCheckpoint, let snapshot, let options else { return nil }
-            return ParallelContext(options: options, baseline: baseline, snapshot: snapshot, pull: parallelPull?())
+    var parallelPull: (() -> GitHubReviewClient.Pull?)?
+    private var parallelContext: ParallelContext? {
+        guard isReady, !isCheckpoint, let snapshot, let options else { return nil }
+        return ParallelContext(options: options, baseline: baseline, snapshot: snapshot, pull: parallelPull?())
+    }
+    var canCheckTogether: Bool { parallelContext != nil && view.window?.attachedSheet == nil }
+    func checkTogether() {
+        guard let window = view.window, window.attachedSheet == nil, let context = parallelContext else { return }
+        let revision = snapshotID
+        ParallelSheet.present(on: window, context: context) { [weak self] in
+            self?.snapshotID == revision && self?.parallelContext != nil
         }
-        var canCheckTogether: Bool { parallelContext != nil && view.window?.attachedSheet == nil }
-        func checkTogether() {
-            guard let window = view.window, window.attachedSheet == nil, let context = parallelContext else { return }
-            let revision = snapshotID
-            ParallelSheet.present(on: window, context: context) { [weak self] in
-                self?.snapshotID == revision && self?.parallelContext != nil
-            }
-        }
-    #endif
+    }
     private lazy var header = ComparisonHeader(path: headerView, controls: changesView.view)
     let guidance = CommentGuidance()
     private let reviewSurface = NSView()
@@ -234,12 +232,10 @@ final class DocumentReviewSession: NSViewController {
     }
 
     func installExploreActions(owner: ReaderWindow) {
-        #if !APP_STORE
-            comparison.selectionConflict = { [weak owner, weak comparison] in
-                guard let owner, let comparison else { return nil }
-                return owner.mergeConflictAction(in: comparison)
-            }
-        #endif
+        comparison.selectionConflict = { [weak owner, weak comparison] in
+            guard let owner, let comparison else { return nil }
+            return owner.mergeConflictAction(in: comparison)
+        }
         for surface in [previous, comparison] {
             surface.selectionRelated = { [weak owner, weak self, weak surface] in
                 guard let self, let surface, let owner, owner.canExploreSelection,
@@ -506,6 +502,11 @@ final class DocumentReviewSession: NSViewController {
         } else {
             surface.restoreScrollPosition(ComparisonScrollLink.position(surface, fraction: fraction))
         }
+    }
+
+    var visibleReaders: [ReaderView] {
+        if historyReader == nil, isReady, displayMode == .sideBySide { return [previous, comparison] }
+        return [focusedReader]
     }
 
     var focusedReader: ReaderView {
@@ -1389,9 +1390,7 @@ final class DocumentReviewSession: NSViewController {
     private func updateControls() {
         gutter.selectedIndex = selectedRibbon
         let titles = navigation.titles(includePropertiesChange: includePropertiesChange)
-        #if !APP_STORE
-            changesView.onCheckTogether = parallelContext == nil ? nil : { [weak self] in self?.checkTogether() }
-        #endif
+        changesView.onCheckTogether = parallelContext == nil ? nil : { [weak self] in self?.checkTogether() }
         changesView.update(
             renderMode: renderMode, displayMode: displayMode,
             current: titles.isEmpty ? nil : navigation.selected, changes: titles)

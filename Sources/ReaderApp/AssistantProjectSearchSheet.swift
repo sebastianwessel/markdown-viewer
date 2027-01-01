@@ -215,14 +215,12 @@ final class AssistantProjectSearchSheet: ObservableObject {
     /// Name a cause the reader can act on. An empty or malformed reply keeps
     /// the advice to check again or choose files from the list.
     private func explanation(of error: Error) -> String? {
-        #if !APP_STORE
-            if let failure = error as? AssistantRunner.Failure, failure != .process {
-                let turn = AssistantTurn(
-                    question: "", provider: provider, scope: .project, project: nil, replying: nil, analyzing: false,
-                    focused: nil, exploring: false, requireCheckedEvidence: false)
-                return AssistantFailure(failure, turn: turn, command: true).message
-            }
-        #endif
+        if let failure = error as? AssistantRunner.Failure, failure != .process {
+            let turn = AssistantTurn(
+                question: "", provider: provider, scope: .project, project: nil, replying: nil, analyzing: false,
+                focused: nil, exploring: false, requireCheckedEvidence: false)
+            return AssistantFailure(failure, turn: turn, command: true).message
+        }
         guard let failure = error as? AppleAssistant.Failure, failure != .failed else { return nil }
         return failure.message
     }

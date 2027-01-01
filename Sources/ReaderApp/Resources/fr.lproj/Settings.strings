@@ -43,4 +43,4 @@
 "bundled" = "Dans %@";
 "desktopOnly" = "App de bureau seule";
 "cliHelp" = "Codex et Claude Code nécessitent un outil en ligne de commande (CLI) vérifié. Si l’app de bureau ne l’inclut pas, installez-le séparément.";
-"sharingHelp" = "Avec l’autorisation pour toutes les conversations, chaque demande transmet le contexte sélectionné, y compris les brouillons, commentaires, fichiers ajoutés et messages récents. Des frais sont possibles.";
+"sharingHelp" = "« Autoriser pour tous les chats » envoie le contexte sélectionné à chaque demande sans autre confirmation. Il peut inclure des modifications non enregistrées, des commentaires privés, des fichiers ajoutés et des messages récents. Des frais peuvent s’appliquer.";

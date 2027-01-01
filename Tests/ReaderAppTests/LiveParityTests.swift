@@ -51,7 +51,10 @@ final class LiveParityTests: XCTestCase {
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1120, height: 900))
         inspector.isCollapsed = true
-        window.makeKeyAndOrderFront(nil)
+        // Use the reader launch path so the tab strip is already included
+        // in the first measurement, even when XCTest is in the background.
+        owner.showWindow(nil)
+        XCTAssertEqual(window.tabGroup?.isTabBarVisible, true)
         let draft = try MarkdownDraft(contentsOf: url)
         let sessions = WritingSessions()
         owner.onEditMarkdown = { [weak owner] _, selection, source in
@@ -59,6 +62,18 @@ final class LiveParityTests: XCTestCase {
             sessions.show(draft, selection: draft.selection(selection, in: source), owner: owner)
         }
         return (owner, window, inspector, draft)
+    }
+
+    func testDraftMatchesSystemPathAliasesButNotOtherDocuments() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appendingPathComponent(UUID().uuidString + ".md")
+        let path = try ReaderFileData.physicalPath(file)
+        try "# Body".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = try MarkdownDraft(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertTrue(draft.displays(file.resolvingSymlinksInPath()))
+        XCTAssertFalse(draft.displays(folder.appendingPathComponent("Other.md")))
+        XCTAssertFalse(draft.displays(nil))
     }
 
     func testAtlasPresentationInDocumentWindow() async throws {

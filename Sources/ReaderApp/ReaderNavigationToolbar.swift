@@ -35,7 +35,6 @@ extension ReaderWindow {
     }
 }
 
-/// Segment indices depend on the edition.
 /// Keep each label, symbol and action tied to the same mode in every layout.
 enum ReaderDocumentMode {
     case read, edit, compare

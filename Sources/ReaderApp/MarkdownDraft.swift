@@ -36,6 +36,15 @@ struct MarkdownDraft: Sendable {
         savedBytes = data
     }
 
+    /// Match the reader's spelling of system directories without resolving
+    /// user symlinks or changing the destination used for saving.
+    func displays(_ documentURL: URL?) -> Bool {
+        guard let fileURL, let documentURL else { return false }
+        if fileURL == documentURL { return true }
+        guard let path = try? ReaderFileData.physicalPath(fileURL) else { return false }
+        return path == (try? ReaderFileData.physicalPath(documentURL))
+    }
+
     static func key(_ url: URL) -> String {
         let folder = url.deletingLastPathComponent()
         let sensitive = try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])

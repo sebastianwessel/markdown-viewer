@@ -173,15 +173,13 @@ final class AssistantReplyTests: XCTestCase {
             XCTFail("Unexpected generation")
             return ""
         }
-        #if !APP_STORE
-            reader.services.discover = {
-                external ? [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] : []
-            }
-            reader.services.answer = { _, _ in
-                XCTFail("Unexpected external request")
-                return ""
-            }
-        #endif
+        reader.services.discover = {
+            external ? [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] : []
+        }
+        reader.services.answer = { _, _ in
+            XCTFail("Unexpected external request")
+            return ""
+        }
         let host = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -448,9 +446,7 @@ final class AssistantReplyTests: XCTestCase {
         owner.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
         owner.assistantServices.availability = { .available }
-        #if !APP_STORE
-            owner.assistantServices.discover = { [] }
-        #endif
+        owner.assistantServices.discover = { [] }
         XCTAssertTrue(owner.performShortcut(.ask("")))
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }
@@ -600,199 +596,197 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertTrue(assistant.panel.modes.isHidden)
     }
 
-    #if !APP_STORE
-        func testPrepareChangesFromCitedAnswerKeepsScopeAndOpensReview() async throws {
-            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
-            _ = NSApplication.shared
-            let urls = try fixtures()
-            let reader = try XCTUnwrap(ReviewAssistant(document: urls.first, markdown: nil, diff: nil, selection: line))
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            reader.services.defaults = defaults
-            reader.services.availability = { .unsupported }
-            reader.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
-            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
-            reader.services.confirm = { _, _ in .alertFirstButtonReturn }
-            let input = try AssistantPassage(
-                url: urls.first, bytes: Data(contentsOf: urls.first), range: NSRange(0..<line.utf16.count))
-            let selection = try XCTUnwrap(AssistantProject(passages: [input]))
-            let host = NSWindow(
-                contentRect: CGRect(x: 0, y: 0, width: 420, height: 640), styleMask: [.titled], backing: .buffered,
-                defer: false)
-            host.isReleasedWhenClosed = false
-            defer {
-                reader.proposalReview?.close()
-                reader.close()
-                host.close()
-                defaults.removePersistentDomain(forName: suite)
-            }
-            let view = try XCTUnwrap(reader.embedExploration(selection, question: nil, validate: { true }))
-            reader.validateExploreFiles = { $0.revision == selection.revision }
-            host.contentView = view
-            host.setContentSize(NSSize(width: 420, height: 640))
-            host.orderBack(nil)
-            reader.setChatVisible(true)
-            let panel = reader.panel
-            let document = RelatedPassage(
-                url: urls.first, bytes: input.bytes, range: input.range,
-                quote: line, heading: nil, metadata: "", reason: .selection, score: 0)
-            panel.transcript.setEvidence(
-                EvidencePages(
-                    source: document, related: [], widget: true, embedded: true,
-                    presentCanvas: { _ in true }, onOpen: { _ in }))
-            try await wait { panel.ready }
-            let result = try json([change(1)])
-            var requests = [String]()
-            reader.services.answer = { prompt, _ in
-                requests.append(prompt)
-                if requests.count == 1 { return "A duration needs a unit. [[cite:\(self.line)]]" }
-                XCTAssertFalse(panel.transcript.offersPreparation)
-                XCTAssertTrue(panel.suggestEdits.isHiddenOrHasHiddenAncestor)
-                XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
-                XCTAssertTrue(panel.status.stringValue.contains(assistantString("proposal.progress")))
-                XCTAssertEqual(panel.submit.title, assistantString("Stop"))
-                try await captureExploreWindow(host, named: "explore-preparing-edits")
-                return result
-            }
-            XCTAssertTrue(reader.prepareDraft("We use seconds. Why might this instruction confuse the cashier?"))
-            try send(panel.submit)
-            try await wait { panel.ready }
-            XCTAssertTrue(panel.transcript.offersPreparation)
-            XCTAssertFalse(panel.transcript.textView.string.contains(assistantString("View sources")))
-            view.layoutSubtreeIfNeeded()
-            let transcript = panel.transcript
-            let text = transcript.textView
-            let marker = (text.string as NSString).range(of: "[1]")
-            guard marker.location != NSNotFound else { return XCTFail("The checked citation is missing") }
-            let token = try XCTUnwrap(text.textStorage?.attribute(.link, at: marker.location, effectiveRange: nil))
-            var navigated = false
-            transcript.onCitation = { _, _ in navigated = true }
-            XCTAssertTrue(transcript.textView(text, clickedOnLink: token, at: marker.location))
-            XCTAssertFalse(navigated)
-            let peek = try XCTUnwrap(transcript.citationPreview)
-            XCTAssertTrue(peek.isShown)
-            if let window = peek.contentViewController?.view.window {
-                try await captureExploreWindow(window, named: "citation-preview")
-            }
-            peek.close()
-            XCTAssertTrue(reader.prepareDraft("Don't overwrite this"))
-            reader.prepareFromExplanation()
-            XCTAssertEqual(panel.question.string, "Don't overwrite this")
-            XCTAssertEqual(requests.count, 1)
-            panel.question.string = ""
-            reader.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
-            reader.prepareFromExplanation()
-            try await wait { panel.ready }
-            XCTAssertEqual(requests.count, 2)
-            let sent = try XCTUnwrap(requests.last)
-            XCTAssertTrue(sent.contains("A duration needs a unit."))
-            XCTAssertTrue(sent.contains("We use seconds."))
-            XCTAssertTrue(sent.contains("Why might this instruction confuse the cashier?"))
-            XCTAssertFalse(sent.contains("Don't overwrite this"))
-            XCTAssertFalse(sent.contains("Common"))
-            XCTAssertEqual(reader.proposalReview?.files.map(\.id), [urls.first])
-            XCTAssertEqual(try Data(contentsOf: urls.first), input.bytes)
+    func testPrepareChangesFromCitedAnswerKeepsScopeAndOpensReview() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let reader = try XCTUnwrap(ReviewAssistant(document: urls.first, markdown: nil, diff: nil, selection: line))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        reader.services.defaults = defaults
+        reader.services.availability = { .unsupported }
+        reader.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
+        defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
+        reader.services.confirm = { _, _ in .alertFirstButtonReturn }
+        let input = try AssistantPassage(
+            url: urls.first, bytes: Data(contentsOf: urls.first), range: NSRange(0..<line.utf16.count))
+        let selection = try XCTUnwrap(AssistantProject(passages: [input]))
+        let host = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 420, height: 640), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        defer {
+            reader.proposalReview?.close()
+            reader.close()
+            host.close()
+            defaults.removePersistentDomain(forName: suite)
         }
-
-        func testConnectedClarificationContinuesWithoutPromptForDocumentAndAdditionalFiles() async throws {
-            for includeFile in [false, true] {
-                let urls = try fixtures()
-                let chat = try await chat(urls.first, external: true)
-                let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
-                permission.mode = .connected
-                chat.services.confirm = { _, _ in
-                    XCTFail("Already allowed in all chats")
-                    return .cancel
-                }
-                try start(chat)
-                if includeFile { chat.includeFilesInReply([urls.other]) }
-                var prompts = [String]()
-                chat.services.answer = { prompt, selected in
-                    XCTAssertEqual(selected.provider, .codex)
-                    prompts.append(prompt)
-                    return #"{"summary":"Which environments?","changes":[]}"#
-                }
-                try send(chat.panel.submit)
-                try await wait { chat.panel.ready }
-                XCTAssertEqual(chat.panel.replyTitle.stringValue, "Which environments?")
-                XCTAssertEqual(chat.panel.sharing.accessibilityValue() as? String, permission.mode.title)
-                chat.panel.question.string = "Production only."
-                chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
-                try send(chat.panel.submit)
-                try await wait { chat.panel.ready }
-                XCTAssertEqual(prompts.count, 2)
-                let followup = try XCTUnwrap(prompts.last)
-                XCTAssertTrue(followup.contains("Which environments?"))
-                XCTAssertTrue(followup.contains("Production only."))
-            }
+        let view = try XCTUnwrap(reader.embedExploration(selection, question: nil, validate: { true }))
+        reader.validateExploreFiles = { $0.revision == selection.revision }
+        host.contentView = view
+        host.setContentSize(NSSize(width: 420, height: 640))
+        host.orderBack(nil)
+        reader.setChatVisible(true)
+        let panel = reader.panel
+        let document = RelatedPassage(
+            url: urls.first, bytes: input.bytes, range: input.range,
+            quote: line, heading: nil, metadata: "", reason: .selection, score: 0)
+        panel.transcript.setEvidence(
+            EvidencePages(
+                source: document, related: [], widget: true, embedded: true,
+                presentCanvas: { _ in true }, onOpen: { _ in }))
+        try await wait { panel.ready }
+        let result = try json([change(1)])
+        var requests = [String]()
+        reader.services.answer = { prompt, _ in
+            requests.append(prompt)
+            if requests.count == 1 { return "A duration needs a unit. [[cite:\(self.line)]]" }
+            XCTAssertFalse(panel.transcript.offersPreparation)
+            XCTAssertTrue(panel.suggestEdits.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(panel.status.stringValue.contains(assistantString("proposal.progress")))
+            XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+            try await captureExploreWindow(host, named: "explore-preparing-edits")
+            return result
         }
+        XCTAssertTrue(reader.prepareDraft("We use seconds. Why might this instruction confuse the cashier?"))
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertTrue(panel.transcript.offersPreparation)
+        XCTAssertFalse(panel.transcript.textView.string.contains(assistantString("View sources")))
+        view.layoutSubtreeIfNeeded()
+        let transcript = panel.transcript
+        let text = transcript.textView
+        let marker = (text.string as NSString).range(of: "[1]")
+        guard marker.location != NSNotFound else { return XCTFail("The checked citation is missing") }
+        let token = try XCTUnwrap(text.textStorage?.attribute(.link, at: marker.location, effectiveRange: nil))
+        var navigated = false
+        transcript.onCitation = { _, _ in navigated = true }
+        XCTAssertTrue(transcript.textView(text, clickedOnLink: token, at: marker.location))
+        XCTAssertFalse(navigated)
+        let peek = try XCTUnwrap(transcript.citationPreview)
+        XCTAssertTrue(peek.isShown)
+        if let window = peek.contentViewController?.view.window {
+            try await captureExploreWindow(window, named: "citation-preview")
+        }
+        peek.close()
+        XCTAssertTrue(reader.prepareDraft("Don't overwrite this"))
+        reader.prepareFromExplanation()
+        XCTAssertEqual(panel.question.string, "Don't overwrite this")
+        XCTAssertEqual(requests.count, 1)
+        panel.question.string = ""
+        reader.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+        reader.prepareFromExplanation()
+        try await wait { panel.ready }
+        XCTAssertEqual(requests.count, 2)
+        let sent = try XCTUnwrap(requests.last)
+        XCTAssertTrue(sent.contains("A duration needs a unit."))
+        XCTAssertTrue(sent.contains("We use seconds."))
+        XCTAssertTrue(sent.contains("Why might this instruction confuse the cashier?"))
+        XCTAssertFalse(sent.contains("Don't overwrite this"))
+        XCTAssertFalse(sent.contains("Common"))
+        XCTAssertEqual(reader.proposalReview?.files.map(\.id), [urls.first])
+        XCTAssertEqual(try Data(contentsOf: urls.first), input.bytes)
+    }
 
-        func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
+    func testConnectedClarificationContinuesWithoutPromptForDocumentAndAdditionalFiles() async throws {
+        for includeFile in [false, true] {
             let urls = try fixtures()
             let chat = try await chat(urls.first, external: true)
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
-            try start(chat)
-            chat.includeFilesInReply([urls.other])
-            var count = 0
+            let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+            permission.mode = .connected
             chat.services.confirm = { _, _ in
-                count += 1
-                if count == 1 { return .cancel }
-                try? Data("Replaced".utf8).write(to: urls.other)
-                return .alertFirstButtonReturn
+                XCTFail("Already allowed in all chats")
+                return .cancel
+            }
+            try start(chat)
+            if includeFile { chat.includeFilesInReply([urls.other]) }
+            var prompts = [String]()
+            chat.services.answer = { prompt, selected in
+                XCTAssertEqual(selected.provider, .codex)
+                prompts.append(prompt)
+                return #"{"summary":"Which environments?","changes":[]}"#
             }
             try send(chat.panel.submit)
             try await wait { chat.panel.ready }
-            XCTAssertEqual(count, 1)
-            XCTAssertEqual(chat.panel.question.string, answer)
+            XCTAssertEqual(chat.panel.replyTitle.stringValue, "Which environments?")
+            XCTAssertEqual(chat.panel.sharing.accessibilityValue() as? String, permission.mode.title)
+            chat.panel.question.string = "Production only."
+            chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
             try send(chat.panel.submit)
             try await wait { chat.panel.ready }
-            XCTAssertEqual(count, 2)
-            XCTAssertTrue(chat.analysis.stale)
-            XCTAssertFalse(chat.analysis.isAnalysis)
+            XCTAssertEqual(prompts.count, 2)
+            let followup = try XCTUnwrap(prompts.last)
+            XCTAssertTrue(followup.contains("Which environments?"))
+            XCTAssertTrue(followup.contains("Production only."))
         }
+    }
 
-        func testExcerptApprovalCannotExpandToFullFilesOrSurviveAFileReplacement() async throws {
-            let urls = try fixtures()
-            let assistant = try await chat(urls.first, external: true)
-            assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
-            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
-            let bytes = try Data(contentsOf: urls.other)
-            let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
-            XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))
-            let panel = assistant.panel
-            XCTAssertEqual(panel.heading.stringValue, proposalReviewString("excerpts"))
-            var confirmations = 0
-            var sent = 0
-            assistant.services.confirm = { _, _ in
-                confirmations += 1
-                if confirmations == 1 { return .cancel }
-                if confirmations == 3 { try? Data("Changed".utf8).write(to: urls.other) }
-                return .alertFirstButtonReturn
-            }
-            assistant.services.answer = { prompt, _ in
-                sent += 1
-                XCTAssertTrue(prompt.contains(self.line))
-                XCTAssertFalse(prompt.contains("Common"))
-                XCTAssertFalse(prompt.contains("Café"))
-                return "Please specify the unit."
-            }
-            XCTAssertTrue(assistant.prepareDraft("Check this setting"))
-            try send(panel.submit)
-            try await wait { panel.ready }
-            XCTAssertEqual(panel.question.string, "Check this setting")
-            XCTAssertEqual(sent, 0)
-            try send(panel.submit)
-            try await wait { panel.ready }
-            XCTAssertEqual(sent, 1)
-            XCTAssertTrue(assistant.prepareDraft("Any other issues?"))
-            try send(panel.submit)
-            try await wait { panel.ready }
-            XCTAssertEqual(confirmations, 3)
-            XCTAssertEqual(sent, 1)
-            XCTAssertTrue(assistant.analysis.stale)
-            XCTAssertTrue(panel.recovery.isHidden)
+    func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first, external: true)
+        AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
+        try start(chat)
+        chat.includeFilesInReply([urls.other])
+        var count = 0
+        chat.services.confirm = { _, _ in
+            count += 1
+            if count == 1 { return .cancel }
+            try? Data("Replaced".utf8).write(to: urls.other)
+            return .alertFirstButtonReturn
         }
-    #endif
+        try send(chat.panel.submit)
+        try await wait { chat.panel.ready }
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(chat.panel.question.string, answer)
+        try send(chat.panel.submit)
+        try await wait { chat.panel.ready }
+        XCTAssertEqual(count, 2)
+        XCTAssertTrue(chat.analysis.stale)
+        XCTAssertFalse(chat.analysis.isAnalysis)
+    }
+
+    func testExcerptApprovalCannotExpandToFullFilesOrSurviveAFileReplacement() async throws {
+        let urls = try fixtures()
+        let assistant = try await chat(urls.first, external: true)
+        assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
+        AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
+        let bytes = try Data(contentsOf: urls.other)
+        let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
+        XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))
+        let panel = assistant.panel
+        XCTAssertEqual(panel.heading.stringValue, proposalReviewString("excerpts"))
+        var confirmations = 0
+        var sent = 0
+        assistant.services.confirm = { _, _ in
+            confirmations += 1
+            if confirmations == 1 { return .cancel }
+            if confirmations == 3 { try? Data("Changed".utf8).write(to: urls.other) }
+            return .alertFirstButtonReturn
+        }
+        assistant.services.answer = { prompt, _ in
+            sent += 1
+            XCTAssertTrue(prompt.contains(self.line))
+            XCTAssertFalse(prompt.contains("Common"))
+            XCTAssertFalse(prompt.contains("Café"))
+            return "Please specify the unit."
+        }
+        XCTAssertTrue(assistant.prepareDraft("Check this setting"))
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.question.string, "Check this setting")
+        XCTAssertEqual(sent, 0)
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(assistant.prepareDraft("Any other issues?"))
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(confirmations, 3)
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(assistant.analysis.stale)
+        XCTAssertTrue(panel.recovery.isHidden)
+    }
 
     func testDocumentApprovalIsBoundToOneDispatchAndExactWording() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
@@ -886,9 +880,7 @@ final class AssistantReplyTests: XCTestCase {
         try await wait { assistant.panel.ready }
         assistant.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         assistant.services.availability = { .available }
-        #if !APP_STORE
-            assistant.services.discover = { [] }
-        #endif
+        assistant.services.discover = { [] }
         assistant.rescan()
         try await wait { assistant.panel.ready }
         assistant.panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)

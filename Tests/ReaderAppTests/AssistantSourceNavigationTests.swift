@@ -48,9 +48,7 @@ final class AssistantSourceNavigationTests: XCTestCase {
         reader.assistantServices.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         reader.assistantServices.availability = { .available }
-        #if !APP_STORE
-            reader.assistantServices.discover = { [] }
-        #endif
+        reader.assistantServices.discover = { [] }
         let quote = other == nil ? "Route east." : "Return west."
         reader.assistantServices.localAnswer = { _ in "Follow this route [[cite:\(quote)]]" }
         reader.openAssistant(automatic: false)

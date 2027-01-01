@@ -42,7 +42,12 @@ if brew help trust >/dev/null 2>&1; then
 fi
 check_install() {
     test "$(plutil -extract CFBundleShortVersionString raw "$installed/Contents/Info.plist")" = "$1"
-    codesign --verify --deep --strict "$installed"
+    if [[ "$1" == "$version" ]]; then
+        ./scripts/check-bundle.py "$installed" "${MD_RELEASE_SIGNING-AdHoc}" --arch arm64
+        diff -qr "$prefix/verified/Markdown Viewer.app" "$installed"
+    else
+        codesign --verify --deep --strict "$installed"
+    fi
     brew info --json=v2 --cask "$cask" | jq -e --arg version "$1" \
         '.casks[0] | .installed == $version and .version == $version and .outdated == false' >/dev/null
 }
@@ -56,12 +61,11 @@ brew info --json=v2 --cask "$cask" | jq -e --arg old "$old" --arg new "$version"
 cache="$(brew --cache --cask "$cask")"
 [[ "$cache" == "$prefix/cache/downloads/"* && ! -e "$cache" ]] || exit 1
 cp "$archive" "$cache"
+ditto -x -k "$archive" "$prefix/verified"
 brew upgrade --cask --appdir="$prefix/Applications" "$cask" </dev/null
 check_install "$version"
 brew uninstall --cask "$cask" </dev/null
 test ! -e "$installed"
 brew install --cask --appdir="$prefix/Applications" "$cask" </dev/null
 check_install "$version"
-ditto -x -k "$archive" "$prefix/verified"
-diff -qr "$prefix/verified/Markdown Viewer.app" "$installed"
 echo "Homebrew upgrade $old to $version and fresh installation passed."

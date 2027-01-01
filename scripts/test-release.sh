@@ -14,21 +14,21 @@ VERSION="$(ruby -ryaml -e '
   puts (workflow["on"] || workflow[true]).dig("workflow_dispatch", "inputs", "version", "default")
 ')"
 export VERSION RELEASE_TAG="v$VERSION"
-export DISTRIBUTION="Unsigned — Apple has not verified this app" MODE="Test release"
+export DISTRIBUTION="Unsigned — Apple has not verified this app"
+export MODE="Test release" APP_VERSION="$VERSION" APP_BUILD_NUMBER=42 GITHUB_RUN_NUMBER=42
 step() {
-    ruby -ryaml -e 'puts YAML.safe_load(File.read(".github/workflows/release.yml")).fetch("jobs").fetch(ARGV.first).fetch("steps").last.fetch("run")' "$1"
+    ruby -ryaml -e '
+      steps = YAML.safe_load(File.read(".github/workflows/release.yml")).dig("jobs", ARGV.first, "steps")
+      step = ARGV[1] ? steps.find { |item| item["id"] == ARGV[1] } : steps.last
+      puts step.fetch("run")
+    ' "$@"
 }
 step resolve > "$work/resolve"
+step package receipt > "$work/receipt"
 step publish > "$work/publish"
 step install | sed "s@'/Applications/Markdown Viewer.app'@'Applications/Markdown Viewer.app'@" > "$work/install"
 step signing-preflight > "$work/preflight"
-ruby -ryaml -e '
-  puts YAML.safe_load(File.read(".github/workflows/verify.yml")).dig("jobs", "verify", "steps", 0, "run")
-' > "$work/gate"
-ruby -ryaml -e '
-  steps = YAML.safe_load(File.read(".github/workflows/release.yml")).dig("jobs", "homebrew", "steps")
-  puts steps.find { |step| step["id"] == "downloads" }.fetch("run")
-' > "$work/downloads"
+step homebrew downloads > "$work/downloads"
 cd "$work"
 # Fail on any unrecognized request. Never pass a request through to the real CLI.
 mkdir bin
@@ -44,7 +44,7 @@ if [[ "$1" == release && "$2" == create ]]; then
 fi
 [[ "$1" == api ]] || exit 1
 case "$2" in
-    */commits/main) echo "${HEAD_FIXTURE:-$GITHUB_SHA}" ;;
+    */commits/main|*/commits/feature%2Fpreview) echo "${HEAD_FIXTURE:-$GITHUB_SHA}" ;;
     */contents/Packaging/*) base64 -i "$RELEASE_FIXTURE_ROOT/Packaging/$(basename "${2%%\?*}")" ;;
     */contents/docs/releases/*) wc -c < "$RELEASE_FIXTURE_ROOT/docs/releases/$RELEASE_TAG.md" ;;
     */releases/latest) echo "${LATEST_FIXTURE:-v0.3.0}" ;;
@@ -97,31 +97,85 @@ reject() {
         export "$name=test"
     done
 )
-DIRECT_RESULT=success STORE_RESULT=skipped STORE_ENABLED=false run gate
-DIRECT_RESULT=success STORE_RESULT=success STORE_ENABLED=true run gate
-DIRECT_RESULT=failure STORE_RESULT=skipped STORE_ENABLED=false reject gate
-DIRECT_RESULT=success STORE_RESULT=skipped STORE_ENABLED=true reject gate
-DIRECT_RESULT=success STORE_RESULT=failure STORE_ENABLED=true reject gate
-DIRECT_RESULT=success STORE_RESULT=cancelled STORE_ENABLED=false reject gate
 run resolve
+grep -qx "tag=$RELEASE_TAG" output
+: > output
+MODE="Publish release" run resolve
 grep -qx "tag=$RELEASE_TAG" output
 grep -qx 'signing=AdHoc' output
 : > output
 DISTRIBUTION="Signed — requires Apple Developer ID" MODE="Publish release" run resolve
 grep -qx 'signing=Signed' output
-MODE=Publish reject resolve
 DISTRIBUTION=AdHoc reject resolve
 DISTRIBUTION='' reject resolve
-GITHUB_REF=refs/heads/feature reject resolve
+MODE=Publish reject resolve
+GITHUB_REPOSITORY=other/project reject resolve
+GITHUB_REF=refs/heads/feature/preview run resolve
+GITHUB_REF=refs/heads/feature/preview HEAD_FIXTURE=changed reject resolve
+GITHUB_REF=refs/heads/feature/preview MODE="Publish release" reject resolve
+GITHUB_REF=refs/heads/feature/preview DISTRIBUTION="Signed — requires Apple Developer ID" reject resolve
+GITHUB_REF=refs/tags/preview reject resolve
 VERSION=0.4.0-beta reject resolve
 VERSION=0.4.99 reject resolve
 HEAD_FIXTURE=changed reject resolve
 LATEST_FIXTURE="$RELEASE_TAG" reject resolve
 TAGS_FIXTURE="[{\"ref\":\"refs/tags/$RELEASE_TAG\"}]" reject resolve
-printf 'local test' > MarkdownViewer-macOS-arm64.zip
+# Make a candidate, then test promotion against the receipt passed as a job output.
+mkdir build
+printf 'local test' > build/MarkdownViewer-macOS-arm64.zip
+(cd build && shasum -a 256 MarkdownViewer-macOS-arm64.zip > SHA256SUMS.txt)
+cp build/SHA256SUMS.txt build/unsigned-sha256.txt
+make_candidate() {
+    : > output
+    run receipt
+    EXPECTED_RECEIPT="$(sed -n 's/^sha256=//p' output)"
+    export EXPECTED_RECEIPT
+    cp build/{MarkdownViewer-macOS-arm64.zip,SHA256SUMS.txt,release-highlights.md,markdown-viewer.rb,candidate.json} .
+}
+
+export MD_RELEASE_SIGNING=AdHoc
+echo 'notes without warning' > build/release-highlights.md
+echo 'Unsigned: Apple has not verified this app.' > build/markdown-viewer.rb
+reject receipt
+echo 'Unsigned — Apple has not verified this app.' > build/release-highlights.md
+echo stale > build/unsigned-sha256.txt
+reject receipt
+cp build/SHA256SUMS.txt build/unsigned-sha256.txt
+echo missing-warning > build/markdown-viewer.rb
+reject receipt
+echo 'Unsigned: Apple has not verified this app.' > build/markdown-viewer.rb
+MD_RELEASE_SIGNING=Unknown reject receipt
+make_candidate
+jq -e '.signing == "AdHoc" and .notarization == null' candidate.json >/dev/null
+MD_RELEASE_SIGNING=Signed reject publish
+run publish
+mv published unsigned
+EXISTING_TAG="$GITHUB_SHA" run publish
+mv published unsigned-retried
+
+export MD_RELEASE_SIGNING=Signed
+echo 'Signed with an Apple Developer ID and notarized by Apple.' > build/release-highlights.md
+echo candidate > build/markdown-viewer.rb
+reject receipt
+echo invalid > build/notarization-id.txt
+reject receipt
+echo '00000000-1111-2222-3333-444444444444' > build/notarization-id.txt
+make_candidate
+jq -e '.signing == "Signed" and .notarization == "00000000-1111-2222-3333-444444444444"' candidate.json >/dev/null
+MD_RELEASE_SIGNING=AdHoc reject publish
+EXPECTED_RECEIPT='' reject publish
+GITHUB_RUN_NUMBER=43 reject publish
+GITHUB_SHA=other-commit reject publish
+RELEASE_TAG=v9.9.9 reject publish
+for file in candidate.json SHA256SUMS.txt release-highlights.md markdown-viewer.rb; do
+    echo stale >> "$file"
+    reject publish
+    cp "build/$file" .
+done
+echo changed >> MarkdownViewer-macOS-arm64.zip
 shasum -a 256 MarkdownViewer-macOS-arm64.zip > SHA256SUMS.txt
 reject publish
-cp "$RELEASE_FIXTURE_ROOT/docs/releases/$RELEASE_TAG.md" release-highlights.md
+cp build/{MarkdownViewer-macOS-arm64.zip,SHA256SUMS.txt} .
 HEAD_FIXTURE=changed reject publish
 LATEST_FIXTURE=v100.0.0 reject publish
 EXISTING_TAG=other reject publish
@@ -134,14 +188,11 @@ for route in "download/$RELEASE_TAG" latest/download; do
     STALE_ASSET="$route/MarkdownViewer-macOS-arm64.zip" reject downloads
     STALE_ASSET="$route/SHA256SUMS.txt" reject downloads
 done
-printf 'changed' >> MarkdownViewer-macOS-arm64.zip
-reject publish
 # Exercise the post-publication step with a disposable tap and bundle.
 # Real Homebrew runs against the candidate in check-homebrew-upgrade.sh.
 export EXPECTED_VERSION="$VERSION" GITHUB_STEP_SUMMARY="$work/summary"
-mkdir -p tap/Casks 'Applications' 'source/Markdown Viewer.app/Contents'
+mkdir -p scripts tap/Casks 'Applications' 'source/Markdown Viewer.app/Contents'
 cp "$RELEASE_FIXTURE_ROOT/Packaging/App-Info.plist" 'source/Markdown Viewer.app/Contents/Info.plist'
-echo candidate > markdown-viewer.rb
 cp markdown-viewer.rb tap/Casks/
 cat >bin/brew <<'COMMAND'
 #!/bin/bash
@@ -161,20 +212,24 @@ cat >bin/ditto <<'COMMAND'
 mkdir -p verified
 cp -R 'source/Markdown Viewer.app' verified/
 COMMAND
-cat >bin/codesign <<'COMMAND'
+cat >scripts/check-bundle.py <<'COMMAND'
 #!/bin/bash
-[[ "$*" == '--verify --deep --strict Applications/Markdown Viewer.app' ]]
+[[ "$*" == "Applications/Markdown Viewer.app $MD_RELEASE_SIGNING --arch arm64" && -z "${INVALID_BUNDLE:-}" ]]
 COMMAND
-chmod +x bin/{brew,ditto,codesign}
+chmod +x bin/{brew,ditto} scripts/check-bundle.py
 run install
 grep -Fq "Homebrew installed Markdown Viewer $VERSION" summary
 reject install # Already installed
 rm -r 'Applications/Markdown Viewer.app'
+MD_RELEASE_SIGNING=AdHoc run install
+rm -r 'Applications/Markdown Viewer.app'
 EXPECTED_VERSION=0.0.0 reject install
+rm -r 'Applications/Markdown Viewer.app'
+INVALID_BUNDLE=yes reject install
 rm -r 'Applications/Markdown Viewer.app'
 CHANGED_APP=yes reject install
 rm -r 'Applications/Markdown Viewer.app'
 echo stale > tap/Casks/markdown-viewer.rb
 reject install
 test ! -e 'Applications/Markdown Viewer.app'
-echo 'Release, same-commit retry, public downloads and post-publication install checks passed.'
+echo 'Unsigned and signed candidates, same-commit retry, public downloads and post-publication install checks passed.'

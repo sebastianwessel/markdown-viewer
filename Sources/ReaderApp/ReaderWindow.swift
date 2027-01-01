@@ -87,10 +87,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var initialPullReport: GitHubReviewClient.Pull?
     private let pullReplies = PullReplySession()
     weak var pullReport: PullReviewReport?
-    #if !APP_STORE
-        var mergeReview: MergeReview?
-        var mergeSourceWindow: ReaderWindow? { sourceReturn?.explorer }
-    #endif
+    var mergeReview: MergeReview?
+    var mergeSourceWindow: ReaderWindow? { sourceReturn?.explorer }
     private(set) var decisionReview: PullDecisionReview?
     var activePull: GitHubReviewClient.Pull? {
         guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
@@ -365,9 +363,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         reviewFlow.hasGitHubOrigin = { [weak self] root in self?.gitHub.repository(in: root) != nil }
         reviewFlow.branchScope = { [weak comparison] in comparison?.branchReviewScope }
-        #if !APP_STORE
-            comparison.parallelPull = { [weak self] in self?.activePull }
-        #endif
+        comparison.parallelPull = { [weak self] in self?.activePull }
         reviewFlow.preferredPull = { [weak self] in self?.activePull }
         reviewFlow.onHandoffStatusChange = { [weak self] in self?.updateGuidance() }
         sidebar.navigate = { [weak self] id in
@@ -738,7 +734,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         updateModeToolbar()
         window?.makeFirstResponder(editor.editor)
         defer { pendingEditorPosition = nil }
-        if let pending = pendingEditorPosition, pending.url == editor.draft.fileURL,
+        if let pending = pendingEditorPosition, editor.draft.displays(pending.url),
             let source = pending.source, MarkdownDraft.matches(editor.draft.savedBytes, source: source)
         {
             let position = pending.position.map { editor.draft.selection($0, in: source) }
@@ -749,7 +745,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func refreshWritingNotes() {
-        guard let writer, let file = writer.draft.fileURL, file == documentURL,
+        guard let writer, writer.draft.displays(documentURL),
             let saved = writer.draft.savedBytes, let review
         else { return }
         let tracked = review.notesForEditing(saved: saved, tracking: writer.writingNotes?.trackedNoteIDs ?? [])
@@ -832,7 +828,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private func finishEditing(_ writer: WritingWindow, then: () -> Void) {
         let alignment: PassagePosition.Alignment = writer.presentation == nil ? .window : .viewport
         let position =
-            !writer.hasChanges && writer.draft.fileURL == documentURL
+            !writer.hasChanges && writer.draft.displays(documentURL)
             ? writer.capturePosition() : nil
         let exploring = relatedPassages.isPinned
         if exploring { relatedPassages.cancel() }
@@ -851,7 +847,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         window?.makeFirstResponder(reader.textView)
         pendingSaveRefresh = nil
         refreshAfterReview()
-        if writer.draft.fileURL == documentURL, reader.documentProperties != nil {
+        if writer.draft.displays(documentURL), reader.documentProperties != nil {
             reader.propertiesExpanded = writer.propertiesExpanded
         }
         if let position, let source = readingSource, MarkdownDraft.matches(writer.draft.savedBytes, source: source) {
@@ -860,7 +856,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         then()
         if exploring { return relatedPassages.resumeWorkspace() }
-        guard let savedChat, let sourceBeforeRefresh, writer.draft.fileURL == documentURL,
+        guard let savedChat, let sourceBeforeRefresh, writer.draft.displays(documentURL),
             self.writer == nil, activeAssistant == nil, isReadingPassage, canDockAssistant,
             Self.sameSource(sourceBeforeRefresh, assistantSource(.document)),
             savedChat.matches(url: documentURL, version: readingVersion, text: reader.textView, focused: findTarget)
@@ -1737,12 +1733,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             if window?.attachedSheet == nil { papers.rootView.goBack() }
             return
         }
-        #if !APP_STORE
-            if let merge = pullReport?.merge, merge.route != .overview {
-                merge.back()
-                return
-            }
-        #endif
+        if let merge = pullReport?.merge, merge.route != .overview {
+            merge.back()
+            return
+        }
         if let report = activeFolderFinding {
             if window?.attachedSheet == nil { report.returnToResults() }
             return
@@ -2067,14 +2061,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     action: #selector(showPullReport), keyEquivalent: ""
                 ).target = self
             }
-            #if !APP_STORE
-                if reading && comparison.canCheckTogether {
-                    menu.addItem(
-                        withTitle: localized("together", table: "Parallel"), action: #selector(checkTogether),
-                        keyEquivalent: ""
-                    ).target = self
-                }
-            #endif
+            if reading && comparison.canCheckTogether {
+                menu.addItem(
+                    withTitle: localized("together", table: "Parallel"), action: #selector(checkTogether),
+                    keyEquivalent: ""
+                ).target = self
+            }
         }
         if writer != nil {
             menu.addCommandGroup {
@@ -2087,9 +2079,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
     }
 
-    #if !APP_STORE
-        @objc private func checkTogether() { comparison.checkTogether() }
-    #endif
+    @objc private func checkTogether() { comparison.checkTogether() }
 
     @objc private func commentOnChange() { comparison.commentOnChange() }
 
@@ -2679,7 +2669,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private var canChoosePullRepository: Bool {
-        writer == nil && ReaderDistribution.current.supportsExternalTools && repositoryRoot == nil
+        writer == nil && repositoryRoot == nil
             && onChoosePullRepository != nil
             && !reviewFlow.isWaiting && review?.isComposing != true && window?.attachedSheet == nil
     }
@@ -2722,7 +2712,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     var canUpdatePullRequest: Bool {
         guard activePull == nil || reviewDestination.pull != nil else { return false }
         guard canReviewGitHub, isInRepository, !reviewFlow.isWaiting, window?.attachedSheet == nil else { return false }
-        if let writer { return writer.canPerformCommands && writer.draft.fileURL == documentURL }
+        if let writer { return writer.canPerformCommands && writer.draft.displays(documentURL) }
         return canReviewRepository && availableOriginalURL != nil
     }
 
@@ -2776,15 +2766,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         PullRequestWorkspace.present(
             action, on: window, root: root, preferredPull: activePull,
             recovery: { [weak self, weak window] error in
-                #if !APP_STORE
-                    guard let self, let window, window.isVisible, self.repositoryRoot == root,
-                        self.documentURL == documentURL, let issue = PullRequestGuide.Issue(error)
-                    else { return }
-                    PullRequestGuide.present(issue, on: window) { [weak self] in
-                        guard let self, self.repositoryRoot == root, self.documentURL == documentURL else { return }
-                        if issue.chooseFolder { self.onChoosePullRepository?() } else { self.reviewPullRequest() }
-                    }
-                #endif
+                guard let self, let window, window.isVisible, self.repositoryRoot == root,
+                    self.documentURL == documentURL, let issue = PullRequestGuide.Issue(error)
+                else { return }
+                PullRequestGuide.present(issue, on: window) { [weak self] in
+                    guard let self, self.repositoryRoot == root, self.documentURL == documentURL else { return }
+                    if issue.chooseFolder { self.onChoosePullRepository?() } else { self.reviewPullRequest() }
+                }
             }, selectedPull: selected,
             initialComments: cachedComments, writers: writingSessions, replySession: pullReplies,
             commentsUpdated: { [weak self] target, list in
@@ -2870,38 +2858,36 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
         let report = PullReviewReport(pull: pull, input: input, session: pullReplies)
         feedbackSession.display(in: report)
-        #if !APP_STORE
-            if comments == nil, let root = repositoryRoot {
-                let grant = projectAccessCurrent ? openedProjectRoot : nil
-                if mergeReview?.pull.matches(pull) != true
-                    || mergeReview?.matchesScope(root: root, grant: grant) != true
-                    || mergeReview?.pull.state != pull.state
-                {
-                    mergeReview?.cancel()
-                    let review = MergeReview(
-                        pull: pull, root: root, grant: grant)
-                    mergeReview = review
-                    review.valid = { [weak self, weak review] in
-                        guard let self, let review, mergeReview === review else { return false }
-                        return activePull?.matches(pull) == true && activePull?.state == pull.state
-                            && repositoryRoot == root
-                            && review.matchesScope(root: root, grant: projectAccessCurrent ? openedProjectRoot : nil)
-                    }
-                    review.inspect = { [weak self, weak review] pages in
-                        guard let self, let review, pullReport?.merge === review, review.canDecide else { return }
-                        _ = presentEvidence(pages, returningTo: mergeText("decision"))
-                    }
-                    review.reopen = { [weak self] in
-                        guard let self, activePull?.matches(pull) == true, canReviewRepository else { return }
-                        openPullRequest(.open)
-                    }
+        if comments == nil, let root = repositoryRoot {
+            let grant = projectAccessCurrent ? openedProjectRoot : nil
+            if mergeReview?.pull.matches(pull) != true
+                || mergeReview?.matchesScope(root: root, grant: grant) != true
+                || mergeReview?.pull.state != pull.state
+            {
+                mergeReview?.cancel()
+                let review = MergeReview(
+                    pull: pull, root: root, grant: grant)
+                mergeReview = review
+                review.valid = { [weak self, weak review] in
+                    guard let self, let review, mergeReview === review else { return false }
+                    return activePull?.matches(pull) == true && activePull?.state == pull.state
+                        && repositoryRoot == root
+                        && review.matchesScope(root: root, grant: projectAccessCurrent ? openedProjectRoot : nil)
                 }
-                // Restore private responses only after the current account has
-                // been verified, including when returning from another file.
-                mergeReview?.start()
-                report.merge = mergeReview
+                review.inspect = { [weak self, weak review] pages in
+                    guard let self, let review, pullReport?.merge === review, review.canDecide else { return }
+                    _ = presentEvidence(pages, returningTo: mergeText("decision"))
+                }
+                review.reopen = { [weak self] in
+                    guard let self, activePull?.matches(pull) == true, canReviewRepository else { return }
+                    openPullRequest(.open)
+                }
             }
-        #endif
+            // Restore private responses only after the current account has
+            // been verified, including when returning from another file.
+            mergeReview?.start()
+            report.merge = mergeReview
+        }
         let current = { [weak self, weak report] () -> ReaderWindow? in
             guard let self, let report, self.pullReport === report, self.activePull?.matches(pull) == true,
                 self.comparison.summaryInput?.id == id, self.canReviewRepository
@@ -2955,9 +2941,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     }
                     report.refreshing = true
                     report.notice = nil
-                    #if !APP_STORE
-                        if report.merge?.receipt == nil { report.merge?.start() }
-                    #endif
+                    if report.merge?.receipt == nil { report.merge?.start() }
                     owner.loadPullComments(root: root, pull: pull)
                 },
                 changeResolution: { [weak report] item in
@@ -3170,9 +3154,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case #selector(createDecisionRecord): return decisionCandidate != nil
         case #selector(showSummary): return comparison.summaryInput != nil && review?.isComposing != true
         case #selector(summarizeFile): return canAsk && comparison.summaryInput?.hasPatch == true
-        #if !APP_STORE
-            case #selector(checkTogether): return comparison.canCheckTogether
-        #endif
+        case #selector(checkTogether): return comparison.canCheckTogether
         case #selector(showRelatedPassages(_:)): return canShowRelatedPassages
         case #selector(checkFolder(_:)): return knowledgeRoot != nil
         case #selector(reviewImpact(_:)): return canReviewImpact
@@ -3394,19 +3376,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     func folderAccessChanged() {
         relatedPassages.discardWorkspace()
         reviewSidebar.refreshFiles()
-        if writer == nil && ReaderDistribution.current == .appStore && review?.isComposing != true
-            && window?.attachedSheet == nil
-        {
-            // A folder selected after a single file can unlock adjacent images and links.
-            if documentURL != nil { _ = refreshReadingCopy(reloadResources: true) }
-        }
+        // A newly accessible folder can unlock adjacent images and links.
+        guard canRefreshReadingCopy else { return }
+        _ = refreshReadingCopy(reloadResources: true)
+    }
+
+    private var canRefreshReadingCopy: Bool {
+        documentURL != nil && writer == nil && window?.attachedSheet == nil && review?.isComposing != true
+            && !reviewFlow.isWaiting && !comparison.isActive && activeAssistant?.canReplaceDraft != false
     }
 
     func refreshIfChanged() {
-        guard let documentURL, writer == nil, window?.attachedSheet == nil, review?.isComposing != true,
-            !reviewFlow.isWaiting, !comparison.isActive, activeAssistant?.canReplaceDraft != false,
-            FileVersion(documentURL) != readingVersion
-        else { return }
+        guard canRefreshReadingCopy, let documentURL, FileVersion(documentURL) != readingVersion else { return }
         refreshReadingCopy()
     }
 

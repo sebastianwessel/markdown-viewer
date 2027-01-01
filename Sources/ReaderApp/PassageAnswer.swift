@@ -3,8 +3,18 @@ import Foundation
 /// Resolve model references only within the numbered excerpts of the current Explore request.
 /// Never ask the model to reproduce Unicode text, file paths or offsets.
 struct PassageAnswer {
+    /// Only this standalone signal can request an app-authored answer without citations.
+    static let abstention = "[[insufficient-evidence]]"
+
+    static func isAbstention(_ reply: String) -> Bool {
+        reply.trimmingCharacters(in: .whitespacesAndNewlines) == abstention
+    }
+
     static let instructions = """
-        Use one self-contained point per line with its subject and conditions. No headings, lists of sources or uncited summary. End each line with the supporting passage IDs from the numbered headings. For example, use [[cite:@2]] for passage 2 or [[cite:@2]] [[cite:@3]] for a comparison. The app supplies exact quotes. Use source numbers only inside citation markers. In prose refer to the rules by their subject or condition. Never invent IDs, cite filenames or copy quotes into markers. A question alone cannot establish the answer. Stop after answering each part once.
+        Answer the question directly, including a decision when the facts settle it. Combine the applicable conditions. Keep incompatible rules together with both citations and state what remains undecided.
+        If only part is supported, name the missing detail in the same line as the supported answer before its citations. Put \(abstention) on a separate line. A superseded rule can establish what used to apply. Cite it as historical and leave the current rule open unless supported.
+        If nothing answers the question, output only \(abstention). Never rely on the question itself or a similar name to fill a gap.
+        Use one self-contained point per line with its subject and conditions. End each point with its supporting passage IDs from the numbered headings, e.g. [[cite:@2]] or [[cite:@2]] [[cite:@3]]. The app supplies exact quotes. Use source numbers only inside citation markers. Never invent IDs, cite filenames or copy quotes into markers. No headings, source lists or uncited summary.
         """
 
     static func languageInstruction(explainPassages: Bool) -> String {
@@ -41,6 +51,10 @@ struct PassageAnswer {
             if Task.isCancelled { return nil }
             let point = line.trimmingCharacters(in: .whitespaces)
             guard !point.isEmpty, seen.insert(point).inserted else { continue }
+            if point == Self.abstention {
+                partial = true
+                continue
+            }
             // A malformed or ungrounded point is omitted as a whole. Never repair it
             // by borrowing a valid citation from the next line.
             let offset = length + (text.isEmpty ? 0 : 1)

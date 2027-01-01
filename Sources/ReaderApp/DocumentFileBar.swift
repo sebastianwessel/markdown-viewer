@@ -5,8 +5,7 @@ import ReaderRendering
 /// including unsaved Read and Compare projections of a draft.
 @MainActor
 final class DocumentFileBar: NSView {
-    private static let choices: [ReaderDocumentMode] =
-        ReaderDistribution.current.supportsExternalTools ? [.read, .edit, .compare] : [.read, .edit]
+    private static let choices: [ReaderDocumentMode] = [.read, .edit, .compare]
     let modes = picker(choices.map { ($0.title, $0.symbol) })
     let style = picker([
         (writingString("live"), "doc.richtext"), (writingString("source"), "chevron.left.forwardslash.chevron.right"),

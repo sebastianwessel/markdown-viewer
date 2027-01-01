@@ -179,36 +179,30 @@ struct PullCheckoutGit: Sendable {
 
 extension PullCheckoutGit {
     static func fetch(_ preview: PullDownload) throws {
-        #if APP_STORE
-            throw GitInspectionError.unavailable
-        #else
-            try fetchObjects(preview, cli: GitHubReviewClient.githubCLI()) { process in
-                _ = try GitInspection(timeout: .seconds(120), outputLimit: 256 * 1024).runBounded(process)
-            }
-        #endif
+        try fetchObjects(preview, cli: GitHubReviewClient.githubCLI()) { process in
+            _ = try GitInspection(timeout: .seconds(120), outputLimit: 256 * 1024).runBounded(process)
+        }
     }
 }
 
-#if !APP_STORE
-    extension PullCheckoutGit {
-        static func fetchObjects(_ preview: PullDownload, cli: URL, run: (Process) throws -> Void) throws {
-            let local = Self(root: preview.root)
-            let refs = [preview.pull.head, preview.pull.base].filter { !local.hasCommit($0.sha) }.map {
-                "refs/heads/" + $0.ref
-            }
-            guard !refs.isEmpty else { return }
-            try GitHubGitTransport.withProcess(root: preview.root, repository: preview.repository, cli: cli) {
-                process, _, objects, endpoint in
-                process.environment?["GIT_OBJECT_DIRECTORY"] = objects
-                process.arguments?.append(
-                    contentsOf: [
-                        "-c", "fetch.fsckObjects=true", "fetch", "--no-write-fetch-head", "--no-recurse-submodules",
-                        "--no-auto-maintenance", "--no-tags", "--negotiation-tip=" + preview.currentHead, "--",
-                        endpoint,
-                    ] + refs)
-                try run(process)
-                guard process.terminationStatus == 0 else { throw PullCheckoutError.checkoutFetchFailed }
-            }
+extension PullCheckoutGit {
+    static func fetchObjects(_ preview: PullDownload, cli: URL, run: (Process) throws -> Void) throws {
+        let local = Self(root: preview.root)
+        let refs = [preview.pull.head, preview.pull.base].filter { !local.hasCommit($0.sha) }.map {
+            "refs/heads/" + $0.ref
+        }
+        guard !refs.isEmpty else { return }
+        try GitHubGitTransport.withProcess(root: preview.root, repository: preview.repository, cli: cli) {
+            process, _, objects, endpoint in
+            process.environment?["GIT_OBJECT_DIRECTORY"] = objects
+            process.arguments?.append(
+                contentsOf: [
+                    "-c", "fetch.fsckObjects=true", "fetch", "--no-write-fetch-head", "--no-recurse-submodules",
+                    "--no-auto-maintenance", "--no-tags", "--negotiation-tip=" + preview.currentHead, "--",
+                    endpoint,
+                ] + refs)
+            try run(process)
+            guard process.terminationStatus == 0 else { throw PullCheckoutError.checkoutFetchFailed }
         }
     }
-#endif
+}

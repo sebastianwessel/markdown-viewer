@@ -139,7 +139,6 @@
 "Hide Others" = "ほかを非表示";
 "Show All" = "すべてを表示";
 "Bring All to Front" = "すべてを手前に移動";
-"repository.requestAccess" = "近くのファイルを見るには「ファイル」→「フォルダを開く…」を選びます。";
 "toolbar.findMany" = "一致する項目が999件を超えています。検索語を追加して絞り込んでください。";
 "Services" = "サービス";
 "openRecent.authorize" = "このファイルを開き直すには「%@」を選んでください。";
@@ -150,3 +149,4 @@
 "Make Text Smaller" = "テキストを縮小";
 "Actual Size" = "実際のサイズ";
 "New Tab" = "新規タブ";
+"images.load" = "外部画像を読み込む";

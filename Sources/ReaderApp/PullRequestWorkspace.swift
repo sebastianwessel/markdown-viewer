@@ -426,17 +426,15 @@ final class PullRequestWorkspace: NSObject, NSSearchFieldDelegate, NSWindowDeleg
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                #if !APP_STORE
-                    // Only hand off initial read failures. Keep edits, drafts and writes in place.
-                    if action == .open, recovery != nil, !edited, input.stringValue.isEmpty,
-                        request == nil, let reason = error as? GitHubReviewError,
-                        PullRequestGuide.Issue(reason) != nil
-                    {
-                        issue = reason
-                        close()
-                        return
-                    }
-                #endif
+                // Only hand off initial read failures. Keep edits, drafts and writes in place.
+                if action == .open, recovery != nil, !edited, input.stringValue.isEmpty,
+                    request == nil, let reason = error as? GitHubReviewError,
+                    PullRequestGuide.Issue(reason) != nil
+                {
+                    issue = reason
+                    close()
+                    return
+                }
                 if !checkedOrigin {
                     if action != .create { clearRepository() }
                     entry.isHidden = true

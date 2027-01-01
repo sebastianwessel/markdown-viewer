@@ -105,161 +105,159 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertEqual(try check.suggestions(response), [file.id: detail])
     }
 
-    #if !APP_STORE
-        func testManualInclusionRechecksGitAndKeepsIgnoredFilesOutOfChat() async throws {
-            _ = NSApplication.shared
-            let context = try sample()
-            _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
-            let host = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
-                defer: false)
-            host.isReleasedWhenClosed = false
-            let sheet = AssistantProjectSearchSheet(
-                context: context, provider: .onDevice, reply: false, assess: nil
-            ) { _ in
-                XCTFail("An ignored file should not be included")
-                return true
-            }
-            defer {
-                sheet.close()
-                host.close()
-            }
-            sheet.present(on: host, focus: "ATLAS_TIMEOUT") {}
-            for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
-            let match = try XCTUnwrap(sheet.search?.matches.first { $0.id.lastPathComponent == "budget.md" })
-            sheet.selection = [match.id]
-            try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
-            XCTAssertTrue(match.current)
-            sheet.add()
-            for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(sheet.error, relatedString("filesChanged"))
-            XCTAssertTrue(sheet.window.sheetParent === host)
-            sheet.refresh()
-            while sheet.refreshing { await Task.yield() }
-            XCTAssertNil(sheet.error)
-            XCTAssertTrue(sheet.selection.isEmpty)
-            XCTAssertEqual(sheet.rows.matches.map { $0.id.lastPathComponent }, ["weather.md"])
+    func testManualInclusionRechecksGitAndKeepsIgnoredFilesOutOfChat() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .onDevice, reply: false, assess: nil
+        ) { _ in
+            XCTFail("An ignored file should not be included")
+            return true
         }
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: "ATLAS_TIMEOUT") {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let match = try XCTUnwrap(sheet.search?.matches.first { $0.id.lastPathComponent == "budget.md" })
+        sheet.selection = [match.id]
+        try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+        XCTAssertTrue(match.current)
+        sheet.add()
+        for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sheet.error, relatedString("filesChanged"))
+        XCTAssertTrue(sheet.window.sheetParent === host)
+        sheet.refresh()
+        while sheet.refreshing { await Task.yield() }
+        XCTAssertNil(sheet.error)
+        XCTAssertTrue(sheet.selection.isEmpty)
+        XCTAssertEqual(sheet.rows.matches.map { $0.id.lastPathComponent }, ["weather.md"])
+    }
 
-        func testGitInventoryRechecksIgnoredFilesBeforeSharing() async throws {
-            let context = try sample()
-            let git = GitInspection()
-            _ = try git.run(["init", "--quiet", "--template="], in: context.root)
-            try Data("weather.md\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
-            XCTAssertEqual(
-                try AssistantProjectSearch.scan(context, focus: nil).matches.map { $0.id.lastPathComponent },
-                ["budget.md"])
-            let search = try AssistantProjectSearch.scan(context, focus: nil)
-            let request = try AssistantProjectSearch.Check(search, local: false)
+    func testGitInventoryRechecksIgnoredFilesBeforeSharing() async throws {
+        let context = try sample()
+        let git = GitInspection()
+        _ = try git.run(["init", "--quiet", "--template="], in: context.root)
+        try Data("weather.md\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+        XCTAssertEqual(
+            try AssistantProjectSearch.scan(context, focus: nil).matches.map { $0.id.lastPathComponent },
+            ["budget.md"])
+        let search = try AssistantProjectSearch.scan(context, focus: nil)
+        let request = try AssistantProjectSearch.Check(search, local: false)
+        try await request.validate(in: context)
+        try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+        do {
             try await request.validate(in: context)
-            try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
-            do {
-                try await request.validate(in: context)
-                XCTFail("Sharing stale results after ignore rules changed")
-            } catch {}
-        }
+            XCTFail("Sharing stale results after ignore rules changed")
+        } catch {}
+    }
 
-        func testConnectedRelatedCheckUsesOnlyChosenExcerptsWithoutAnotherPrompt() async throws {
-            _ = NSApplication.shared
-            let context = try sample()
-            let chat = try XCTUnwrap(
-                ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
-            let window = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
-                defer: false)
-            window.isReleasedWhenClosed = false
-            defer {
-                chat.close()
-                window.close()
-            }
-            chat.relatedRoot = { context.root }
-            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
-            chat.services.availability = { .unavailable }
-            chat.services.discover = {
-                [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
-            }
-            chat.services.confirm = { _, _ in
-                XCTFail("Already connected")
-                return .cancel
-            }
-            var prompts = [String]()
-            chat.services.answer = { prompt, installation in
-                XCTAssertEqual(installation.provider, .codex)
-                prompts.append(prompt)
-                return "[]"
-            }
-            chat.present(in: window)
-            try await wait { chat.panel.ready }
-            chat.findRelated()
-            let sheet = try XCTUnwrap(chat.searchSheet)
-            try await wait { sheet.search != nil }
-            sheet.selection = [context.root.appendingPathComponent("ops/budget.md")]
-            let check = try XCTUnwrap(sheet.search?.checks(local: false, selection: sheet.selection).first)
-            XCTAssertTrue(prompts.isEmpty)
+    func testConnectedRelatedCheckUsesOnlyChosenExcerptsWithoutAnotherPrompt() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let chat = try XCTUnwrap(
+            ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
+        let window = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            chat.close()
+            window.close()
+        }
+        chat.relatedRoot = { context.root }
+        chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+        chat.services.availability = { .unavailable }
+        chat.services.discover = {
+            [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub"))]
+        }
+        chat.services.confirm = { _, _ in
+            XCTFail("Already connected")
+            return .cancel
+        }
+        var prompts = [String]()
+        chat.services.answer = { prompt, installation in
+            XCTAssertEqual(installation.provider, .codex)
+            prompts.append(prompt)
+            return "[]"
+        }
+        chat.present(in: window)
+        try await wait { chat.panel.ready }
+        chat.findRelated()
+        let sheet = try XCTUnwrap(chat.searchSheet)
+        try await wait { sheet.search != nil }
+        sheet.selection = [context.root.appendingPathComponent("ops/budget.md")]
+        let check = try XCTUnwrap(sheet.search?.checks(local: false, selection: sheet.selection).first)
+        XCTAssertTrue(prompts.isEmpty)
+        sheet.check()
+        try await wait { !sheet.checking }
+        XCTAssertEqual(prompts, [check.prompt])
+        XCTAssertNil(chat.project)
+    }
+
+    func testExternalExcerptCheckRequiresSeparateApprovalAndRevalidatesAfterConfirmation() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let chat = try XCTUnwrap(
+            ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
+        let window = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            chat.close()
+            window.close()
+        }
+        chat.relatedRoot = { context.root }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        chat.services.defaults = defaults
+        let permission = AssistantPermission(provider: .codex, defaults: defaults)
+        permission.mode = .always
+        chat.services.availability = { .unavailable }
+        chat.services.discover = {
+            [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/usr/bin/false"))]
+        }
+        var prompts = 0
+        let file = context.root.appendingPathComponent("ops/budget.md")
+        chat.services.confirm = { alert, _ in
+            XCTAssertFalse(alert.showsSuppressionButton)
+            XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
+            prompts += 1
+            if prompts == 1 { return .alertSecondButtonReturn }
+            do { try Data("new content".utf8).write(to: file) } catch { XCTFail("Fixture update failed") }
+            return .alertFirstButtonReturn
+        }
+        chat.services.answer = { _, _ in
+            XCTFail("Unapproved or stale request")
+            return "[]"
+        }
+        chat.present(in: window)
+        for _ in 0..<300 where !chat.panel.ready { try await Task.sleep(for: .milliseconds(10)) }
+        chat.findRelated()
+        let sheet = try XCTUnwrap(chat.searchSheet)
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        sheet.selection = [file]
+        for i in 1...2 {
             sheet.check()
-            try await wait { !sheet.checking }
-            XCTAssertEqual(prompts, [check.prompt])
-            XCTAssertNil(chat.project)
+            for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(prompts, i)
+            XCTAssertNil(sheet.reasons)
         }
-
-        func testExternalExcerptCheckRequiresSeparateApprovalAndRevalidatesAfterConfirmation() async throws {
-            _ = NSApplication.shared
-            let context = try sample()
-            let chat = try XCTUnwrap(
-                ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
-            let window = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
-                defer: false)
-            window.isReleasedWhenClosed = false
-            defer {
-                chat.close()
-                window.close()
-            }
-            chat.relatedRoot = { context.root }
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-            chat.services.defaults = defaults
-            let permission = AssistantPermission(provider: .codex, defaults: defaults)
-            permission.mode = .always
-            chat.services.availability = { .unavailable }
-            chat.services.discover = {
-                [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/usr/bin/false"))]
-            }
-            var prompts = 0
-            let file = context.root.appendingPathComponent("ops/budget.md")
-            chat.services.confirm = { alert, _ in
-                XCTAssertFalse(alert.showsSuppressionButton)
-                XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
-                prompts += 1
-                if prompts == 1 { return .alertSecondButtonReturn }
-                do { try Data("new content".utf8).write(to: file) } catch { XCTFail("Fixture update failed") }
-                return .alertFirstButtonReturn
-            }
-            chat.services.answer = { _, _ in
-                XCTFail("Unapproved or stale request")
-                return "[]"
-            }
-            chat.present(in: window)
-            for _ in 0..<300 where !chat.panel.ready { try await Task.sleep(for: .milliseconds(10)) }
-            chat.findRelated()
-            let sheet = try XCTUnwrap(chat.searchSheet)
-            for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
-            sheet.selection = [file]
-            for i in 1...2 {
-                sheet.check()
-                for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
-                XCTAssertEqual(prompts, i)
-                XCTAssertNil(sheet.reasons)
-            }
-            XCTAssertNotNil(sheet.error)
-            sheet.add()
-            for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(sheet.error, relatedString("filesChanged"))
-            XCTAssertNil(chat.project)
-            permission.mode = .never
-            XCTAssertFalse(sheet.window.isVisible && sheet.window.sheetParent != nil)
-        }
-    #endif
+        XCTAssertNotNil(sheet.error)
+        sheet.add()
+        for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sheet.error, relatedString("filesChanged"))
+        XCTAssertNil(chat.project)
+        permission.mode = .never
+        XCTAssertFalse(sheet.window.isVisible && sheet.window.sheetParent != nil)
+    }
 
     func testLocalChecksCoverEveryChosenFileAndRevalidateEarlierBatches() async throws {
         _ = NSApplication.shared
@@ -342,9 +340,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         chat.relatedRoot = { context.root }
         chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         var calls = 0
         chat.services.localAnswer = { _ in
             calls += 1
@@ -515,18 +511,16 @@ final class AssistantProjectSearchTests: XCTestCase {
             (AppleAssistant.Failure.busy, AppleAssistant.Failure.busy.message),
             (AppleAssistant.Failure.context, AppleAssistant.Failure.context.message),
         ]
-        #if !APP_STORE
-            cases += [
-                (AssistantRunner.Failure.signIn, assistantString("setup.signIn")),
-                (AssistantRunner.Failure.timeout, assistantString("response.timeout")),
-                (AssistantRunner.Failure.unsupportedModel, assistantString("model.rejected")),
-                (
-                    AssistantRunner.Failure.usageLimit,
-                    assistantString("Usage limit reached. Try later or choose another assistant.")
-                ),
-                (AssistantRunner.Failure.process, relatedString("assessmentFailed")),
-            ]
-        #endif
+        cases += [
+            (AssistantRunner.Failure.signIn, assistantString("setup.signIn")),
+            (AssistantRunner.Failure.timeout, assistantString("response.timeout")),
+            (AssistantRunner.Failure.unsupportedModel, assistantString("model.rejected")),
+            (
+                AssistantRunner.Failure.usageLimit,
+                assistantString("Usage limit reached. Try later or choose another assistant.")
+            ),
+            (AssistantRunner.Failure.process, relatedString("assessmentFailed")),
+        ]
         cases.append((CocoaError(.fileReadCorruptFile), relatedString("assessmentFailed")))
         var failure: Error = CancellationError()
         let sheet = AssistantProjectSearchSheet(
@@ -618,9 +612,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         chat.relatedRoot = { context.root }
         chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         var calls = 0
         chat.services.localAnswer = { prompt in
             calls += 1
@@ -683,9 +675,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         chat.relatedRoot = { root }
         chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [] }
-        #endif
+        chat.services.discover = { [] }
         var sent = [String]()
         chat.services.localAnswer = { prompt in
             sent.append(prompt)

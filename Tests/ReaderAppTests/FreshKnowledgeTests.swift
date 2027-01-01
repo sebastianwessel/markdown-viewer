@@ -170,190 +170,188 @@ final class FreshKnowledgeTests: XCTestCase {
     }
 }
 
-#if !APP_STORE
-    extension FreshKnowledgeTests {
-        func testFreshCodex() async throws {
-            let env = ProcessInfo.processInfo.environment
-            try XCTSkipUnless(env["MD_FRESH_CODEX"] == "1" && CGSessionCopyCurrentDictionary() != nil)
-            _ = NSApplication.shared
-            let library =
-                env["MD_FRESH_TRANSFER"] == "1" ? "transfer" : env["MD_FRESH_BLIND"] == "1" ? "blind" : "fresh"
-            let ids = env["MD_FRESH_IDS"]?.split(separator: ",").map(String.init)
-            var count = 0
-            try await fixtures(library) { sample in
-                guard ids?.contains(sample.id) != false else { return }
-                try await measure(sample)
-                count += 1
-            }
-            XCTAssertGreaterThan(count, 0)
+extension FreshKnowledgeTests {
+    func testFreshCodex() async throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["MD_FRESH_CODEX"] == "1" && CGSessionCopyCurrentDictionary() != nil)
+        _ = NSApplication.shared
+        let library =
+            env["MD_FRESH_TRANSFER"] == "1" ? "transfer" : env["MD_FRESH_BLIND"] == "1" ? "blind" : "fresh"
+        let ids = env["MD_FRESH_IDS"]?.split(separator: ",").map(String.init)
+        var count = 0
+        try await fixtures(library) { sample in
+            guard ids?.contains(sample.id) != false else { return }
+            try await measure(sample)
+            count += 1
         }
-        private func elapsed(_ start: ContinuousClock.Instant) -> Int {
-            let time = start.duration(to: .now).components
-            return Int(time.seconds * 1000 + time.attoseconds / 1_000_000_000_000_000)
-        }
+        XCTAssertGreaterThan(count, 0)
+    }
+    private func elapsed(_ start: ContinuousClock.Instant) -> Int {
+        let time = start.duration(to: .now).components
+        return Int(time.seconds * 1000 + time.attoseconds / 1_000_000_000_000_000)
+    }
 
-        private func descendants(_ view: NSView) -> [NSView] {
-            [view] + view.subviews.flatMap(descendants)
-        }
+    private func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(descendants)
+    }
 
-        private func waitFor(seconds: Int = 30, _ ready: () -> Bool) async throws {
-            let start = ContinuousClock.now
-            while !ready() {
-                guard start.duration(to: .now) < .seconds(seconds) else { throw CocoaError(.userCancelled) }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-        }
-
-        private func measure(_ sample: Sample) async throws {
-            let folder = sample.root
-            let file = sample.file
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let options = LiveCodex.options
-            guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
-            let model = AssistantModel.external(.codex)
-            defaults.set(model.preference, forKey: AssistantModel.defaultKey)
-            let owner = try ReaderWindow(root: folder, document: file)
-            defer { owner.close() }
-            let controller = owner.relatedPassages
-            controller.chatServices.defaults = defaults
-            controller.chatServices.availability = { .available }
-            controller.chatServices.discover = {
-                AssistantInstallation.discover().filter { $0.provider == .codex }
-            }
-
-            var expected = ""
-            var shared = ""
-            var permittedPrompt = ""
-            var modelMS = 0
-            var approved = false
-            var called = false
-            controller.chatServices.confirm = { [weak controller] alert, _ in
-                guard !approved, !called, alert.messageText.contains("OpenAI"),
-                    alert.informativeText.contains(LiveCodex.model),
-                    alert.buttons.first?.title == assistantString("Send Once"),
-                    let assistant = controller?.chat?.assistant, let project = assistant.project,
-                    project.excerptsOnly, project.current,
-                    project.files.allSatisfy({ sample.originals[$0.url] != nil }),
-                    project.source.utf8.elementsEqual(expected.utf8),
-                    assistant.sharedContent.utf8.elementsEqual(shared.utf8)
-                else {
-                    XCTFail("Unexpected scope, provider or confirmation count")
-                    return .alertSecondButtonReturn
-                }
-                approved = true
-                return .alertFirstButtonReturn
-            }
-            controller.chatServices.localAnswer = { _ in
-                XCTFail("Unexpected on-device reasoning")
-                throw CancellationError()
-            }
-            let run = controller.chatServices.answer
-            controller.chatServices.answer = { prompt, installation in
-                guard approved, !called, LiveCodex.permits(installation),
-                    prompt.utf8.elementsEqual(permittedPrompt.utf8),
-                    prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: true))
-                else {
-                    XCTFail("Unexpected provider, model or prompt scope")
-                    throw CancellationError()
-                }
-                called = true
-                let start = ContinuousClock.now
-                defer { modelMS = self.elapsed(start) }
-                do {
-                    return try await run(prompt, installation)
-                } catch let failure as AssistantRunner.Failure {
-                    // Only the app's fixed error category. Never log CLI diagnostics.
-                    XCTFail("Provider failure \(failure)")
-                    throw failure
-                }
-            }
-
-            let window = try XCTUnwrap(owner.window)
-            window.setFrameAutosaveName("")
-            window.setContentSize(NSSize(width: 1490, height: 820))
-            owner.showWindow(nil)
-            window.contentView?.layoutSubtreeIfNeeded()
-            let reader = owner.reader
-            let text = reader.textView.string
-            let range = NSRange(try XCTUnwrap(text.range(of: sample.question)), in: text)
-            reader.textView.setSelectedRange(range)
-            reader.revealRange(range)
-            XCTAssertTrue(window.makeFirstResponder(reader.textView))
-            reader.finishSelection()
-            // This benchmark inspects the suggested excerpts before authorizing a request.
-            let start = ContinuousClock.now
-            try toggleExplore(owner)
-            let list = try XCTUnwrap(controller.list)
-            func button(_ key: String) throws -> NSButton {
-                let name = passageString(key)
-                return try XCTUnwrap(
-                    descendants(list.view).compactMap { $0 as? NSButton }.first {
-                        $0.title == name || $0.toolTip == name
-                    })
-            }
-            let refresh = try button("refresh")
-            try await waitFor { refresh.isEnabled }
-
-            let searchMS = elapsed(start)
-            try await waitFor { controller.chat?.assistant.panel.ready == true && list.explainTitle != nil }
-            let pin = try XCTUnwrap(list.rows.first)
-            guard pin.quote.utf8.elementsEqual(sample.question.utf8), pin.url == sample.file else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            let rows = [pin] + list.selected.sorted().map { list.rows[$0] }
-            let addresses = try rows.map { row in
-                guard sample.originals[row.url] == row.bytes else { throw CocoaError(.fileReadNoPermission) }
-                return try sample.address(row.url, row.range)
-            }
-            let scope = try XCTUnwrap(
-                AssistantProject(passages: rows.map { AssistantPassage(url: $0.url, bytes: $0.bytes, range: $0.range) })
-            )
-            expected = scope.source
-            var permitted = AssistantConversation(markdown: nil, diff: nil, selection: nil)
-            permitted.setContext(expected, for: .project)
-            permittedPrompt = permitted.prompt(
-                passageString(rows.count == 1 ? "explainPin" : "explainPassages"), scope: .project, provider: model,
-                explainPassages: true, exploring: true)
-            shared = [
-                passageString(rows.count == 1 ? "explainPin" : "explainPassages"), assistantString("Selected files"),
-                expected,
-            ].joined(separator: "\n\n")
-            let chat = try XCTUnwrap(controller.chat)
-            let panel = chat.assistant.panel
-            let primary = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
-            guard !primary.isHiddenOrHasHiddenAncestor, primary.isEnabled,
-                chat.assistant.explorationProvider == .external(.codex),
-                primary.title == passageString(list.selected.isEmpty ? "explainPin" : "explainPassages")
-            else { throw CocoaError(.fileReadNoPermission) }
-            XCTAssertFalse(called || approved || chat.hasConversation)
-            primary.performClick(nil)
-            try await waitFor(seconds: 140) { panel.ready }
-
-            let totalMS = elapsed(start)
-            XCTAssertTrue(called && approved)
-            let turn = try XCTUnwrap(
-                chat.assistant.lastExplorationTurn,
-                "No verified answer for \(sample.id) after \(modelMS) ms of provider time. Checked \(addresses.dropFirst())."
-            )
-            let project = try XCTUnwrap(chat.assistant.project)
-            var citations = [String]()
-            for item in turn.evidence {
-                let (url, range) = try XCTUnwrap(project.resolve(item))
-                let source = String(decoding: try XCTUnwrap(sample.originals[url]), as: UTF8.self)
-                let span = try XCTUnwrap(Range(range, in: source))
-                XCTAssertEqual(String(source[span]), item.quote)
-                citations.append(try sample.address(url, range))
-            }
-            let record: [String: Any] = [
-                "providerModel": LiveCodex.model, "id": sample.id, "language": AssistantLanguage.name,
-                "checked": Array(addresses.dropFirst()),
-                "sources": citations, "answer": turn.answer, "search": searchMS, "model": modelMS, "total": totalMS,
-            ]
-            let data = try JSONSerialization.data(
-                withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes])
-            try FileHandle.standardOutput.write(contentsOf: Data("Live ".utf8) + data + Data([10]))
+    private func waitFor(seconds: Int = 30, _ ready: () -> Bool) async throws {
+        let start = ContinuousClock.now
+        while !ready() {
+            guard start.duration(to: .now) < .seconds(seconds) else { throw CocoaError(.userCancelled) }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
-#endif
+
+    private func measure(_ sample: Sample) async throws {
+        let folder = sample.root
+        let file = sample.file
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let options = LiveCodex.options
+        guard options.save(for: .codex, defaults: defaults) else { throw CocoaError(.userCancelled) }
+        let model = AssistantModel.external(.codex)
+        defaults.set(model.preference, forKey: AssistantModel.defaultKey)
+        let owner = try ReaderWindow(root: folder, document: file)
+        defer { owner.close() }
+        let controller = owner.relatedPassages
+        controller.chatServices.defaults = defaults
+        controller.chatServices.availability = { .available }
+        controller.chatServices.discover = {
+            AssistantInstallation.discover().filter { $0.provider == .codex }
+        }
+
+        var expected = ""
+        var shared = ""
+        var permittedPrompt = ""
+        var modelMS = 0
+        var approved = false
+        var called = false
+        controller.chatServices.confirm = { [weak controller] alert, _ in
+            guard !approved, !called, alert.messageText.contains("OpenAI"),
+                alert.informativeText.contains(LiveCodex.model),
+                alert.buttons.first?.title == assistantString("Send Once"),
+                let assistant = controller?.chat?.assistant, let project = assistant.project,
+                project.excerptsOnly, project.current,
+                project.files.allSatisfy({ sample.originals[$0.url] != nil }),
+                project.source.utf8.elementsEqual(expected.utf8),
+                assistant.sharedContent.utf8.elementsEqual(shared.utf8)
+            else {
+                XCTFail("Unexpected scope, provider or confirmation count")
+                return .alertSecondButtonReturn
+            }
+            approved = true
+            return .alertFirstButtonReturn
+        }
+        controller.chatServices.localAnswer = { _ in
+            XCTFail("Unexpected on-device reasoning")
+            throw CancellationError()
+        }
+        let run = controller.chatServices.answer
+        controller.chatServices.answer = { prompt, installation in
+            guard approved, !called, LiveCodex.permits(installation),
+                prompt.utf8.elementsEqual(permittedPrompt.utf8),
+                prompt.hasSuffix(LiveCodex.exploreSuffix(expected, explaining: true))
+            else {
+                XCTFail("Unexpected provider, model or prompt scope")
+                throw CancellationError()
+            }
+            called = true
+            let start = ContinuousClock.now
+            defer { modelMS = self.elapsed(start) }
+            do {
+                return try await run(prompt, installation)
+            } catch let failure as AssistantRunner.Failure {
+                // Only the app's fixed error category. Never log CLI diagnostics.
+                XCTFail("Provider failure \(failure)")
+                throw failure
+            }
+        }
+
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1490, height: 820))
+        owner.showWindow(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let reader = owner.reader
+        let text = reader.textView.string
+        let range = NSRange(try XCTUnwrap(text.range(of: sample.question)), in: text)
+        reader.textView.setSelectedRange(range)
+        reader.revealRange(range)
+        XCTAssertTrue(window.makeFirstResponder(reader.textView))
+        reader.finishSelection()
+        // This benchmark inspects the suggested excerpts before authorizing a request.
+        let start = ContinuousClock.now
+        try toggleExplore(owner)
+        let list = try XCTUnwrap(controller.list)
+        func button(_ key: String) throws -> NSButton {
+            let name = passageString(key)
+            return try XCTUnwrap(
+                descendants(list.view).compactMap { $0 as? NSButton }.first {
+                    $0.title == name || $0.toolTip == name
+                })
+        }
+        let refresh = try button("refresh")
+        try await waitFor { refresh.isEnabled }
+
+        let searchMS = elapsed(start)
+        try await waitFor { controller.chat?.assistant.panel.ready == true && list.explainTitle != nil }
+        let pin = try XCTUnwrap(list.rows.first)
+        guard pin.quote.utf8.elementsEqual(sample.question.utf8), pin.url == sample.file else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let rows = [pin] + list.selected.sorted().map { list.rows[$0] }
+        let addresses = try rows.map { row in
+            guard sample.originals[row.url] == row.bytes else { throw CocoaError(.fileReadNoPermission) }
+            return try sample.address(row.url, row.range)
+        }
+        let scope = try XCTUnwrap(
+            AssistantProject(passages: rows.map { AssistantPassage(url: $0.url, bytes: $0.bytes, range: $0.range) })
+        )
+        expected = scope.source
+        var permitted = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+        permitted.setContext(expected, for: .project)
+        permittedPrompt = permitted.prompt(
+            passageString(rows.count == 1 ? "explainPin" : "explainPassages"), scope: .project, provider: model,
+            explainPassages: true, exploring: true)
+        shared = [
+            passageString(rows.count == 1 ? "explainPin" : "explainPassages"), assistantString("Selected files"),
+            expected,
+        ].joined(separator: "\n\n")
+        let chat = try XCTUnwrap(controller.chat)
+        let panel = chat.assistant.panel
+        let primary = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
+        guard !primary.isHiddenOrHasHiddenAncestor, primary.isEnabled,
+            chat.assistant.explorationProvider == .external(.codex),
+            primary.title == passageString(list.selected.isEmpty ? "explainPin" : "explainPassages")
+        else { throw CocoaError(.fileReadNoPermission) }
+        XCTAssertFalse(called || approved || chat.hasConversation)
+        primary.performClick(nil)
+        try await waitFor(seconds: 140) { panel.ready }
+
+        let totalMS = elapsed(start)
+        XCTAssertTrue(called && approved)
+        let turn = try XCTUnwrap(
+            chat.assistant.lastExplorationTurn,
+            "No verified answer for \(sample.id) after \(modelMS) ms of provider time. Checked \(addresses.dropFirst())."
+        )
+        let project = try XCTUnwrap(chat.assistant.project)
+        var citations = [String]()
+        for item in turn.evidence {
+            let (url, range) = try XCTUnwrap(project.resolve(item))
+            let source = String(decoding: try XCTUnwrap(sample.originals[url]), as: UTF8.self)
+            let span = try XCTUnwrap(Range(range, in: source))
+            XCTAssertEqual(String(source[span]), item.quote)
+            citations.append(try sample.address(url, range))
+        }
+        let record: [String: Any] = [
+            "providerModel": LiveCodex.model, "id": sample.id, "language": AssistantLanguage.name,
+            "checked": Array(addresses.dropFirst()),
+            "sources": citations, "answer": turn.answer, "search": searchMS, "model": modelMS, "total": totalMS,
+        ]
+        let data = try JSONSerialization.data(
+            withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes])
+        try FileHandle.standardOutput.write(contentsOf: Data("Live ".utf8) + data + Data([10]))
+    }
+}

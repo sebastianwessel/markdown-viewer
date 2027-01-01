@@ -36,6 +36,40 @@ final class PassageAnswerTests: XCTestCase {
         }
     }
 
+    func testOnlyStandaloneAbstentionIsRecognized() throws {
+        let project = try excerpts()
+        let marker = PassageAnswer.abstention
+        XCTAssertTrue(PassageAnswer.instructions.contains(marker))
+        XCTAssertTrue(PassageAnswer.isAbstention(" \n\t" + marker + "\r\n"))
+        XCTAssertNil(PassageAnswer(marker, project: project))
+        for reply in [
+            "", "I don't know.", marker + " Claims.", "Claims.\n" + marker, marker + "\n" + marker,
+            marker + " [[cite:@2]]", "`" + marker + "`", "Wait 100 days. [[cite:@3]]\n" + marker,
+        ] {
+            XCTAssertFalse(PassageAnswer.isAbstention(reply), reply)
+            XCTAssertNil(PassageAnswer(reply, project: project), reply)
+        }
+    }
+
+    func testExplicitGapRetainsOnlyIndependentCitedPoints() throws {
+        let project = try excerpts()
+        let marker = PassageAnswer.abstention
+        let reply = """
+            Collect in 15 days. The fee is unspecified. [[cite:@3]]
+            \(marker)
+            Wait 40 days. [[cite:@3]]
+            Monday. [[cite:@2]]
+            """
+        XCTAssertFalse(PassageAnswer.isAbstention(reply))
+        let answer = try XCTUnwrap(PassageAnswer(reply, project: project))
+        XCTAssertTrue(answer.partial)
+        XCTAssertEqual(answer.text, "Collect in 15 days. The fee is unspecified. [1]\nMonday. [2]")
+        XCTAssertEqual(answer.evidence.map(\.sourceRange), [project.files[2].range, project.files[1].range])
+        for reference in answer.evidence {
+            XCTAssertEqual((answer.text as NSString).substring(with: reference.markerRange), "[\(reference.number)]")
+        }
+    }
+
     func testInvalidPointsCannotBorrowEvidenceOrInjectReferences() throws {
         let project = try excerpts()
         for line in [
@@ -80,6 +114,49 @@ final class PassageAnswerTests: XCTestCase {
             String(repeating: "A", count: $0 + 1) + " [[cite:@1]]"
         }
         XCTAssertNil(PassageAnswer(lines.joined(separator: "\n"), project: project))
+    }
+
+    func testAbstentionIsLocalAndScopedToTheCurrentExploreSnapshot() throws {
+        let project = try excerpts()
+        let model = AssistantModel.external(.codex)
+        var chat = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+        chat.setContext(project.source, for: .project)
+        func ask(_ answer: String, explain: Bool = false) -> AssistantConversation.Turn? {
+            chat.append(
+                question: "Who collects the order?", answer: answer, scope: .project, provider: model,
+                project: project, exploring: true, requireCheckedEvidence: explain)
+        }
+        let marker = PassageAnswer.abstention
+        XCTAssertNil(ask("Anyone. " + marker))
+        XCTAssertNil(ask("Anyone."))
+        XCTAssertNil(ask(marker + " Collect in 15 days. [[cite:@3|Collect in 15 days.]]"))
+        for explain in [true, false] {
+            let turn = try XCTUnwrap(ask(marker, explain: explain))
+            XCTAssertEqual(turn.answer, assistantString("evidence.unknown"))
+            XCTAssertTrue(turn.evidence.isEmpty)
+            XCTAssertNil(turn.passageCoverage)
+        }
+        XCTAssertEqual(ask("Collect in 15 days. [[cite:@3]]")?.evidence.first?.quote, "Collect in 15 days.")
+        try Data("Replaced".utf8).write(to: project.files[0].url)
+        XCTAssertNil(ask(marker))
+    }
+
+    func testLocalExplanationCanAnswerASelectedQuestionWithOnlyItsSupportingSource() throws {
+        let project = try excerpts()
+        var chat = AssistantConversation(markdown: nil, diff: nil, selection: nil)
+        chat.setContext(project.source, for: .project)
+        let turn = AssistantTurn(
+            question: "Explain", provider: .onDevice, scope: .project, project: project, replying: nil,
+            analyzing: false, focused: nil, exploring: true, requireCheckedEvidence: true)
+        let context = try XCTUnwrap(AssistantEvidenceContext(turn: turn, conversation: chat))
+        func record(source: Int) throws -> AssistantTurn.Result? {
+            let response = try context.render(
+                .init(points: [.init(detail: "When is pickup?", sources: [source], answer: "Pickup is Monday.")]))
+            return try turn.record(response.text, in: &chat, coverage: response.coverage)
+        }
+        XCTAssertNil(try record(source: 1))
+        XCTAssertNotNil(try record(source: 2))
+        XCTAssertEqual(chat.turns(scope: .project, provider: .onDevice).last?.evidence.map(\.quote), ["受付は **月曜日**。"])
     }
 
     func testExplanationRequiresCheckedSourceAndKeepsPartialNotice() throws {

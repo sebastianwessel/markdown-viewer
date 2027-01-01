@@ -14,10 +14,8 @@ final class IntegratedEditingTests: XCTestCase {
         let folder = root.appendingPathComponent("docs", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        #if !APP_STORE
-            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
-            _ = try GitInspection().run(["remote", "add", "origin", "git@github.com:editor/docs.git"], in: root)
-        #endif
+        _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+        _ = try GitInspection().run(["remote", "add", "origin", "git@github.com:editor/docs.git"], in: root)
         let file = folder.appendingPathComponent("Rollback.md")
         let reader = try ReaderWindow(root: root)
         defer { reader.close() }
@@ -35,12 +33,10 @@ final class IntegratedEditingTests: XCTestCase {
         }
         XCTAssertTrue(saved)
         XCTAssertEqual(reader.documentURL, file)
-        #if !APP_STORE
-            for _ in 0..<150 where !reader.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
-            XCTAssertTrue(reader.canReviewGitHub)
-        #endif
+        for _ in 0..<150 where !reader.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(reader.canReviewGitHub)
         reader.proposeDocument(nil)
-        let expected = ReaderDistribution.current.supportsExternalTools ? [file] : []
+        let expected = [file]
         XCTAssertEqual(proposed, expected)
         writer.editor.insertText(" plan", replacementRange: writer.editor.selectedRange())
         reader.proposeDocument(nil)
@@ -86,7 +82,7 @@ final class IntegratedEditingTests: XCTestCase {
         let initialItems = toolbar.items.map(\.itemIdentifier)
         var modes = try modes(in: reader)
         let action = try XCTUnwrap(modes.action)
-        XCTAssertEqual(modes.segmentCount, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.segmentCount, 3)
         XCTAssertEqual(modes.selectedSegment, 0)
         XCTAssertTrue(modes.isEnabled(forSegment: 1))
         let text = reader.reader.textView

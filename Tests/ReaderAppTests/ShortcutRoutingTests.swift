@@ -190,48 +190,46 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(reader.activeAssistant?.sharedContent).contains("Friday"))
     }
 
-    #if !APP_STORE
-        func testSavedSharingPermissionNeverSendsShortcutDraft() async throws {
-            let controller = try reader()
-            defer { controller.close() }
-            let host = try XCTUnwrap(controller.window)
-            let previous = ReaderShortcutRouter.handle
-            defer { ReaderShortcutRouter.handle = previous }
-            ReaderShortcutRouter.handle = { Application.routeShortcut($0, in: host) }
-            _ = try await AskAboutDocumentIntent().perform()
-            let chat = try XCTUnwrap(controller.activeAssistant)
-            let panel = chat.panel
-            let suite = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            chat.services.defaults = defaults
-            AssistantPermission(provider: .codex, defaults: defaults).mode = .always
-            chat.services.availability = { .unsupported }
-            chat.services.discover = {
-                [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))]
-            }
-            chat.services.answer = { _, _ in
-                XCTFail("Shortcuts must never send a draft")
-                return ""
-            }
-            for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
-            chat.rescan()
-            for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
-            panel.providers.selectItem(withTitle: "Codex")
-            XCTAssertTrue(
-                NSApp.sendAction(
-                    try XCTUnwrap(panel.providers.action), to: panel.providers.target, from: panel.providers))
-            XCTAssertEqual(panel.providers.titleOfSelectedItem, "Codex")
-            let ask = AskAboutDocumentIntent()
-            ask.question = "  When is release day?  "
-            _ = try await ask.perform()
-            await Task.yield()
-            XCTAssertTrue(panel.submit.isEnabled)
-            XCTAssertTrue(panel.question.isEditable)
-            XCTAssertTrue(panel.transcript.textView.string.isEmpty)
-            XCTAssertEqual(panel.question.string, "When is release day?")
+    func testSavedSharingPermissionNeverSendsShortcutDraft() async throws {
+        let controller = try reader()
+        defer { controller.close() }
+        let host = try XCTUnwrap(controller.window)
+        let previous = ReaderShortcutRouter.handle
+        defer { ReaderShortcutRouter.handle = previous }
+        ReaderShortcutRouter.handle = { Application.routeShortcut($0, in: host) }
+        _ = try await AskAboutDocumentIntent().perform()
+        let chat = try XCTUnwrap(controller.activeAssistant)
+        let panel = chat.panel
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        chat.services.defaults = defaults
+        AssistantPermission(provider: .codex, defaults: defaults).mode = .always
+        chat.services.availability = { .unsupported }
+        chat.services.discover = {
+            [AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))]
         }
-    #endif
+        chat.services.answer = { _, _ in
+            XCTFail("Shortcuts must never send a draft")
+            return ""
+        }
+        for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
+        chat.rescan()
+        for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
+        panel.providers.selectItem(withTitle: "Codex")
+        XCTAssertTrue(
+            NSApp.sendAction(
+                try XCTUnwrap(panel.providers.action), to: panel.providers.target, from: panel.providers))
+        XCTAssertEqual(panel.providers.titleOfSelectedItem, "Codex")
+        let ask = AskAboutDocumentIntent()
+        ask.question = "  When is release day?  "
+        _ = try await ask.perform()
+        await Task.yield()
+        XCTAssertTrue(panel.submit.isEnabled)
+        XCTAssertTrue(panel.question.isEditable)
+        XCTAssertTrue(panel.transcript.textView.string.isEmpty)
+        XCTAssertEqual(panel.question.string, "When is release day?")
+    }
 
     func testFloatingChatUsesParentAndSummaryStaysADraft() throws {
         let controller = try reader(width: 640)

@@ -131,7 +131,7 @@ Explore now uses [local discovery and optional reasoning](verification.md#explor
 
 [Explore context and navigation](verification.md#explore-context-and-navigation) covers local ranking, source visits, checked passages and stricter evidence checks. Keep the independent library as regression material.
 
-**Open · Evidence quality.** Check more folders where multiple passages matter for a single decision. Keep measuring unrelated inclusions, especially overlapping operational instructions. The Terra follow-up passed after a correction. Repeat with separately authorized Claude Code material. Check native-speaker interpretation, VoiceOver, the unlocked window chrome and the sandboxed build.
+**Open · Evidence quality.** Check more folders where multiple passages matter for a single decision. Keep measuring unrelated inclusions, especially overlapping operational instructions. The Terra follow-up passed after a correction. Repeat with separately authorized Claude Code material. Check native-speaker interpretation, VoiceOver, the unlocked window chrome and operation without installed assistants.
 
 The [refactor plan](assistant-refactor.md) tracks default local preparation with opt-out, citations and reduced context. [Verification](verification.md#local-review-and-focused-questions) separates live Apple results from simulated provider transport. Measure multilingual answer quality, energy use and missed exceptions on independent documents before expanding automatic retrieval. Compare provider token counts only with permission to share the evaluation material.
 
@@ -151,14 +151,14 @@ See [verification](verification.md) for completed checks and their limitations. 
 - [x] Exercise marked text, coordinated replacement, conflict recovery and large-file fallback.
 - [ ] Repeat [interaction checks](native-review.md) with a physical keyboard and an input method. Cover iCloud conflicts, divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
 - [x] Open a folder with a fresh sandbox grant, verify the local SVG and Mermaid diagram, save a byte-identical copy with Save As and recheck both images.
-- [ ] When testing the optional Store edition, verify first Documents permission and Finder Space with its signed extension on a clean installation.
+- [ ] Verify Documents access and Finder Space with the notarized app on a clean installation.
 
 ## Version 0.4.0 release checks
 
 - [x] [Verify packaging and updater behavior](verification.md#version-040-test-installation) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
 - [x] Test a Homebrew installation, upgrade and clean reinstall with the published previous version and a local candidate. Test both public download routes against fixtures.
 - [ ] After merge, check Pages. Use **Test release** with **Unsigned** on main for a rehearsal without publishing. Verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
-- [ ] If switching to Developer ID distribution, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
+- [ ] When membership is available, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
 - [ ] After the maintainer runs **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
 
 ## Getting started and model choices

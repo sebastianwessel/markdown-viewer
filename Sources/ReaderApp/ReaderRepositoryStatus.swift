@@ -41,7 +41,6 @@ final class ReaderRepositoryStatus: ObservableObject {
     }
 
     static func repository(containing file: URL?, folder: URL? = nil, snapshot: URL? = nil) -> URL? {
-        guard ReaderDistribution.current.supportsExternalTools else { return nil }
         if let snapshot {
             return GitInspection.root(containing: snapshot)?.path == snapshot.path ? snapshot : nil
         }

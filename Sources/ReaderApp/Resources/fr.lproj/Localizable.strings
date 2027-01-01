@@ -139,7 +139,6 @@
 "Hide Others" = "Masquer les autres";
 "Show All" = "Tout afficher";
 "Bring All to Front" = "Tout ramener au premier plan";
-"repository.requestAccess" = "Choisissez Fichier → Ouvrir un dossier… pour parcourir les fichiers voisins.";
 "toolbar.findMany" = "Plus de 999 résultats. Précisez votre recherche.";
 "Services" = "Services";
 "openRecent.authorize" = "Sélectionnez « %@ » pour rouvrir ce fichier.";
@@ -150,3 +149,4 @@
 "Make Text Smaller" = "Réduire le texte";
 "Actual Size" = "Taille réelle";
 "New Tab" = "Nouvel onglet";
+"images.load" = "Charger les images distantes";

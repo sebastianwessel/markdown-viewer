@@ -141,7 +141,6 @@
 "Hide Others" = "Andere ausblenden";
 "Show All" = "Alle einblenden";
 "Bring All to Front" = "Alle nach vorne bringen";
-"repository.requestAccess" = "Wähle „Ablage → Ordner öffnen…“, um alle Dateien im Ordner zu sehen.";
 "toolbar.findMany" = "Über 999 Treffer. Gib weiteren Text ein, um die Suche einzugrenzen.";
 "Services" = "Dienste";
 "openRecent.authorize" = "Wähle „%@“ aus, um die Datei erneut zu öffnen.";
@@ -152,3 +151,4 @@
 "Make Text Smaller" = "Text verkleinern";
 "Actual Size" = "Originalgröße";
 "New Tab" = "Neuer Tab";
+"images.load" = "Externe Bilder laden";

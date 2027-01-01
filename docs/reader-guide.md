@@ -2,7 +2,7 @@
 
 Press **Space** in Finder to preview a Markdown file. In Markdown Viewer, press **⌘O** to open one page or its folder. Choose the folder if you want to search across files, check related instructions or collect comments across pages.
 
-This guide describes [0.5.1](releases/v0.5.1.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
+This guide describes [0.5.2](releases/v0.5.2.md). Check **Markdown Viewer → About Markdown Viewer** for your installed version and [GitHub Releases](https://github.com/sebastianwessel/markdown-viewer/releases) for the latest download. If you’re upgrading, [check what lasts when you quit](#what-lasts-when-you-quit).
 
 ## Contents
 
@@ -16,7 +16,7 @@ This guide describes [0.5.1](releases/v0.5.1.md). Check **Markdown Viewer → Ab
 
 ## Install Markdown Viewer
 
-Markdown Viewer 0.5.1 requires an Apple silicon Mac running macOS 26 or later.
+Markdown Viewer 0.5.2 requires an Apple silicon Mac running macOS 26 or later.
 
 **Unsigned — Apple has not verified this app.** On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew install the same locally signed app. It has no Apple Developer ID signature or Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher.
 
@@ -68,13 +68,15 @@ Settings, recent locations and folder permissions can survive a restart. The app
 
 ### Optional tools
 
-In the GitHub or Homebrew edition, choose **Optional Setup…** in Getting Started or **Markdown Viewer → Settings… → Tools** (⌘,). Reading, writing and private notes need none of these tools.
+Choose **Optional Setup…** in Getting Started or **Markdown Viewer → Settings… → Tools** (⌘,). Reading, writing and private notes need none of these tools.
 
 - **Git** enables the history of a local checkout. If missing, use the [Apple Command Line Tools instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/). Choose **Check Git** to verify the version.
 - **GitHub CLI** lets you review pull requests and publish changes with Git. [Sign in to GitHub.com](https://cli.github.com/manual/gh_auth_login) with the account you use for the project. Each repository still has its own permissions.
 - **Codex CLI** and **Claude Code CLI** let you ask an external assistant. Follow the [Codex](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup) setup guide. Use **Settings → Assistant** to choose what you share.
 
-**On This Mac** uses Apple Intelligence without a separate account. It’s the only assistant in the sandboxed test edition. The direct download also offers [OpenCode Console](#use-opencode-console), a paid service you can use without installing a command-line tool.
+If no model is available in Assistant, choose **Copy Question and Context** to inspect the text. Choose **Copy** to put it on the clipboard, or cancel to keep working on the question. If your preferred provider is missing, choose an available one to continue. Markdown Viewer never sends the question to a different provider automatically.
+
+**On This Mac** uses Apple Intelligence without a separate account. You can also use [OpenCode Console](#use-opencode-console), a paid service you can use without installing a command-line tool.
 
 **Starting with a pull request?** On the welcome screen choose **Open Pull Request…** (⇧⌘P). You can start without opening a document. If prompted, select a [local clone](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) of the GitHub project or a folder inside it and click **Choose Repository**. A ZIP download has no Git history. Select the request, paste its GitHub.com URL or enter the number.
 
@@ -88,7 +90,7 @@ A sign-in check shows what worked at the time shown. Access can change. If you o
 
 ## Open a file
 
-Press **⌘O** or click **Open File or Folder…**. Choose a Markdown file to read it, or a folder to browse the documents inside. Press **⌘N** to [start writing](#write-markdown). On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
+Press **⌘O** or click **Open File or Folder…**. Choose a Markdown file to read it, or a folder to browse the documents inside. Press **⌘N** to [start writing](#write-markdown). On a fresh start, you can also choose **Open Folder…** in the sidebar. The sidebar includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
 
 If you open a file or folder while editing, the chooser appears over your document. Press **Escape** to return to the same selection and unsaved draft.
 
@@ -110,7 +112,7 @@ The center of the toolbar changes what you’re working on. Use the same choices
 
 - **Work** (⌃⌘1) brings back the file, including an unsaved draft. On the file bar below the tabs, choose the book to **Read**, pencil to **Edit** or split rectangle to **Compare** when available. These choices apply to this file.
 - **Comments** (⌃⌘2) brings together [questions from the folder](#work-through-comments). You can leave a draft open while you read someone’s answer.
-- **Pull Requests** (⌃⌘3) appears for a connected GitHub project in the direct app. Review an open request, [start one from saved changes](#create-a-pull-request-from-saved-files) or [update your own](#update-an-open-pull-request) when available. To choose another repository, use **Review → Open Pull Request…**.
+- **Pull Requests** (⌃⌘3) appears for a connected GitHub project. Review an open request, [start one from saved changes](#create-a-pull-request-from-saved-files) or [update your own](#update-an-open-pull-request) when available. To choose another repository, use **Review → Open Pull Request…**.
 
 ## Tabs and windows
 
@@ -239,7 +241,7 @@ Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.m
 
 ## Reading appearance
 
-Open **Markdown Viewer → Settings…** (⌘,) and select **Reading**. Click a light or dark appearance or choose **Auto**. Click a text size to preview it in the paragraph below. Changes apply to all windows. Use **⌘[** and **⌘]** to revisit earlier Settings pages. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
+Open **Markdown Viewer → Settings…** (⌘,) and select **Reading**. Click a light or dark appearance or choose **Auto**. Click a text size to preview it in the paragraph below. Changes apply to all windows. Use **⌘[** and **⌘]** to revisit earlier Settings pages. You can also manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
 
 **Auto** follows your Mac. Choose **Light** or **Dark** under **View → Appearance** or **More → Appearance** to keep one appearance. Use **View → Text Size** to increase (⌘+), decrease (⌘−) or reset (⌘0) the reading size. These choices persist across launches.
 
@@ -366,9 +368,15 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 
 ### Explore a passage
 
-**Where is this defined?** Open the Atlas folder and select just “timeout to 30” in [clarity.md](../Examples/Atlas/product/clarity.md). Choose **Explore** beside the selection. This asks your selected assistant for an explanation. **On This Mac** uses Apple Intelligence locally. If you chose an external assistant and see a sharing prompt, check the passages before choosing **Send Once**. Without an assistant you can still read the matches locally. Click **Compare passages** below the latest cited answer or open **Sources** to see the marked pages. For a single passage, look for **Show context**. The chat preview uses the checked sources or the definition behind a fix. Opening the pages from **Sources** lets you browse other matches locally without sending them.
+**Where is this defined?** Open the Atlas folder and select just “timeout to 30” in [clarity.md](../Examples/Atlas/product/clarity.md). Choose **Explore** beside the selection. This asks your selected assistant for an explanation. If no model is available in Assistant, choose **Copy Question and Context** to inspect the text. Choose **Copy** to put it on the clipboard, or cancel to keep working on the question. If your preferred provider is missing, choose an available one to continue. Markdown Viewer never sends the question to a different provider automatically.
+
+**On This Mac** uses Apple Intelligence locally. If you chose an external assistant and see a sharing prompt, check the passages before choosing **Send Once**. Without an assistant you can still read the matches locally. Click **Compare passages** below the latest cited answer or open **Sources** to see the marked pages. For a single passage, look for **Show context**. The chat preview uses the checked sources or the definition behind a fix. Opening the pages from **Sources** lets you browse other matches locally without sending them.
 
 **When a number needs context.** In an open folder, selecting a few words in a plain checklist instruction includes the surrounding sentence. For a table value in a saved file, open **Sources** and check the row label or column heading you need. A number on its own under a heading can also offer that heading. These extra passages stay unchecked until you choose them.
+
+**When looking up a setting**, keep its exact spelling and capitalization. Explore can pick up a definition such as `cacheId: 42` in another file. Open **Sources** to check which passages the assistant will use. A similar name can refer to a different setting.
+
+**When an answer is incomplete.** Explore can give you the part it could verify and flag the gap. If none of the passages answers the question, you may see a message without citations. Open **Sources**, check the missing rule or definition and ask again. A similar fact about another item can still mislead the assistant. Check the linked passage before acting.
 
 **When sources disagree.** If Explore shows **Possible conflict · Compare passages**, choose it to see both saved passages side by side. If there are several pairs, choose one from the menu. Use **Back** to return to your question. Check the audience, dates and units before deciding which rule applies. A citation confirms where the text was found, even when the answer draws the wrong conclusion.
 
@@ -472,7 +480,7 @@ Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams rend
 
 Markdown Viewer opens Markdown files up to 32 MiB. Keep local images under 64 MiB. The reader skips special files and images exceeding 64 megapixels across all frames, 1,024 frames or 32,768 pixels per side. When an image is unavailable, its description can still explain what it shows.
 
-Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images must be at most 10 MiB. Use a public HTTPS hostname without embedded credentials. The app checks redirects too and skips IP literals and local names such as localhost. Other document content remains readable when an image is unavailable.
+In Read or a rendered comparison, choose **More → Load Remote Images** to load missing HTTPS images. Hover over the command to see the hosts. Repeat to retry failed images. The host can see the requested URL and your IP address. Quick Look shows alternative text without contacting image hosts. Version 0.5.1 still requests images automatically, including in Quick Look. Remote images must be at most 10 MiB. Use a public HTTPS hostname without embedded credentials. The app checks redirects too and skips IP literals and local names such as localhost. Other document content remains readable when an image is unavailable.
 
 ## Work through comments
 
@@ -775,7 +783,7 @@ If GitHub confirms the pull request but your browser won’t open, copy the link
 
 ### Update an open pull request
 
-Use the GitHub build with GitHub CLI signed in. Check out the source branch of an open PR in the same repository as `origin`. Start at the latest pushed commit. You need permission to push to that branch.
+Sign in to GitHub CLI. Check out the source branch of an open PR in the same repository as `origin`. Start at the latest pushed commit. You need permission to push to that branch.
 
 1. In Comments, choose **Edit Locally** on a matching comment. Make the change and press **⌘S**. Return to the PR tab and repeat for other files. Leave the tabs open if you want to keep the comments alongside your work.
 2. Choose **Review → Update Pull Request…**. With unsaved changes, choose **Save & Review for an Update…** or **Save & Review…** above the draft when offered. This saves all edits in this file locally, including any you later leave unchecked. It leaves other drafts alone. If several PRs use the branch, open the one you want first.
@@ -863,7 +871,7 @@ For a focused review, choose **Add context (+) → Check clarity and consistency
 ### Ask a question or request an analysis
 
 1. **Check the context.** In a narrow inspector, look above your question for the source menu. A selection takes priority. Otherwise look for **Document**, **Draft** or **Git diff**. In a Git comparison, choose **Previous** or **Current** to discuss one side. When previewing unsaved changes, use **Draft** or select the new wording on the **Draft** side. To ask about a note’s passage, select it in **Notes**, open **Ask Assistant** again and verify **Selection**. This includes the selected words only.
-2. **Choose the destination.** **On This Mac** uses Apple’s local model on a supported Mac running macOS 26 or later, even if you connect Siri to ChatGPT. In the direct download, you can also [set up an external assistant](#manage-providers-and-sharing).
+2. **Choose the destination.** **On This Mac** uses Apple’s local model on a supported Mac running macOS 26 or later, even if you connect Siri to ChatGPT. You can also [set up an external assistant](#manage-providers-and-sharing).
 3. **Ask in your own words.** Type “Which steps are still open?” and press **Return** to send. **Shift-Return** adds a line. If the app is still looking for assistants, your question waits and continues with the destination shown beside it. Edit the question or choose **Stop** to cancel. If no destination was shown yet, only **On This Mac** answers without asking. For another assistant, check the name on **Send** and press **Return** again. For an external assistant, enter your question and choose **Review Shared Content** from the lock menu to check the question and supporting text before sending. You can also inspect them when asked to share.
 4. **Start an analysis.** Leave the question box empty and click the review action beside it. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
    Analysis starts without a second Send. Confirm sharing if asked. Choose **Recheck** after editing to run a fresh analysis.
@@ -928,7 +936,7 @@ Use **Include Private Notes** for all open comments and their quotations in the 
 
 ### Use OpenCode Console
 
-The direct download uses the [OpenCode Console API](https://opencode.ai/docs/console/models/). It has separate usage charges and works without the OpenCode CLI. OpenCode and the selected model provider receive the text you share.
+Markdown Viewer uses the [OpenCode Console API](https://opencode.ai/docs/console/models/). It has separate usage charges and works without the OpenCode CLI. OpenCode and the selected model provider receive the text you share.
 
 1. In **Settings → Assistant → OpenCode Console**, check **Models and pricing**. Choose **Add API Key…**, enter your Console API key in the secure field and choose **Use for This Session**. Keep the key out of chat. Adding it sends nothing and doesn’t verify access.
 2. Choose a model from the list. In chat, select **OpenCode Console** and check the model, scope and sharing settings before you send. Changing the key or model resets any automatic sharing permission to **Ask first**.
@@ -990,7 +998,7 @@ Choose **More → Share** or **File → Share** to send the original Markdown fi
 
 ## Preview in Finder
 
-Select a Markdown file and press **Space** for Quick Look. Use the arrow keys to preview another file or press **Space** again to close. When you switch files, Quick Look clears the old page while the next file loads. It expands disclosures and renders supported Mermaid diagrams. Finder may only have access to the Markdown file. If you see an image label, open the containing folder in Markdown Viewer. In the GitHub build, HTTPS images can appear as they download. Open the document in the app to copy code, inspect media or add notes.
+Select a Markdown file and press **Space** for Quick Look. Use the arrow keys to preview another file or press **Space** again to close. When you switch files, Quick Look clears the old page while the next file loads. It expands disclosures and renders supported Mermaid diagrams. Finder may only have access to the Markdown file. If you see an image label, open the containing folder in Markdown Viewer. Open the document in the app to copy code, inspect media or add notes.
 
 If Finder shows source text, search System Settings for **Extensions** and check the Markdown Viewer Quick Look extension. Finder manages preview providers separately from the default app.
 
@@ -1011,7 +1019,7 @@ These steps work without Git or an assistant. To go further, [analyze the page](
 
 **Upgrading from before 0.5.0?** [Review what lasts when you quit](#what-lasts-when-you-quit), especially if you have private comments in an older version.
 
-**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.1 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
+**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 0.5.2 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
 
 ### Homebrew installations
 

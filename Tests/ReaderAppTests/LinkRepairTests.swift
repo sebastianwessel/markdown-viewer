@@ -122,26 +122,24 @@ final class LinkRepairTests: XCTestCase {
         XCTAssertNil(try LinkRepair.scan(root: root, original: plan.original, destination: plan.destination))
     }
 
-    #if !APP_STORE
-        func testGitExclusionsApplyToBothDiscoveryAndApproval() throws {
-            let root = try folder()
-            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
-            let ignore = root.appendingPathComponent(".gitignore")
-            try Data("private.md\n".utf8).write(to: ignore)
-            try Data("# Film".utf8).write(to: root.appendingPathComponent("film.md"))
-            for path in ["private.md", "showing.md"] {
-                try Data("[Écran](film.md)".utf8).write(to: root.appendingPathComponent(path))
-            }
-            try Data("[Preview](film.md)\r\nNext line\n".utf8).write(to: root.appendingPathComponent("mixed.md"))
-            let plan = try move(in: root, path: "film.md", name: "Première.md")
-            XCTAssertEqual(plan.files.map { $0.document.file.lastPathComponent }, ["showing.md"])
-            XCTAssertTrue(plan.partial)
-            let selection = Set(plan.files.flatMap(\.changes).map(\.id))
-            XCTAssertEqual(try plan.prepare(selected: selection).count, 1)
-            try Data("private.md\nshowing.md\n".utf8).write(to: ignore)
-            XCTAssertThrowsError(try plan.prepare(selected: selection))
+    func testGitExclusionsApplyToBothDiscoveryAndApproval() throws {
+        let root = try folder()
+        _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+        let ignore = root.appendingPathComponent(".gitignore")
+        try Data("private.md\n".utf8).write(to: ignore)
+        try Data("# Film".utf8).write(to: root.appendingPathComponent("film.md"))
+        for path in ["private.md", "showing.md"] {
+            try Data("[Écran](film.md)".utf8).write(to: root.appendingPathComponent(path))
         }
-    #endif
+        try Data("[Preview](film.md)\r\nNext line\n".utf8).write(to: root.appendingPathComponent("mixed.md"))
+        let plan = try move(in: root, path: "film.md", name: "Première.md")
+        XCTAssertEqual(plan.files.map { $0.document.file.lastPathComponent }, ["showing.md"])
+        XCTAssertTrue(plan.partial)
+        let selection = Set(plan.files.flatMap(\.changes).map(\.id))
+        XCTAssertEqual(try plan.prepare(selected: selection).count, 1)
+        try Data("private.md\nshowing.md\n".utf8).write(to: ignore)
+        XCTAssertThrowsError(try plan.prepare(selected: selection))
+    }
 
     func testAtlasRenameOnlyUsesExplicitIncomingLinksAndDetectsReplacedTarget() throws {
         let root = try folder().appendingPathComponent("copy")

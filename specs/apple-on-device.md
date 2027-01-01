@@ -2,7 +2,7 @@
 
 December 22, 2026 · [Connected review](reader.md#connected-review) · [Evaluation record](verification.md#local-discovery-and-apple-intelligence)
 
-**Keep discovery and the review controls independent of any generative model.** Use Apple Intelligence for optional interpretation on eligible Macs. Retain the reader’s explicit choice of Codex, Claude Code or OpenCode Console for harder questions in direct builds. We found no evidence that one model can replace another without a quality tradeoff.
+**Keep discovery and the review controls independent of any generative model.** Use Apple Intelligence for optional interpretation on eligible Macs. Retain the reader’s explicit choice of Codex, Claude Code or OpenCode Console for harder questions. We found no evidence that one model can replace another without a quality tradeoff.
 
 See the [local review plan](assistant-refactor.md) for subsequent work on structured questions, answers and edits. The initial probes below record the earlier baseline.
 

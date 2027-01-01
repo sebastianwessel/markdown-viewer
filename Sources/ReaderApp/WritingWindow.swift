@@ -90,7 +90,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         self.directory = directory
         self.textSize = textSize
         super.init()
-        if draft.fileURL == owner.documentURL { editor.style.expandHeader = owner.reader.propertiesExpanded }
+        if draft.displays(owner.documentURL) { editor.style.expandHeader = owner.reader.propertiesExpanded }
         configureEditor()
         let reader = owner.reader
         mount(scroll, above: reader)

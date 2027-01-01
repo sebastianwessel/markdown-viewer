@@ -1,6 +1,6 @@
 # macOS interaction review
 
-December 21, 2026 · Direct build and offline App Store rehearsal
+December 21, 2026 · Reader and Finder preview · Distribution notes updated January 1, 2027
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
@@ -201,13 +201,13 @@ See [verification](verification.md#follow-an-action-to-its-destination).
 | Renaming a file could strand comments or reveal another file’s notes. | Move only working notes. Stage them privately and publish after a successful exclusive rename. Refuse an occupied notes destination. Keep the original record on publication failure and report the old path. | `ReviewStoreMoveTests` |
 | A slow operation could race an external replacement, pending save or new comment. | Check file identity at confirmation and again at execution. Reserve source and destination against editing. Protect open copies while moving. Never turn a Trash failure into a permanent delete. | `WorkspaceFileTests`, code review. Cloud and system interaction need desktop verification. |
 | A project without a file focused a blank page. | Focus Files and reserve document tools for an active document. Loading the first page restores search and mode controls. Removing the last page returns to Files. | `NavigationStateCoherenceTests`, `WorkspaceFileTests` |
-| External sharing controls depended on an open Assistant. | Settings (⌘,) centralizes reading choices. In the direct build, change provider access and scheduled checks there even without an open file. View uses the same settings. | `ReaderSettingsTests`, measured German layout |
+| External sharing controls depended on an open Assistant. | Settings (⌘,) centralizes reading choices. Change provider access and scheduled checks there even without an open file. View uses the same settings. | `ReaderSettingsTests`, measured German layout |
 | Changing files or returning from Edit could discard a question. | Keep just the unsent text for the last eight documents in the tab. Restore it only on a version match. Start a fresh session and leave sending to the user. | `ShortcutRoutingTests` |
 | Edit could open a long document at the end. | Start at the top unless a passage was selected. Preserve native paste, marked input and undo. Add heading shortcuts and avoid pairing in code. | `IntegratedEditingTests`, `MarkdownPairingTests`, `WritingNativeTests` |
 | A folder grant could be insufficient for saving if staging required its parent. | Stage in a private directory inside the chosen folder. Preserve external-change checks and clean up on failure. | `MarkdownDraftTests`. Signed sandbox grants still need verification. |
 | A review could carry old feedback into delivery. | Check current evidence, invalidate stale actions, and let readers search the GitHub review preview. | Review and PR regression tests with simulated responses |
 | Reading large or mixed revisions could trigger unnecessary rendering. | Avoid unused rendered sides, cancel superseded image work and bound oversized media. Save searchable PDF text with folded details and alternative text. | `ReaderImageTests`, `ReaderPrintingTests`, comparison tests |
-| Quick Look shared the file loader but its manifest omitted the metadata check. | Declare the extension’s access separately. Inspect both packaged manifests, permissions, licenses and selected imports in the offline channel. | `check-store-build.sh` |
+| Quick Look shared the file loader but its manifest omitted the metadata check. | Declare the extension’s access separately. Inspect both packaged manifests, permissions, licenses and extension imports in the release archive. | `scripts/check-bundle.py` |
 
 ## Decisions and limits
 
@@ -217,7 +217,7 @@ Use [AppKit’s native toolbar and sidebar materials](https://developer.apple.co
 
 Follow [Apple’s context menu guidance](https://developer.apple.com/design/human-interface-guidelines/context-menus) for local actions, grouping and destructive commands. File operations apply to real Markdown files. Folder creation and deletion of entire folders stay with Finder. Changing the filename does not rewrite links or stage a Git change. A filesystem rename and a review record are separate transactions. An interruption between the two can leave the record at its original path. Recover the old path before continuing a review in that case.
 
-The current marketing screenshots and tour demonstrate the direct build with sample documents. Capture the Store edition separately. Keep the offline product description limited to features available without network access or external tools.
+Use the same sample documents and tour for both installation routes. Distinguish built-in features from actions that need tools or network access.
 
 ## Journey through the current app
 
@@ -228,7 +228,7 @@ A tab holds a file or folder with its own history and comparison. **Read, Edit a
 | User goal | Implemented behavior and limits |
 | --- | --- |
 | File dialogs and recovery | The system Open panel manages file and folder permissions. Save uses Markdown content types and the proposed folder. The selected filename stem excludes the visible extension on the tested Mac. Save As follows the copy. A cancelled panel preserves the active draft. |
-| Keyboard, menus and clipboard | AppKit routes Cut, Copy, Paste and Select All to the responder. The active window supplies save, sharing, editor and review targets. Format and Insert reuse the slash commands. ⇧⌘R changes writing modes. ⇧⌘P opens PR review from Read in the direct reader. |
+| Keyboard, menus and clipboard | AppKit routes Cut, Copy, Paste and Select All to the responder. The active window supplies save, sharing, editor and review targets. Format and Insert reuse the slash commands. ⇧⌘R changes writing modes. ⇧⌘P opens PR review from Read. |
 | Read, find and copy | `ReadingPreferences` shares Auto, Light, Dark and text size across windows. AppKit supplies toolbar grouping and [Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/310/). `DocumentFindToolbar` remembers the focused revision for ⌘F, ⌘E and ⌘G. ⇧⌘C copies a code block. Draft, review text and Assistant have local search. Only the editable draft allows ⌥⌘F. |
 | Edit and save | ⇧⌘E edits the local file in place, including a ready working copy. ⌘N reuses an empty reader or starts a project tab when a file is open. The folder menu supplies a save location. Read renders even an untitled buffer. `WritingSessions` enforces one writer per path, including pending Save As. `MarkdownDraft` compares original bytes and coordinates replacement. A simultaneous non-cooperating writer can still race it. `DraftPresentation` projects an unsaved buffer for Read and Compare. The original writer retains its undo manager. A successful save retires the comparison, including behind Comments. |
 | Write quickly | `MarkdownWritingTextView` inserts closing markers into the source. Tab skips a generated closer. Live and Source share text and undo. The slash chooser announces shared Format and Insert commands. `DraftOutline` maps unsaved headings to the caret. `PassagePosition` maps the visible passage and selection independently through changes of layout. Above 262,144 UTF-16 units the editor uses plain source. |
@@ -240,7 +240,7 @@ A tab holds a file or folder with its own history and comparison. **Read, Edit a
 | Ask or summarize | `ReviewAssistant` separates conversations by provider and context. On This Mac requires local model availability. External providers have separate sharing policies. Generated links stay passive. `ReaderShortcuts` prepares questions or opens Outline. macOS handles Writing Tools separately. |
 | Appearance and feedback | Native split views, semantic colors, SF Symbols and standard toolbars handle light and dark appearances. Check contrast and label fit in both languages. `ReviewControls` uses labeled NSProgressIndicator controls and NSAlert with a safe default for destructive actions. |
 | Inspect, print, share or recover | `MediaViewport` and `MediaWindow` support zoom and full screen. Print uses a rendered snapshot. Share and Open in Editor use the local original. `ProblemReporter` previews limited diagnostics before opening an issue draft. |
-| Preview in Finder or work offline | Quick Look shares the renderer without inspection or code-copy controls. Direct reading and Quick Look may fetch remote HTTPS images. The Store rehearsal excludes remote images, Git, external providers, the CLI and updater. |
+| Preview in Finder or work offline | Quick Look shares the renderer without inspection or code-copy controls. Quick Look stays offline. In Read and rendered comparisons, More → Load Remote Images requests pending HTTPS images for the displayed revision. |
 
 ## Previously verified behavior
 

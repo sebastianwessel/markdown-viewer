@@ -495,8 +495,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         if root.needsDirectoryListing {
             setEmpty(localized("repository.loading"))
         } else {
-            let failure = ReaderDistribution.current == .appStore ? "repository.requestAccess" : "repository.unreadable"
-            setEmpty(localized(root.listingFailed ? failure : "repository.empty"), hidden: !root.children.isEmpty)
+            let message = root.listingFailed ? "repository.unreadable" : "repository.empty"
+            setEmpty(localized(message), hidden: !root.children.isEmpty)
         }
     }
 

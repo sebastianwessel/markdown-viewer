@@ -77,84 +77,82 @@ final class DiscoverPaneTests: XCTestCase {
         XCTAssertFalse(table.isHiddenOrHasHiddenAncestor)
     }
 
-    #if !APP_STORE
-        func testAtlasRuleMapKeepsTheSameSourceWhenChangingAppearance() async throws {
-            let owner = try reader("operations/rollback.md")
-            defer { owner.close() }
-            try prepareExploreProvider(owner)
-            let list = try await inspect("five consecutive complete minutes above 2%", in: owner)
-            for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }
-            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-            let toggle = try XCTUnwrap(
-                descendants(list.view).compactMap { $0 as? NSButton }.first {
-                    $0.identifier?.rawValue == "RelatedPassageMapToggle"
-                })
-            try revealSources(list)
-            XCTAssertFalse(toggle.isHiddenOrHasHiddenAncestor)
-            let before = list.bookmark()
-            let window = try XCTUnwrap(owner.window)
-            let originalSize = window.frame.size
-            toggle.performClick(nil)
-            for (appearance, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-                window.appearance = NSAppearance(named: appearance)
-                window.contentView?.layoutSubtreeIfNeeded()
-                XCTAssertEqual(window.frame.size, originalSize)
-                XCTAssertTrue(list.bookmark().map)
-                XCTAssertEqual(list.bookmark().row, before.row)
-                XCTAssertEqual(list.bookmark().included, before.included)
-                guard let path = ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] else { continue }
-                try await Task.sleep(for: .milliseconds(220))
-                let view = try XCTUnwrap(window.contentView)
-                let rect = list.view.convert(list.view.bounds, to: view)
-                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
-                view.cacheDisplay(in: rect, to: bitmap)
-                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("rule-map-" + name + ".png"))
-            }
-        }
-
-        func testAtlasOffersSettingsWithNoManualSearchOrSelection() async throws {
-            let owner = try reader("product/clarity.md")
-            defer {
-                owner.close()
-                XCTAssertTrue(owner.reader.textView.string.isEmpty, "A closed Explore window must release its document")
-            }
-            try prepareExploreProvider(owner)
-            let list = try await inspect("timeout to 30", in: owner)
-            for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(list.rows.first?.quote, "Set the request timeout to 30.")
-            XCTAssertEqual(owner.relatedPassages.chat?.assistant.project?.highlight, "timeout to 30")
-            let checked = list.selected.map { list.rows[$0] }
-            XCTAssertTrue(checked.contains { $0.url.lastPathComponent == "settings.md" })
-            XCTAssertEqual(checked.map(\.quote), ["The request timeout is measured in seconds."])
-            owner.enterExploreMode(nil)
-            XCTAssertTrue(owner.relatedPassages.list === list)
-            XCTAssertNotNil(list.explainTitle)
-            XCTAssertNil(owner.window?.attachedSheet)
-            let window = try XCTUnwrap(owner.window)
-            try await captureExploreWindow(window, named: "atlas-quick")
-            try revealSources(list)
-            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-            let toggle = try XCTUnwrap(
-                descendants(list.view).compactMap { $0 as? NSButton }.first {
-                    $0.identifier?.rawValue == "RelatedPassageMapToggle"
-                })
-            let before = list.bookmark()
-            XCTAssertEqual(before.row, 1)
-            toggle.performClick(nil)
-            XCTAssertTrue(
-                descendants(list.view).compactMap { $0 as? NSTextView }.contains {
-                    !$0.isHiddenOrHasHiddenAncestor && $0.string == "The request timeout is measured in seconds."
-                })
-            window.appearance = NSAppearance(named: .aqua)
-            try await captureExploreWindow(window, named: "atlas-map")
+    func testAtlasRuleMapKeepsTheSameSourceWhenChangingAppearance() async throws {
+        let owner = try reader("operations/rollback.md")
+        defer { owner.close() }
+        try prepareExploreProvider(owner)
+        let list = try await inspect("five consecutive complete minutes above 2%", in: owner)
+        for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let toggle = try XCTUnwrap(
+            descendants(list.view).compactMap { $0 as? NSButton }.first {
+                $0.identifier?.rawValue == "RelatedPassageMapToggle"
+            })
+        try revealSources(list)
+        XCTAssertFalse(toggle.isHiddenOrHasHiddenAncestor)
+        let before = list.bookmark()
+        let window = try XCTUnwrap(owner.window)
+        let originalSize = window.frame.size
+        toggle.performClick(nil)
+        for (appearance, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(window.frame.size, originalSize)
             XCTAssertTrue(list.bookmark().map)
-            toggle.performClick(nil)
-            XCTAssertEqual(list.bookmark().included, before.included)
             XCTAssertEqual(list.bookmark().row, before.row)
-            try await captureExploreWindow(window, named: "atlas-list")
+            XCTAssertEqual(list.bookmark().included, before.included)
+            guard let path = ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] else { continue }
+            try await Task.sleep(for: .milliseconds(220))
+            let view = try XCTUnwrap(window.contentView)
+            let rect = list.view.convert(list.view.bounds, to: view)
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+            view.cacheDisplay(in: rect, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("rule-map-" + name + ".png"))
         }
-    #endif
+    }
+
+    func testAtlasOffersSettingsWithNoManualSearchOrSelection() async throws {
+        let owner = try reader("product/clarity.md")
+        defer {
+            owner.close()
+            XCTAssertTrue(owner.reader.textView.string.isEmpty, "A closed Explore window must release its document")
+        }
+        try prepareExploreProvider(owner)
+        let list = try await inspect("timeout to 30", in: owner)
+        for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(list.rows.first?.quote, "Set the request timeout to 30.")
+        XCTAssertEqual(owner.relatedPassages.chat?.assistant.project?.highlight, "timeout to 30")
+        let checked = list.selected.map { list.rows[$0] }
+        XCTAssertTrue(checked.contains { $0.url.lastPathComponent == "settings.md" })
+        XCTAssertEqual(checked.map(\.quote), ["The request timeout is measured in seconds."])
+        owner.enterExploreMode(nil)
+        XCTAssertTrue(owner.relatedPassages.list === list)
+        XCTAssertNotNil(list.explainTitle)
+        XCTAssertNil(owner.window?.attachedSheet)
+        let window = try XCTUnwrap(owner.window)
+        try await captureExploreWindow(window, named: "atlas-quick")
+        try revealSources(list)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let toggle = try XCTUnwrap(
+            descendants(list.view).compactMap { $0 as? NSButton }.first {
+                $0.identifier?.rawValue == "RelatedPassageMapToggle"
+            })
+        let before = list.bookmark()
+        XCTAssertEqual(before.row, 1)
+        toggle.performClick(nil)
+        XCTAssertTrue(
+            descendants(list.view).compactMap { $0 as? NSTextView }.contains {
+                !$0.isHiddenOrHasHiddenAncestor && $0.string == "The request timeout is measured in seconds."
+            })
+        window.appearance = NSAppearance(named: .aqua)
+        try await captureExploreWindow(window, named: "atlas-map")
+        XCTAssertTrue(list.bookmark().map)
+        toggle.performClick(nil)
+        XCTAssertEqual(list.bookmark().included, before.included)
+        XCTAssertEqual(list.bookmark().row, before.row)
+        try await captureExploreWindow(window, named: "atlas-list")
+    }
 
     func testDiscoverJumpsToTheDefinitionAndBack() async throws {
         let owner = try reader("product/clarity.md")

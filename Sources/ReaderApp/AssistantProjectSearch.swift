@@ -30,31 +30,29 @@ struct AssistantProjectSearch: Sendable {
     var partial: Bool { coverage.partial || sampled }
 
     static func inventory(_ root: URL, limitingTo links: [URL]? = nil) throws -> Set<String>? {
-        #if !APP_STORE
-            if let repo = GitInspection.root(containing: root) {
-                if let links, links.isEmpty { return [] }
-                let base = root.standardizedFileURL.pathComponents
-                let relative = try (links ?? [root]).map { file in
-                    let parts = file.standardizedFileURL.pathComponents
-                    guard parts.starts(with: base), links == nil || parts.count > base.count else {
-                        throw CocoaError(.fileReadNoPermission)
-                    }
-                    let path = parts.dropFirst(repo.pathComponents.count).joined(separator: "/")
-                    return path.isEmpty ? "." : path
+        if let repo = GitInspection.root(containing: root) {
+            if let links, links.isEmpty { return [] }
+            let base = root.standardizedFileURL.pathComponents
+            let relative = try (links ?? [root]).map { file in
+                let parts = file.standardizedFileURL.pathComponents
+                guard parts.starts(with: base), links == nil || parts.count > base.count else {
+                    throw CocoaError(.fileReadNoPermission)
                 }
-                let ignores = try PullUpdateGit.userIgnoreFile(in: repo, user: .init())
-                let data = try GitInspection(timeout: .seconds(5), outputLimit: 4 * 1024 * 1024).run(
-                    [
-                        "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                    ] + ignores + ["--"] + relative, in: repo)
-                return Set(
-                    [UInt8](data).split(separator: 0).compactMap { path in
-                        String(bytes: path, encoding: .utf8).map {
-                            repo.appendingPathComponent($0, isDirectory: false).standardizedFileURL.path
-                        }
-                    })
+                let path = parts.dropFirst(repo.pathComponents.count).joined(separator: "/")
+                return path.isEmpty ? "." : path
             }
-        #endif
+            let ignores = try PullUpdateGit.userIgnoreFile(in: repo, user: .init())
+            let data = try GitInspection(timeout: .seconds(5), outputLimit: 4 * 1024 * 1024).run(
+                [
+                    "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                ] + ignores + ["--"] + relative, in: repo)
+            return Set(
+                [UInt8](data).split(separator: 0).compactMap { path in
+                    String(bytes: path, encoding: .utf8).map {
+                        repo.appendingPathComponent($0, isDirectory: false).standardizedFileURL.path
+                    }
+                })
+        }
         return nil
     }
 

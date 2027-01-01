@@ -56,13 +56,11 @@ final class AssistantChangeSummaryTests: XCTestCase {
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
         chat.services.defaults.set(lastUsed?.preference, forKey: AssistantModel.lastUsedKey)
         chat.services.availability = { .available }
-        #if !APP_STORE
-            chat.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
-            chat.services.answer = { _, _ in
-                XCTFail("An external provider must never receive the summary automatically")
-                return ""
-            }
-        #endif
+        chat.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
+        chat.services.answer = { _, _ in
+            XCTFail("An external provider must never receive the summary automatically")
+            return ""
+        }
         let host = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -264,52 +262,50 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertTrue(panel.submit.isEnabled)
     }
 
-    #if !APP_STORE
-        func testSharingChangeDuringDiscoveryRequiresANewSend() async throws {
-            let chat = try showChat(lastUsed: .external(.codex))
-            defer { chat.close() }
-            var requests = 0
-            chat.services.answer = { _, _ in
-                requests += 1
-                return "Reviewed."
-            }
-            chat.services.confirm = { _, _ in
-                XCTFail("No pending approval may survive a change of policy.")
-                return .cancel
-            }
-            XCTAssertTrue(chat.prepareChangeSummary())
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
-            try await settle(chat)
-            XCTAssertEqual(requests, 0)
-            XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
-            let button = chat.panel.submit
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
-            try await settle(chat)
-            XCTAssertEqual(requests, 1)
+    func testSharingChangeDuringDiscoveryRequiresANewSend() async throws {
+        let chat = try showChat(lastUsed: .external(.codex))
+        defer { chat.close() }
+        var requests = 0
+        chat.services.answer = { _, _ in
+            requests += 1
+            return "Reviewed."
         }
+        chat.services.confirm = { _, _ in
+            XCTFail("No pending approval may survive a change of policy.")
+            return .cancel
+        }
+        XCTAssertTrue(chat.prepareChangeSummary())
+        AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+        try await settle(chat)
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
+        let button = chat.panel.submit
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+        try await settle(chat)
+        XCTAssertEqual(requests, 1)
+    }
 
-        func testExplicitChangeSummaryHonorsApprovedProviderWithoutASecondSend() async throws {
-            let chat = try showChat(lastUsed: .external(.codex))
-            defer { chat.close() }
-            var sent = [String]()
-            chat.services.answer = { text, _ in
-                sent.append(text)
-                return "Reviewed."
-            }
-            // A Settings change during discovery must leave this chat on the original destination.
-            chat.services.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
-            chat.services.localAnswer = { _ in
-                XCTFail("Never replace an explicit provider choice")
-                return ""
-            }
-            XCTAssertTrue(chat.prepareChangeSummary())
-            try await settle(chat)
-            XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, "Codex")
-            XCTAssertTrue(chat.panel.question.string.isEmpty)
-            XCTAssertEqual(sent.count, 1)
-            XCTAssertTrue(sent.first?.hasSuffix(patch) == true)
-            XCTAssertTrue(chat.analysis.isAnalysis)
+    func testExplicitChangeSummaryHonorsApprovedProviderWithoutASecondSend() async throws {
+        let chat = try showChat(lastUsed: .external(.codex))
+        defer { chat.close() }
+        var sent = [String]()
+        chat.services.answer = { text, _ in
+            sent.append(text)
+            return "Reviewed."
         }
-    #endif
+        // A Settings change during discovery must leave this chat on the original destination.
+        chat.services.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
+        AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
+        chat.services.localAnswer = { _ in
+            XCTFail("Never replace an explicit provider choice")
+            return ""
+        }
+        XCTAssertTrue(chat.prepareChangeSummary())
+        try await settle(chat)
+        XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, "Codex")
+        XCTAssertTrue(chat.panel.question.string.isEmpty)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertTrue(sent.first?.hasSuffix(patch) == true)
+        XCTAssertTrue(chat.analysis.isAnalysis)
+    }
 }

@@ -58,7 +58,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
     }
 
     func testExploreSourceBackSurvivesAnotherLinkCompareAndUnsavedEdit() async throws {
-        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil && ReaderDistribution.current.supportsExternalTools)
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
         _ = NSApplication.shared
         let files = try Fixture()
         defer { try? FileManager.default.removeItem(at: files.root) }
@@ -138,7 +138,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
     }
 
     func testExploreReturnsToEachComparisonSideWithoutChangingRevisions() async throws {
-        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil && ReaderDistribution.current.supportsExternalTools)
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
         _ = NSApplication.shared
         let files = try Fixture()
         defer { try? FileManager.default.removeItem(at: files.root) }
@@ -176,11 +176,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
         }
         try toggle()
         let investigation = controller.relatedPassages
-        #if !APP_STORE
-            try prepareExploreProvider(controller)
-            let question = "Which wording applies after the change?"
-            var originalChat: ExploreChat?
-        #endif
+        try prepareExploreProvider(controller)
+        let question = "Which wording applies after the change?"
+        var originalChat: ExploreChat?
         var original: AnyObject?
         for pane in panes {
             let text = pane.reader.textView
@@ -198,20 +196,18 @@ final class NavigationStateCoherenceTests: XCTestCase {
             } else {
                 original = try XCTUnwrap(investigation.investigationIdentity)
             }
-            #if !APP_STORE
-                try await waitUntil {
-                    investigation.chat?.assistant.panel.ready == true && investigation.list?.rows.isEmpty == false
-                }
-                let chat = try XCTUnwrap(investigation.chat)
-                if let originalChat {
-                    XCTAssertTrue(chat === originalChat)
-                    XCTAssertEqual(chat.assistant.panel.question.string, question)
-                    XCTAssertTrue(chat.assistant.explorationIsCurrent)
-                } else {
-                    XCTAssertTrue(chat.assistant.prepareDraft(question))
-                    originalChat = chat
-                }
-            #endif
+            try await waitUntil {
+                investigation.chat?.assistant.panel.ready == true && investigation.list?.rows.isEmpty == false
+            }
+            let chat = try XCTUnwrap(investigation.chat)
+            if let originalChat {
+                XCTAssertTrue(chat === originalChat)
+                XCTAssertEqual(chat.assistant.panel.question.string, question)
+                XCTAssertTrue(chat.assistant.explorationIsCurrent)
+            } else {
+                XCTAssertTrue(chat.assistant.prepareDraft(question))
+                originalChat = chat
+            }
             try toggle()
             XCTAssertFalse(controller.exploreActive)
             XCTAssertEqual(text.selectedRange(), range)
@@ -219,80 +215,78 @@ final class NavigationStateCoherenceTests: XCTestCase {
         }
     }
 
-    #if !APP_STORE
-        func testFileOnlyPermissionAsksForHistoricalAndDraftPassages() async throws {
-            try await checkSensitiveSelection(standalone: false)
-        }
+    func testFileOnlyPermissionAsksForHistoricalAndDraftPassages() async throws {
+        try await checkSensitiveSelection(standalone: false)
+    }
 
-        func testStandaloneExploreStillRequiresApprovalForHistoricalAndDraftSelections() async throws {
-            try await checkSensitiveSelection(standalone: true)
-        }
+    func testStandaloneExploreStillRequiresApprovalForHistoricalAndDraftSelections() async throws {
+        try await checkSensitiveSelection(standalone: true)
+    }
 
-        private func checkSensitiveSelection(standalone: Bool) async throws {
-            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let saved = try Data(contentsOf: files.edited)
-            let owner = try ReaderWindow(root: standalone ? nil : files.root, document: files.edited)
-            defer { owner.close() }
-            try prepareExploreProvider(owner)
-            let controller = owner.relatedPassages
-            AssistantPermission(provider: .codex, defaults: controller.chatServices.defaults).mode = .always
-            var previews = [String]()
-            controller.chatServices.confirm = { [weak controller] alert, _ in
-                XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
-                let project = controller?.chat?.assistant.project
-                XCTAssertEqual(project?.files.first?.snapshot, true)
-                if standalone { XCTAssertEqual(project?.files.count, 1) }
-                previews.append(project?.firstPassage ?? "")
-                return .cancel
-            }
-            let window = try XCTUnwrap(owner.window)
-            window.setContentSize(NSSize(width: 1490, height: 820))
-            owner.showWindow(nil)
-            owner.toggleChanges(nil)
-            try await waitUntil { owner.comparison.isReady }
-            window.contentView?.layoutSubtreeIfNeeded()
-            let pane = try XCTUnwrap(owner.comparison.reviewContexts.first { $0.side == "previous" }?.reader)
-            pane.textView.setSelectedRange((pane.textView.string as NSString).range(of: "Before"))
-            XCTAssertTrue(window.makeFirstResponder(pane.textView))
-            pane.finishSelection()
-            try XCTUnwrap(pane.selectionToolbar?.buttons.first { $0.title == passageString("related") }).performClick(
-                nil)
-            try await waitUntil { previews.count == 1 && controller.chat?.assistant.panel.ready == true }
-            XCTAssertEqual(previews, ["Before"])
-            controller.discardWorkspace()
-            owner.toggleChanges(nil)
-            let sessions = WritingSessions()
-            owner.onEditMarkdown = { [weak owner] url, range, source in
-                if let owner { sessions.edit(url, selection: range, source: source, owner: owner) }
-            }
-            owner.editMarkdown(nil)
-            try await waitUntil { owner.writer != nil }
-            let editor = try XCTUnwrap(owner.writer?.editor)
-            XCTAssertTrue(window.makeFirstResponder(editor))
-            editor.insertText("Draft", replacementRange: (editor.string as NSString).range(of: "After"))
-            let selection = (editor.string as NSString).range(of: "Draft")
-            editor.setSelectedRange(selection)
-            editor.scrollRangeToVisible(selection)
-            editor.showSelectionBar()
-            func button(_ view: NSView) -> NSButton? {
-                if let action = view as? NSButton, action.toolTip == owner.relatedPassages.selectionHelp {
-                    return action
-                }
-                return view.subviews.compactMap(button).first
-            }
-            let control = try XCTUnwrap(button(try XCTUnwrap(editor.selectionBar)))
-            XCTAssertEqual(control.toolTip, passageString(standalone ? "selectionOnlyHelp" : "selectionHelp"))
-            control.performClick(nil)
-            try await waitUntil { previews.count == 2 && controller.chat?.assistant.panel.ready == true }
-            XCTAssertEqual(previews, ["Before", "Draft"])
-            XCTAssertEqual(editor.selectedRange(), selection)
-            XCTAssertTrue(owner.writer?.hasChanges == true)
-            XCTAssertEqual(try Data(contentsOf: files.edited), saved)
+    private func checkSensitiveSelection(standalone: Bool) async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let saved = try Data(contentsOf: files.edited)
+        let owner = try ReaderWindow(root: standalone ? nil : files.root, document: files.edited)
+        defer { owner.close() }
+        try prepareExploreProvider(owner)
+        let controller = owner.relatedPassages
+        AssistantPermission(provider: .codex, defaults: controller.chatServices.defaults).mode = .always
+        var previews = [String]()
+        controller.chatServices.confirm = { [weak controller] alert, _ in
+            XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
+            let project = controller?.chat?.assistant.project
+            XCTAssertEqual(project?.files.first?.snapshot, true)
+            if standalone { XCTAssertEqual(project?.files.count, 1) }
+            previews.append(project?.firstPassage ?? "")
+            return .cancel
         }
-    #endif
+        let window = try XCTUnwrap(owner.window)
+        window.setContentSize(NSSize(width: 1490, height: 820))
+        owner.showWindow(nil)
+        owner.toggleChanges(nil)
+        try await waitUntil { owner.comparison.isReady }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let pane = try XCTUnwrap(owner.comparison.reviewContexts.first { $0.side == "previous" }?.reader)
+        pane.textView.setSelectedRange((pane.textView.string as NSString).range(of: "Before"))
+        XCTAssertTrue(window.makeFirstResponder(pane.textView))
+        pane.finishSelection()
+        try XCTUnwrap(pane.selectionToolbar?.buttons.first { $0.title == passageString("related") }).performClick(
+            nil)
+        try await waitUntil { previews.count == 1 && controller.chat?.assistant.panel.ready == true }
+        XCTAssertEqual(previews, ["Before"])
+        controller.discardWorkspace()
+        owner.toggleChanges(nil)
+        let sessions = WritingSessions()
+        owner.onEditMarkdown = { [weak owner] url, range, source in
+            if let owner { sessions.edit(url, selection: range, source: source, owner: owner) }
+        }
+        owner.editMarkdown(nil)
+        try await waitUntil { owner.writer != nil }
+        let editor = try XCTUnwrap(owner.writer?.editor)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.insertText("Draft", replacementRange: (editor.string as NSString).range(of: "After"))
+        let selection = (editor.string as NSString).range(of: "Draft")
+        editor.setSelectedRange(selection)
+        editor.scrollRangeToVisible(selection)
+        editor.showSelectionBar()
+        func button(_ view: NSView) -> NSButton? {
+            if let action = view as? NSButton, action.toolTip == owner.relatedPassages.selectionHelp {
+                return action
+            }
+            return view.subviews.compactMap(button).first
+        }
+        let control = try XCTUnwrap(button(try XCTUnwrap(editor.selectionBar)))
+        XCTAssertEqual(control.toolTip, passageString(standalone ? "selectionOnlyHelp" : "selectionHelp"))
+        control.performClick(nil)
+        try await waitUntil { previews.count == 2 && controller.chat?.assistant.panel.ready == true }
+        XCTAssertEqual(previews, ["Before", "Draft"])
+        XCTAssertEqual(editor.selectedRange(), selection)
+        XCTAssertTrue(owner.writer?.hasChanges == true)
+        XCTAssertEqual(try Data(contentsOf: files.edited), saved)
+    }
 
     func testAskFromSelectionUsesTheOriginatingComparisonPane() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
@@ -601,209 +595,206 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertEqual(mode.selectedSegment, 2)
     }
 
-    #if !APP_STORE
-        func testPinnedCorrectionPreparesReviewOrOpensVerifiedAuthorsDraft() async throws {
-            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            func commit() throws -> String {
-                try files.git("commit", "-qam", "Edit wording")
-                return String(decoding: try GitInspection().run(["rev-parse", "HEAD"], in: files.root), as: UTF8.self)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            try Data("The upload timeout is measured in minutes.".utf8).write(to: files.clean)
-            let base = try commit()
-            try files.git("switch", "-qc", "review-instructions")
-            let text = "[Limits](Clean.md)\n\nSet the upload timeout to 1.\n"
-            try Data(text.utf8).write(to: files.edited)
-            let head = try commit()
-            let repo = "reader/docs"
-            let pull = GitHubReviewClient.Pull(
-                number: 31, title: "Check wording", state: "open",
-                head: .init(ref: "review-instructions", sha: head, repo: .init(name: repo)),
-                base: .init(ref: "main", sha: base, repo: .init(name: repo)), user: .init(login: "editor"))
-            let branch = GitComparisonBranch(
-                ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
-            let target = try PullRequestTarget(input: "31", repository: repo)
-            let writing = WritingSessions()
-            for author in [false, true] {
-                let owner = try ReaderWindow(root: files.root, document: files.edited)
-                var opened: ReaderWindow?
-                defer {
-                    owner.onOpenSourceTab = nil
-                    opened?.close()
-                    owner.close()
-                }
-                owner.writingSessions = writing
-                owner.showWindow(nil)
-                owner.beginPullReview(in: files.root, target: branch, pull: pull)
-                try await waitUntil { owner.reviewContent != nil && owner.comparison.isReady }
-                owner.closeReviewBrief()
-                owner.acceptPullComments(
-                    .init(
-                        target: target, pull: pull, canCompare: true, isCheckedOut: true, items: [],
-                        login: author ? "editor" : "reviewer"), for: pull)
-                XCTAssertEqual(owner.reviewDestination, author ? .author(pull) : .reviewer)
-                let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
-                let fix = try XCTUnwrap(KnowledgeIndex.scan(root: files.root).corrections(for: snapshot).first)
-                owner.onOpenSourceTab = { url in
-                    XCTAssertTrue(author)
-                    guard let tab = try? ReaderWindow(root: files.root, document: url) else { return nil }
-                    tab.writingSessions = writing
-                    tab.onEditMarkdown = { _, _, _ in }
-                    tab.showWindow(nil)
-                    opened = tab
-                    return tab
-                }
-                var verified = false
-                owner.verifyReviewAuthor = { root, candidate in
-                    XCTAssertEqual(candidate, pull)
-                    XCTAssertEqual(root, files.root)
-                    verified = true
-                }
-                owner.inspectKnowledgeFix(fix, passage: nil, previewed: true, stillActive: { true })
-                if author {
-                    try await waitUntil { opened?.writer != nil }
-                    let editor = try XCTUnwrap(opened?.writer)
-                    XCTAssertEqual(editor.reviewPull, pull)
-                    XCTAssertTrue(editor.hasChanges)
-                    XCTAssertTrue(editor.editor.string.contains("1 minute."))
-                    editor.editor.undoManager?.undo()
-                } else {
-                    func proposed(in view: NSView) -> Bool {
-                        if let editor = view as? NSTextView, editor.string == fix.proposedComment { return true }
-                        return view.subviews.contains { proposed(in: $0) }
-                    }
-                    try await waitUntil {
-                        NSApp.windows.filter(\.isVisible).compactMap(\.contentView).contains { proposed(in: $0) }
-                    }
-                    XCTAssertNil(opened)
-                    XCTAssertNil(writing.existing(for: files.edited))
-                    NSApp.keyWindow?.firstResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: nil)
-                }
-                XCTAssertEqual(verified, author)
-                XCTAssertEqual(try Data(contentsOf: files.edited), Data(text.utf8))
-            }
+    func testPinnedCorrectionPreparesReviewOrOpensVerifiedAuthorsDraft() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        func commit() throws -> String {
+            try files.git("commit", "-qam", "Edit wording")
+            return String(decoding: try GitInspection().run(["rev-parse", "HEAD"], in: files.root), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
         }
-
-        func testAtlasPullSummarizesCommittedValuesWithoutWorkingChanges() async throws {
-            let project = try Fixture()
-            defer { try? FileManager.default.removeItem(at: project.root) }
-            let git = GitInspection()
-            func commit(_ subject: String) throws -> String {
-                try project.git("add", ".")
-                try project.git("commit", "-qm", subject)
-                return String(decoding: try git.run(["rev-parse", "HEAD"], in: project.root), as: UTF8.self)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            let (files, originals) = try AtlasPilot.copy(to: project.root)
-            let base = try commit("Atlas pilot")
-            let updated = originals[0].replacingOccurrences(
-                of: "Set the export timeout to 10 seconds.", with: "Set the export timeout to 20 seconds.")
-            try Data(updated.utf8).write(to: files[0])
-            try Data((originals[1] + "\n\n## Contact the duty lead\n").utf8).write(to: files[1])
-            let head = try commit("Update instructions")
-            let draft = Data("Do not include this local change: 300.".utf8)
-            try draft.write(to: files[0])
-            let change = GitChange(
-                root: project.root, path: files[0].lastPathComponent, oldPath: nil, status: .modified)
-            let values = try await git.branchValueChanges(change, base: base, head: head)
-            XCTAssertEqual(values, ["Set the export timeout to 10 → 20 seconds."])
-            let pull = GitHubReviewClient.Pull(
-                number: 42, title: "Atlas pilot", state: "open",
-                head: .init(ref: "pilot", sha: head, repo: nil),
-                base: .init(ref: "main", sha: base, repo: .init(name: "reader/docs")))
-            let controller = try ReaderWindow(root: project.root, document: files[1])
-            defer { controller.close() }
-            let window = try XCTUnwrap(controller.window)
-            window.setFrameAutosaveName("")
-            window.setContentSize(NSSize(width: 1320, height: 800))
-            let target = GitComparisonBranch(
-                ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
-            controller.beginPullReview(in: project.root, target: target, pull: pull)
-            try await waitUntil { controller.reviewContent?.identifier?.rawValue == "PullReviewReport" }
-            let host = try XCTUnwrap(controller.reviewContent as? InspectorHost<PullReviewReportView>)
-            let report = host.rootView.report
-            XCTAssertEqual(report.input.snapshot.currentCommit, head)
-            XCTAssertEqual(report.input.snapshot.targetCommit, base)
-            let targetPR = try PullRequestTarget(input: "#42", repository: "reader/docs")
-            func comment(_ id: Int, _ body: String, reply: Int?) -> PullRequestComment {
-                PullRequestComment(
-                    id: id, path: change.path, body: body, user: .init(login: id == 1 ? "desk" : "operations"),
-                    line: 30, originalLine: nil,
-                    side: "RIGHT", commit: head, startLine: nil, startSide: nil, kind: nil, inReplyTo: reply)
-            }
-            let question = comment(1, "Does this apply to every branch?", reply: nil)
-            let interim = comment(2, "I’ll check with the team.", reply: 1)
-            let answer = comment(3, "Only to the pilot.", reply: 1)
-            var list = PullRequestComments(
-                target: targetPR, pull: pull, canCompare: true, isCheckedOut: false,
-                items: [question, interim, answer], login: "desk")
-            report.update(list, failed: false)
-            XCTAssertEqual(report.counts[change.path], 1)
-            XCTAssertEqual(report.latestReplies[question.id]?.body, answer.body)
-            XCTAssertEqual(report.replies(to: question).map(\.id), [2, 3])
-            report.drafts.text[question.id] = "Does the weekend shift follow the same rule?"
-            try await captureExploreWindow(window, named: "atlas-pull")
-            list.setThreads([
-                1: .init(
-                    comments: .init(nodes: [.init(databaseId: 1)]), id: "discussion",
-                    isResolved: true, viewerCanResolve: false, viewerCanUnresolve: true)
-            ])
-            report.update(list, failed: false)
-            XCTAssertTrue(report.conversations.isEmpty)
-            XCTAssertTrue(report.latestReplies.isEmpty)
-            let sibling = try ReaderWindow(root: project.root)
+        try Data("The upload timeout is measured in minutes.".utf8).write(to: files.clean)
+        let base = try commit()
+        try files.git("switch", "-qc", "review-instructions")
+        let text = "[Limits](Clean.md)\n\nSet the upload timeout to 1.\n"
+        try Data(text.utf8).write(to: files.edited)
+        let head = try commit()
+        let repo = "reader/docs"
+        let pull = GitHubReviewClient.Pull(
+            number: 31, title: "Check wording", state: "open",
+            head: .init(ref: "review-instructions", sha: head, repo: .init(name: repo)),
+            base: .init(ref: "main", sha: base, repo: .init(name: repo)), user: .init(login: "editor"))
+        let branch = GitComparisonBranch(
+            ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
+        let target = try PullRequestTarget(input: "31", repository: repo)
+        let writing = WritingSessions()
+        for author in [false, true] {
+            let owner = try ReaderWindow(root: files.root, document: files.edited)
+            var opened: ReaderWindow?
             defer {
-                controller.onOpenEmptyTab = nil
-                sibling.close()
+                owner.onOpenSourceTab = nil
+                opened?.close()
+                owner.close()
             }
-            let targetWindow = try XCTUnwrap(sibling.window)
-            targetWindow.setFrameAutosaveName("")
-            window.makeKeyAndOrderFront(nil)
-            var requests = 0
-            controller.onOpenEmptyTab = {
-                requests += 1
-                window.addTabbedWindow(targetWindow, ordered: .above)
-                sibling.showWindow(nil)
-                return sibling
+            owner.writingSessions = writing
+            owner.showWindow(nil)
+            owner.beginPullReview(in: files.root, target: branch, pull: pull)
+            try await waitUntil { owner.reviewContent != nil && owner.comparison.isReady }
+            owner.closeReviewBrief()
+            owner.acceptPullComments(
+                .init(
+                    target: target, pull: pull, canCompare: true, isCheckedOut: true, items: [],
+                    login: author ? "editor" : "reviewer"), for: pull)
+            XCTAssertEqual(owner.reviewDestination, author ? .author(pull) : .reviewer)
+            let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
+            let fix = try XCTUnwrap(KnowledgeIndex.scan(root: files.root).corrections(for: snapshot).first)
+            owner.onOpenSourceTab = { url in
+                XCTAssertTrue(author)
+                guard let tab = try? ReaderWindow(root: files.root, document: url) else { return nil }
+                tab.writingSessions = writing
+                tab.onEditMarkdown = { _, _, _ in }
+                tab.showWindow(nil)
+                opened = tab
+                return tab
             }
-            controller.acceptPullComments(list, for: pull)
-            host.rootView.openFile(files[0])
-            try await waitUntil { sibling.comparison.isReady && window.tabGroup?.selectedWindow === targetWindow }
-            XCTAssertTrue(controller.reviewContent === host)
-            XCTAssertEqual(controller.documentURL, files[1])
-            XCTAssertEqual(sibling.activePull?.number, pull.number)
-            XCTAssertEqual(sibling.pullCommentsCache?.login, list.login)
-            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
-            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.currentCommit, head)
-            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.targetCommit, base)
-            sibling.goBack(nil)
-            try await waitUntil { window.tabGroup?.selectedWindow === window }
-            host.rootView.openFile(files[0])
-            try await waitUntil { window.tabGroup?.selectedWindow === targetWindow }
-            XCTAssertEqual(requests, 1)
-            sibling.goBack(nil)
-            try await waitUntil { window.tabGroup?.selectedWindow === window }
-            controller.onOpenEmptyTab = nil
-            // A standalone controller can still open the comparison in place.
-            host.rootView.openFile(files[0])
-            try await waitUntil { controller.comparison.isReady && controller.documentURL == files[0] }
-            XCTAssertNil(controller.reviewContent)
-            XCTAssertEqual(controller.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
-            XCTAssertEqual(try Data(contentsOf: files[0]), draft)
-            let menu = NSMenu()
-            controller.populateReviewMenu(menu)
-            let item = try XCTUnwrap(menu.item(withTitle: String(format: summaryString("prFiles"), pull.number)))
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-            let reopened = try XCTUnwrap(controller.reviewContent as? InspectorHost<PullReviewReportView>)
-            XCTAssertEqual(reopened.rootView.report.input.id, controller.comparison.summaryInput?.id)
-            reopened.rootView.report.update(list, failed: false)
-            XCTAssertEqual(reopened.rootView.report.drafts.text[1], "Does the weekend shift follow the same rule?")
+            var verified = false
+            owner.verifyReviewAuthor = { root, candidate in
+                XCTAssertEqual(candidate, pull)
+                XCTAssertEqual(root, files.root)
+                verified = true
+            }
+            owner.inspectKnowledgeFix(fix, passage: nil, previewed: true, stillActive: { true })
+            if author {
+                try await waitUntil { opened?.writer != nil }
+                let editor = try XCTUnwrap(opened?.writer)
+                XCTAssertEqual(editor.reviewPull, pull)
+                XCTAssertTrue(editor.hasChanges)
+                XCTAssertTrue(editor.editor.string.contains("1 minute."))
+                editor.editor.undoManager?.undo()
+            } else {
+                func proposed(in view: NSView) -> Bool {
+                    if let editor = view as? NSTextView, editor.string == fix.proposedComment { return true }
+                    return view.subviews.contains { proposed(in: $0) }
+                }
+                try await waitUntil {
+                    NSApp.windows.filter(\.isVisible).compactMap(\.contentView).contains { proposed(in: $0) }
+                }
+                XCTAssertNil(opened)
+                XCTAssertNil(writing.existing(for: files.edited))
+                NSApp.keyWindow?.firstResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: nil)
+            }
+            XCTAssertEqual(verified, author)
+            XCTAssertEqual(try Data(contentsOf: files.edited), Data(text.utf8))
         }
+    }
 
-    #endif
+    func testAtlasPullSummarizesCommittedValuesWithoutWorkingChanges() async throws {
+        let project = try Fixture()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let git = GitInspection()
+        func commit(_ subject: String) throws -> String {
+            try project.git("add", ".")
+            try project.git("commit", "-qm", subject)
+            return String(decoding: try git.run(["rev-parse", "HEAD"], in: project.root), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let (files, originals) = try AtlasPilot.copy(to: project.root)
+        let base = try commit("Atlas pilot")
+        let updated = originals[0].replacingOccurrences(
+            of: "Set the export timeout to 10 seconds.", with: "Set the export timeout to 20 seconds.")
+        try Data(updated.utf8).write(to: files[0])
+        try Data((originals[1] + "\n\n## Contact the duty lead\n").utf8).write(to: files[1])
+        let head = try commit("Update instructions")
+        let draft = Data("Do not include this local change: 300.".utf8)
+        try draft.write(to: files[0])
+        let change = GitChange(
+            root: project.root, path: files[0].lastPathComponent, oldPath: nil, status: .modified)
+        let values = try await git.branchValueChanges(change, base: base, head: head)
+        XCTAssertEqual(values, ["Set the export timeout to 10 → 20 seconds."])
+        let pull = GitHubReviewClient.Pull(
+            number: 42, title: "Atlas pilot", state: "open",
+            head: .init(ref: "pilot", sha: head, repo: nil),
+            base: .init(ref: "main", sha: base, repo: .init(name: "reader/docs")))
+        let controller = try ReaderWindow(root: project.root, document: files[1])
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1320, height: 800))
+        let target = GitComparisonBranch(
+            ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
+        controller.beginPullReview(in: project.root, target: target, pull: pull)
+        try await waitUntil { controller.reviewContent?.identifier?.rawValue == "PullReviewReport" }
+        let host = try XCTUnwrap(controller.reviewContent as? InspectorHost<PullReviewReportView>)
+        let report = host.rootView.report
+        XCTAssertEqual(report.input.snapshot.currentCommit, head)
+        XCTAssertEqual(report.input.snapshot.targetCommit, base)
+        let targetPR = try PullRequestTarget(input: "#42", repository: "reader/docs")
+        func comment(_ id: Int, _ body: String, reply: Int?) -> PullRequestComment {
+            PullRequestComment(
+                id: id, path: change.path, body: body, user: .init(login: id == 1 ? "desk" : "operations"),
+                line: 30, originalLine: nil,
+                side: "RIGHT", commit: head, startLine: nil, startSide: nil, kind: nil, inReplyTo: reply)
+        }
+        let question = comment(1, "Does this apply to every branch?", reply: nil)
+        let interim = comment(2, "I’ll check with the team.", reply: 1)
+        let answer = comment(3, "Only to the pilot.", reply: 1)
+        var list = PullRequestComments(
+            target: targetPR, pull: pull, canCompare: true, isCheckedOut: false,
+            items: [question, interim, answer], login: "desk")
+        report.update(list, failed: false)
+        XCTAssertEqual(report.counts[change.path], 1)
+        XCTAssertEqual(report.latestReplies[question.id]?.body, answer.body)
+        XCTAssertEqual(report.replies(to: question).map(\.id), [2, 3])
+        report.drafts.text[question.id] = "Does the weekend shift follow the same rule?"
+        try await captureExploreWindow(window, named: "atlas-pull")
+        list.setThreads([
+            1: .init(
+                comments: .init(nodes: [.init(databaseId: 1)]), id: "discussion",
+                isResolved: true, viewerCanResolve: false, viewerCanUnresolve: true)
+        ])
+        report.update(list, failed: false)
+        XCTAssertTrue(report.conversations.isEmpty)
+        XCTAssertTrue(report.latestReplies.isEmpty)
+        let sibling = try ReaderWindow(root: project.root)
+        defer {
+            controller.onOpenEmptyTab = nil
+            sibling.close()
+        }
+        let targetWindow = try XCTUnwrap(sibling.window)
+        targetWindow.setFrameAutosaveName("")
+        window.makeKeyAndOrderFront(nil)
+        var requests = 0
+        controller.onOpenEmptyTab = {
+            requests += 1
+            window.addTabbedWindow(targetWindow, ordered: .above)
+            sibling.showWindow(nil)
+            return sibling
+        }
+        controller.acceptPullComments(list, for: pull)
+        host.rootView.openFile(files[0])
+        try await waitUntil { sibling.comparison.isReady && window.tabGroup?.selectedWindow === targetWindow }
+        XCTAssertTrue(controller.reviewContent === host)
+        XCTAssertEqual(controller.documentURL, files[1])
+        XCTAssertEqual(sibling.activePull?.number, pull.number)
+        XCTAssertEqual(sibling.pullCommentsCache?.login, list.login)
+        XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
+        XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.currentCommit, head)
+        XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.targetCommit, base)
+        sibling.goBack(nil)
+        try await waitUntil { window.tabGroup?.selectedWindow === window }
+        host.rootView.openFile(files[0])
+        try await waitUntil { window.tabGroup?.selectedWindow === targetWindow }
+        XCTAssertEqual(requests, 1)
+        sibling.goBack(nil)
+        try await waitUntil { window.tabGroup?.selectedWindow === window }
+        controller.onOpenEmptyTab = nil
+        // A standalone controller can still open the comparison in place.
+        host.rootView.openFile(files[0])
+        try await waitUntil { controller.comparison.isReady && controller.documentURL == files[0] }
+        XCTAssertNil(controller.reviewContent)
+        XCTAssertEqual(controller.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
+        XCTAssertEqual(try Data(contentsOf: files[0]), draft)
+        let menu = NSMenu()
+        controller.populateReviewMenu(menu)
+        let item = try XCTUnwrap(menu.item(withTitle: String(format: summaryString("prFiles"), pull.number)))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        let reopened = try XCTUnwrap(controller.reviewContent as? InspectorHost<PullReviewReportView>)
+        XCTAssertEqual(reopened.rootView.report.input.id, controller.comparison.summaryInput?.id)
+        reopened.rootView.report.update(list, failed: false)
+        XCTAssertEqual(reopened.rootView.report.drafts.text[1], "Does the weekend shift follow the same rule?")
+    }
 
     func testOpeningPullFromFolderOrFilePinsBothSidesWithoutDisturbingLocalEdits() async throws {
         _ = NSApplication.shared
@@ -1159,304 +1150,302 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.showParagraphHistory))))
     }
 
-    #if !APP_STORE
-        func testClosingDocumentWhileComparisonLoadsCancelsThePendingDestination() throws {
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let controller = try ReaderWindow(url: files.edited)
-            controller.showWindow(nil)
-            let session = controller.comparison
-            controller.toggleChanges(nil)
-            XCTAssertTrue(session.isLoading)
-            session.onChangedFiles = { _ in XCTFail("Closing must not initiate another working copy scan") }
-            session.onModeChanged = { XCTFail("Closing must not switch to a new review") }
-            controller.close()
-            XCTAssertFalse(session.isLoading)
-            XCTAssertFalse(session.isActive)
-            XCTAssertNil(session.summaryInput)
-            XCTAssertTrue(session.reviewContexts.isEmpty)
-            XCTAssertNil(session.timeline.readingURL)
-        }
+    func testClosingDocumentWhileComparisonLoadsCancelsThePendingDestination() throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(url: files.edited)
+        controller.showWindow(nil)
+        let session = controller.comparison
+        controller.toggleChanges(nil)
+        XCTAssertTrue(session.isLoading)
+        session.onChangedFiles = { _ in XCTFail("Closing must not initiate another working copy scan") }
+        session.onModeChanged = { XCTFail("Closing must not switch to a new review") }
+        controller.close()
+        XCTAssertFalse(session.isLoading)
+        XCTAssertFalse(session.isActive)
+        XCTAssertNil(session.summaryInput)
+        XCTAssertTrue(session.reviewContexts.isEmpty)
+        XCTAssertNil(session.timeline.readingURL)
+    }
 
-        func testReadTimelineOnlyOffersDistinctVersionsAndDiscardsStaleHistory() async throws {
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let controller = try ReaderWindow(url: files.clean)
-            defer { controller.close() }
-            let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
-            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-            let timeline = session.timeline
-            let command = menuItem(#selector(ReaderWindow.showFileHistory))
-            await timeline.discovery?.value
-            XCTAssertFalse(controller.validateMenuItem(command))
-            XCTAssertNil(timeline.bar.superview)
-            let untracked = files.root.appendingPathComponent("New.md")
-            try Data("Untracked".utf8).write(to: untracked)
-            controller.navigate(to: files.edited)
-            controller.navigate(to: untracked)
-            await timeline.discovery?.value
-            XCTAssertFalse(timeline.available)
-            XCTAssertNil(timeline.bar.superview)
-            controller.navigate(to: files.edited)
-            await timeline.discovery?.value
-            XCTAssertTrue(controller.validateMenuItem(command))
-            XCTAssertEqual(timeline.count, 2)
-            timeline.bar.onSelect?(0)
-            try await waitUntil { session.isPreviewingHistory }
-            XCTAssertTrue(session.focusedReader.textView.string.contains("Before"))
-            timeline.bar.onSelect?(timeline.count - 1)
-            try await waitUntil { !session.isPreviewingHistory }
-            XCTAssertNotNil(timeline.bar.superview)
-            controller.showFileHistory()
-            XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 96)
-            timeline.bar.setExpanded(false)
-            XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 32)
-            XCTAssertNotNil(timeline.bar.superview)
-            try Data("# Replacement".utf8).write(to: files.edited)
-            timeline.bar.onSelect?(0)
-            try await waitUntil { controller.reader.textView.string.contains("Replacement") }
-            XCTAssertFalse(session.isPreviewingHistory)
-            await timeline.discovery?.value
-            XCTAssertTrue(timeline.available)
-            XCTAssertTrue(timeline.canChange?() == true)
-            XCTAssertFalse(session.isActive)
-            XCTAssertNil(controller.window?.attachedSheet)
-            XCTAssertNotNil(timeline.bar.superview)
-            timeline.bar.onSelect?(0)
-            try await waitUntil { session.isPreviewingHistory }
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            XCTAssertTrue(session.isHistorical)
-            XCTAssertFalse(session.isPreviewingHistory)
-            XCTAssertEqual(session.summaryInput?.snapshot.new, Data("# Before\n\n[Old link](Removed.md)\n".utf8))
-            XCTAssertEqual(try Data(contentsOf: files.edited), Data("# Replacement".utf8))
-        }
+    func testReadTimelineOnlyOffersDistinctVersionsAndDiscardsStaleHistory() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(url: files.clean)
+        defer { controller.close() }
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let timeline = session.timeline
+        let command = menuItem(#selector(ReaderWindow.showFileHistory))
+        await timeline.discovery?.value
+        XCTAssertFalse(controller.validateMenuItem(command))
+        XCTAssertNil(timeline.bar.superview)
+        let untracked = files.root.appendingPathComponent("New.md")
+        try Data("Untracked".utf8).write(to: untracked)
+        controller.navigate(to: files.edited)
+        controller.navigate(to: untracked)
+        await timeline.discovery?.value
+        XCTAssertFalse(timeline.available)
+        XCTAssertNil(timeline.bar.superview)
+        controller.navigate(to: files.edited)
+        await timeline.discovery?.value
+        XCTAssertTrue(controller.validateMenuItem(command))
+        XCTAssertEqual(timeline.count, 2)
+        timeline.bar.onSelect?(0)
+        try await waitUntil { session.isPreviewingHistory }
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Before"))
+        timeline.bar.onSelect?(timeline.count - 1)
+        try await waitUntil { !session.isPreviewingHistory }
+        XCTAssertNotNil(timeline.bar.superview)
+        controller.showFileHistory()
+        XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 96)
+        timeline.bar.setExpanded(false)
+        XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 32)
+        XCTAssertNotNil(timeline.bar.superview)
+        try Data("# Replacement".utf8).write(to: files.edited)
+        timeline.bar.onSelect?(0)
+        try await waitUntil { controller.reader.textView.string.contains("Replacement") }
+        XCTAssertFalse(session.isPreviewingHistory)
+        await timeline.discovery?.value
+        XCTAssertTrue(timeline.available)
+        XCTAssertTrue(timeline.canChange?() == true)
+        XCTAssertFalse(session.isActive)
+        XCTAssertNil(controller.window?.attachedSheet)
+        XCTAssertNotNil(timeline.bar.superview)
+        timeline.bar.onSelect?(0)
+        try await waitUntil { session.isPreviewingHistory }
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertTrue(session.isHistorical)
+        XCTAssertFalse(session.isPreviewingHistory)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, Data("# Before\n\n[Old link](Removed.md)\n".utf8))
+        XCTAssertEqual(try Data(contentsOf: files.edited), Data("# Replacement".utf8))
+    }
 
-        func testTimelineFollowsOnlyTheSelectedParagraphAndRebindsAssistantToEachRevision() async throws {
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let older =
-                try String(contentsOf: files.clean, encoding: .utf8)
-                + "\n# Pilot\n\nSet the request timeout to 20 seconds.\n\n## End\n"
-            let current = older.replacingOccurrences(of: "20 seconds", with: "30 seconds")
-            for (index, version) in [older, current, current + "\nOther edits.\n"].enumerated() {
-                try Data(version.utf8).write(to: files.clean)
-                try files.git("commit", "-qm", "Step \(index)", "--", "Clean.md")
-            }
-            try files.git("commit", "-qm", "Unrelated", "--", "Edited.md")
-            let controller = try ReaderWindow(url: files.clean)
-            defer { controller.close() }
-            let window = try XCTUnwrap(controller.window)
-            window.setContentSize(NSSize(width: 1280, height: 735))
-            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-            split.view.layoutSubtreeIfNeeded()
-            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-            let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
-            split.splitViewItems[2].isCollapsed = true
-            let text = controller.reader.textView
-            text.setSelectedRange((text.string as NSString).range(of: "request timeout"))
-            let originalSelection = text.selectedRange()
-            try await waitUntil { session.timeline.focused }
-            XCTAssertFalse(session.isActive)
-            XCTAssertTrue(session.timeline.available)
-            XCTAssertTrue(session.timeline.hasPassage)
-            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
-            XCTAssertNotNil(session.timeline.bar.superview)
-            XCTAssertEqual(session.timeline.count, 2)
-            try await captureExploreWindow(window, named: "history-passage-slim")
-            controller.showParagraphHistory()
-            try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 32 }
-            session.timeline.bar.onSelect?(0)
-            try await waitUntil { session.isPreviewingHistory }
-            XCTAssertFalse(session.isActive)
-            XCTAssertTrue(session.focusedReader.textView.string.contains("20 seconds"))
-            XCTAssertTrue(text.string.contains("30 seconds"))
-            try await captureExploreWindow(window, named: "history-passage-expanded")
-            XCTAssertTrue(window.title.contains(timelineString("earlier")))
-            XCTAssertNil(window.representedURL)
-            XCTAssertNil(controller.availableOriginalURL)
-            XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
-            XCTAssertFalse(controller.validateMenuItem(menuItem(NSSelectorFromString("askAssistant"))))
-            session.timeline.bar.onSelect?(1)
-            try await waitUntil { !session.isPreviewingHistory }
-            XCTAssertEqual(text.selectedRange(), originalSelection)
-            XCTAssertEqual(controller.availableOriginalURL, files.clean)
-            XCTAssertEqual(window.representedURL, files.clean)
-            XCTAssertTrue(text.string.contains("Other edits."))
-            session.timeline.bar.onFocus?(false)
-            try await waitUntil { !session.timeline.focused }
-            session.timeline.bar.onSelect?(2)
-            try await waitUntil { session.isPreviewingHistory }
-            XCTAssertTrue(session.focusedReader.textView.string.contains("30 seconds"))
-            XCTAssertFalse(session.focusedReader.textView.string.contains("Other edits."))
-            session.timeline.bar.onFocus?(true)
-            try await waitUntil { session.timeline.focused && !session.isPreviewingHistory }
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            XCTAssertTrue(session.timeline.focused)
-            XCTAssertEqual(session.timeline.count, 2)
-            XCTAssertEqual(session.timeline.selectedIndex, 1)
-            XCTAssertTrue(session.isHistorical)
-            XCTAssertEqual(session.summaryInput?.snapshot.old, Data(older.utf8))
-            XCTAssertEqual(session.summaryInput?.snapshot.new, Data(current.utf8))
-            XCTAssertTrue(inspector.showsChat)
-            XCTAssertFalse(split.splitViewItems[2].isCollapsed)
-            let id = try XCTUnwrap(session.summaryInput?.id)
-            let first = try XCTUnwrap(controller.activeAssistant)
-            XCTAssertTrue(first.isDocked)
-            XCTAssertTrue(first.canReplaceDraft)
-            XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
-            session.timeline.bar.onSelect?(0)
-            try await waitUntil { session.summaryInput?.id != id }
-            XCTAssertEqual(session.summaryInput?.snapshot.new, Data(older.utf8))
-            XCTAssertTrue(inspector.showsChat)
-            XCTAssertFalse(controller.activeAssistant === first)
-            session.timeline.bar.onFocus?(false)
-            try await waitUntil { !session.timeline.focused }
-            XCTAssertEqual(session.timeline.count, 4)
-            XCTAssertEqual(session.timeline.selectedIndex, 3)
-            XCTAssertEqual(session.summaryInput?.snapshot.old, Data(current.utf8))
-            XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: files.clean))
-            session.timeline.bar.setExpanded(false)
-            XCTAssertTrue(session.isActive)
-            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 48)
-            XCTAssertNotNil(session.timeline.bar.superview)
-            controller.toggleChanges(nil)
-            XCTAssertFalse(session.isActive)
-            XCTAssertTrue(split.splitViewItems[2].isCollapsed)
-            XCTAssertNil(controller.activeAssistant)
-            await session.timeline.discovery?.value
-            XCTAssertNotNil(session.timeline.bar.superview)
-            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            let question = "Who changed the timeout?"
-            XCTAssertTrue(try XCTUnwrap(controller.activeAssistant).prepareDraft(question))
-            XCTAssertEqual(session.timeline.canChange?(), false)
-            controller.toggleChanges(nil)
-            inspector.onOpenAssistant?()
-            XCTAssertNil(controller.activeAssistant?.unsentQuestion)
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            XCTAssertEqual(controller.activeAssistant?.unsentQuestion?.text, question)
-            let menu = try XCTUnwrap(controller.comparisonBaselineMenu())
-            XCTAssertTrue(menu.items.contains { $0.state == .on && $0.representedObject == nil })
-            XCTAssertFalse(
-                menu.items.contains {
-                    $0.state == .on && $0.representedObject as? GitComparisonBaseline == .workingTree
-                })
+    func testTimelineFollowsOnlyTheSelectedParagraphAndRebindsAssistantToEachRevision() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let older =
+            try String(contentsOf: files.clean, encoding: .utf8)
+            + "\n# Pilot\n\nSet the request timeout to 20 seconds.\n\n## End\n"
+        let current = older.replacingOccurrences(of: "20 seconds", with: "30 seconds")
+        for (index, version) in [older, current, current + "\nOther edits.\n"].enumerated() {
+            try Data(version.utf8).write(to: files.clean)
+            try files.git("commit", "-qm", "Step \(index)", "--", "Clean.md")
         }
+        try files.git("commit", "-qm", "Unrelated", "--", "Edited.md")
+        let controller = try ReaderWindow(url: files.clean)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1280, height: 735))
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        split.view.layoutSubtreeIfNeeded()
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
+        split.splitViewItems[2].isCollapsed = true
+        let text = controller.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "request timeout"))
+        let originalSelection = text.selectedRange()
+        try await waitUntil { session.timeline.focused }
+        XCTAssertFalse(session.isActive)
+        XCTAssertTrue(session.timeline.available)
+        XCTAssertTrue(session.timeline.hasPassage)
+        XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
+        XCTAssertNotNil(session.timeline.bar.superview)
+        XCTAssertEqual(session.timeline.count, 2)
+        try await captureExploreWindow(window, named: "history-passage-slim")
+        controller.showParagraphHistory()
+        try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 32 }
+        session.timeline.bar.onSelect?(0)
+        try await waitUntil { session.isPreviewingHistory }
+        XCTAssertFalse(session.isActive)
+        XCTAssertTrue(session.focusedReader.textView.string.contains("20 seconds"))
+        XCTAssertTrue(text.string.contains("30 seconds"))
+        try await captureExploreWindow(window, named: "history-passage-expanded")
+        XCTAssertTrue(window.title.contains(timelineString("earlier")))
+        XCTAssertNil(window.representedURL)
+        XCTAssertNil(controller.availableOriginalURL)
+        XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
+        XCTAssertFalse(controller.validateMenuItem(menuItem(NSSelectorFromString("askAssistant"))))
+        session.timeline.bar.onSelect?(1)
+        try await waitUntil { !session.isPreviewingHistory }
+        XCTAssertEqual(text.selectedRange(), originalSelection)
+        XCTAssertEqual(controller.availableOriginalURL, files.clean)
+        XCTAssertEqual(window.representedURL, files.clean)
+        XCTAssertTrue(text.string.contains("Other edits."))
+        session.timeline.bar.onFocus?(false)
+        try await waitUntil { !session.timeline.focused }
+        session.timeline.bar.onSelect?(2)
+        try await waitUntil { session.isPreviewingHistory }
+        XCTAssertTrue(session.focusedReader.textView.string.contains("30 seconds"))
+        XCTAssertFalse(session.focusedReader.textView.string.contains("Other edits."))
+        session.timeline.bar.onFocus?(true)
+        try await waitUntil { session.timeline.focused && !session.isPreviewingHistory }
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertTrue(session.timeline.focused)
+        XCTAssertEqual(session.timeline.count, 2)
+        XCTAssertEqual(session.timeline.selectedIndex, 1)
+        XCTAssertTrue(session.isHistorical)
+        XCTAssertEqual(session.summaryInput?.snapshot.old, Data(older.utf8))
+        XCTAssertEqual(session.summaryInput?.snapshot.new, Data(current.utf8))
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertFalse(split.splitViewItems[2].isCollapsed)
+        let id = try XCTUnwrap(session.summaryInput?.id)
+        let first = try XCTUnwrap(controller.activeAssistant)
+        XCTAssertTrue(first.isDocked)
+        XCTAssertTrue(first.canReplaceDraft)
+        XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
+        session.timeline.bar.onSelect?(0)
+        try await waitUntil { session.summaryInput?.id != id }
+        XCTAssertEqual(session.summaryInput?.snapshot.new, Data(older.utf8))
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertFalse(controller.activeAssistant === first)
+        session.timeline.bar.onFocus?(false)
+        try await waitUntil { !session.timeline.focused }
+        XCTAssertEqual(session.timeline.count, 4)
+        XCTAssertEqual(session.timeline.selectedIndex, 3)
+        XCTAssertEqual(session.summaryInput?.snapshot.old, Data(current.utf8))
+        XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: files.clean))
+        session.timeline.bar.setExpanded(false)
+        XCTAssertTrue(session.isActive)
+        XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 48)
+        XCTAssertNotNil(session.timeline.bar.superview)
+        controller.toggleChanges(nil)
+        XCTAssertFalse(session.isActive)
+        XCTAssertTrue(split.splitViewItems[2].isCollapsed)
+        XCTAssertNil(controller.activeAssistant)
+        await session.timeline.discovery?.value
+        XCTAssertNotNil(session.timeline.bar.superview)
+        XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        let question = "Who changed the timeout?"
+        XCTAssertTrue(try XCTUnwrap(controller.activeAssistant).prepareDraft(question))
+        XCTAssertEqual(session.timeline.canChange?(), false)
+        controller.toggleChanges(nil)
+        inspector.onOpenAssistant?()
+        XCTAssertNil(controller.activeAssistant?.unsentQuestion)
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertEqual(controller.activeAssistant?.unsentQuestion?.text, question)
+        let menu = try XCTUnwrap(controller.comparisonBaselineMenu())
+        XCTAssertTrue(menu.items.contains { $0.state == .on && $0.representedObject == nil })
+        XCTAssertFalse(
+            menu.items.contains {
+                $0.state == .on && $0.representedObject as? GitComparisonBaseline == .workingTree
+            })
+    }
 
-        func testTimelineFromCitedQuestionAndDirtyComparisonWithManualInspectorChoice() async throws {
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let question = "Set the request timeout to 30."
-            let source = try String(contentsOf: files.clean, encoding: .utf8) + "\n# Pilot\n\n" + question + "\n"
-            try Data(source.replacingOccurrences(of: "30.", with: "20.").utf8).write(to: files.clean)
-            try files.git("commit", "-qm", "Old timeout", "--", "Clean.md")
-            try Data(source.utf8).write(to: files.clean)
-            let controller = try ReaderWindow(url: files.clean)
-            defer { controller.close() }
-            let window = try XCTUnwrap(controller.window)
-            window.setContentSize(NSSize(width: 1280, height: 735))
-            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-            split.view.layoutSubtreeIfNeeded()
-            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-            let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
-            inspector.onOpenAssistant?()
-            let model = try XCTUnwrap(controller.activeAssistant?.analysis)
-            let answer = AssistantEvidence.parse(
-                "[question] Which unit? [[cite:\(question)]]\n[question] Which guide? [[cite:Original guide]]",
-                in: source)
-            model.load(
-                source: source, turn: .init(question: "Review", answer: answer.answer, evidence: answer.evidence))
-            let finding = try XCTUnwrap(model.findings.items.first)
-            try await waitUntil { model.hasHistory(finding) }
-            XCTAssertEqual(model.findings.items.count, 2)
-            XCTAssertFalse(model.hasHistory(try XCTUnwrap(model.findings.items.last)))
-            model.stale = true
-            XCTAssertFalse(model.hasHistory(finding))
-            model.stale = false
-            try await waitUntil { model.hasHistory(finding) }
-            model.perform(.history, at: 0, revision: UUID())
-            XCTAssertFalse(session.isActive)
-            model.perform(.history, at: 0, revision: model.revision)
-            try await waitUntil { session.timeline.focused }
-            XCTAssertFalse(session.isActive)
-            XCTAssertTrue(session.timeline.readFocus?.question == true)
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            XCTAssertTrue(session.timeline.focused)
-            XCTAssertFalse(session.isHistorical)
-            XCTAssertTrue(inspector.showsChat)
-            let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-            tabs.selectedSegment = 0
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
-            session.timeline.bar.onFocus?(false)
-            try await waitUntil { !session.timeline.focused }
-            session.timeline.bar.onSelect?(0)
-            try await waitUntil { session.isHistorical }
-            XCTAssertFalse(inspector.showsChat)
-            controller.toggleChanges(nil)
-            XCTAssertTrue(inspector.showsChat)
-            XCTAssertFalse(session.isActive)
-        }
+    func testTimelineFromCitedQuestionAndDirtyComparisonWithManualInspectorChoice() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let question = "Set the request timeout to 30."
+        let source = try String(contentsOf: files.clean, encoding: .utf8) + "\n# Pilot\n\n" + question + "\n"
+        try Data(source.replacingOccurrences(of: "30.", with: "20.").utf8).write(to: files.clean)
+        try files.git("commit", "-qm", "Old timeout", "--", "Clean.md")
+        try Data(source.utf8).write(to: files.clean)
+        let controller = try ReaderWindow(url: files.clean)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1280, height: 735))
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        split.view.layoutSubtreeIfNeeded()
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
+        inspector.onOpenAssistant?()
+        let model = try XCTUnwrap(controller.activeAssistant?.analysis)
+        let answer = AssistantEvidence.parse(
+            "[question] Which unit? [[cite:\(question)]]\n[question] Which guide? [[cite:Original guide]]",
+            in: source)
+        model.load(
+            source: source, turn: .init(question: "Review", answer: answer.answer, evidence: answer.evidence))
+        let finding = try XCTUnwrap(model.findings.items.first)
+        try await waitUntil { model.hasHistory(finding) }
+        XCTAssertEqual(model.findings.items.count, 2)
+        XCTAssertFalse(model.hasHistory(try XCTUnwrap(model.findings.items.last)))
+        model.stale = true
+        XCTAssertFalse(model.hasHistory(finding))
+        model.stale = false
+        try await waitUntil { model.hasHistory(finding) }
+        model.perform(.history, at: 0, revision: UUID())
+        XCTAssertFalse(session.isActive)
+        model.perform(.history, at: 0, revision: model.revision)
+        try await waitUntil { session.timeline.focused }
+        XCTAssertFalse(session.isActive)
+        XCTAssertTrue(session.timeline.readFocus?.question == true)
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertTrue(session.timeline.focused)
+        XCTAssertFalse(session.isHistorical)
+        XCTAssertTrue(inspector.showsChat)
+        let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        tabs.selectedSegment = 0
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        session.timeline.bar.onFocus?(false)
+        try await waitUntil { !session.timeline.focused }
+        session.timeline.bar.onSelect?(0)
+        try await waitUntil { session.isHistorical }
+        XCTAssertFalse(inspector.showsChat)
+        controller.toggleChanges(nil)
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertFalse(session.isActive)
+    }
 
-        func testCompareOpensAssistantAndRestoresNotesAndHiddenFileSidebar() async throws {
-            _ = NSApplication.shared
-            let files = try Fixture()
-            defer { try? FileManager.default.removeItem(at: files.root) }
-            let controller = try ReaderWindow(url: files.edited)
-            defer { controller.close() }
-            // Docking depends on available space. Another reader may have saved a compact frame.
-            let window = try XCTUnwrap(controller.window)
-            window.setContentSize(NSSize(width: 1200, height: 700))
-            window.contentView?.layoutSubtreeIfNeeded()
-            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-            let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
-            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-            let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
-            XCTAssertTrue(sidebar.notesView.isDescendant(of: inspector.view))
-            XCTAssertFalse(sidebar.notesView.isDescendant(of: sidebar.view))
-            let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-            tabs.selectedSegment = 1
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
-            split.splitViewItems[0].isCollapsed = true
-            let change = menuItem(#selector(ReaderWindow.toggleChanges(_:)))
-            let finder = menuItem(#selector(ReaderWindow.showInFinder(_:)))
-            let printItem = menuItem(#selector(ReaderWindow.printMarkdown(_:)))
-            controller.toggleChanges(nil)
-            try await waitUntil { session.isReady }
-            XCTAssertEqual(tabs.selectedSegment, 2)
-            XCTAssertTrue(inspector.showsChat)
-            XCTAssertTrue(split.splitViewItems[0].isCollapsed)
-            XCTAssertTrue(controller.validateMenuItem(change))
-            XCTAssertEqual(change.state, .on)
-            XCTAssertEqual(change.title, localized("toolbar.hideChanges"))
-            try FileManager.default.removeItem(at: files.edited)
-            controller.refreshChanges(nil)
-            try await waitUntil { session.isReady && session.showsBefore }
-            XCTAssertNil(controller.editor)
-            XCTAssertNil(controller.sharingPicker)
-            XCTAssertFalse(controller.validateMenuItem(finder))
-            XCTAssertTrue(controller.validateMenuItem(printItem))
-            XCTAssertEqual(session.focusedReader.headings.first?.title, "Before")
-            try Data("# Restored\n".utf8).write(to: files.edited)
-            controller.refreshChanges(nil)
-            try await waitUntil { session.isReady && !session.showsBefore }
-            XCTAssertTrue(controller.validateMenuItem(finder))
-            XCTAssertNotNil(controller.editor)
-            XCTAssertNotNil(controller.sharingPicker)
-            controller.toggleChanges(nil)
-            XCTAssertEqual(controller.reader.headings.first?.title, "Restored")
-            XCTAssertTrue(controller.validateMenuItem(change))
-            XCTAssertEqual(change.state, .off)
-            XCTAssertEqual(tabs.selectedSegment, 1)
-            XCTAssertTrue(split.splitViewItems[0].isCollapsed)
-        }
-    #endif
+    func testCompareOpensAssistantAndRestoresNotesAndHiddenFileSidebar() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(url: files.edited)
+        defer { controller.close() }
+        // Docking depends on available space. Another reader may have saved a compact frame.
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1200, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
+        XCTAssertTrue(sidebar.notesView.isDescendant(of: inspector.view))
+        XCTAssertFalse(sidebar.notesView.isDescendant(of: sidebar.view))
+        let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        tabs.selectedSegment = 1
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        split.splitViewItems[0].isCollapsed = true
+        let change = menuItem(#selector(ReaderWindow.toggleChanges(_:)))
+        let finder = menuItem(#selector(ReaderWindow.showInFinder(_:)))
+        let printItem = menuItem(#selector(ReaderWindow.printMarkdown(_:)))
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertEqual(tabs.selectedSegment, 2)
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertTrue(split.splitViewItems[0].isCollapsed)
+        XCTAssertTrue(controller.validateMenuItem(change))
+        XCTAssertEqual(change.state, .on)
+        XCTAssertEqual(change.title, localized("toolbar.hideChanges"))
+        try FileManager.default.removeItem(at: files.edited)
+        controller.refreshChanges(nil)
+        try await waitUntil { session.isReady && session.showsBefore }
+        XCTAssertNil(controller.editor)
+        XCTAssertNil(controller.sharingPicker)
+        XCTAssertFalse(controller.validateMenuItem(finder))
+        XCTAssertTrue(controller.validateMenuItem(printItem))
+        XCTAssertEqual(session.focusedReader.headings.first?.title, "Before")
+        try Data("# Restored\n".utf8).write(to: files.edited)
+        controller.refreshChanges(nil)
+        try await waitUntil { session.isReady && !session.showsBefore }
+        XCTAssertTrue(controller.validateMenuItem(finder))
+        XCTAssertNotNil(controller.editor)
+        XCTAssertNotNil(controller.sharingPicker)
+        controller.toggleChanges(nil)
+        XCTAssertEqual(controller.reader.headings.first?.title, "Restored")
+        XCTAssertTrue(controller.validateMenuItem(change))
+        XCTAssertEqual(change.state, .off)
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertTrue(split.splitViewItems[0].isCollapsed)
+    }
 }

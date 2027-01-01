@@ -5,11 +5,11 @@ extension LocalEvidenceReasoner {
     static func recover(_ input: Input, request: Request) async throws -> Response {
         let task =
             input.explainsSelection
-            ? "Return one explanation. Include the selection and every supporting source defining its meaning."
-            : "Return one item per requested detail, in order."
+            ? "Answer a selected question directly or explain the practical effect of a statement. Return one item."
+            : "Return one item per independent question, including unanswered ones. Keep all conditions of one decision together."
         let prompt =
             request.prompt + "\n" + """
-                \(task) Each item must have detail (a short description or question in \(input.language)), evidence (only the directly supporting source IDs for this subject, empty list if unknown), and answer (one self-contained sentence in \(input.language) including the action, subject and every required condition, empty string if unknown).
+                \(task) Each item must have detail (a short question in \(input.language)), evidence (all directly supporting source IDs for this exact case, empty list if unknown), and answer (the result and decisive reason in \(input.language), empty string if unknown).
                 Use YAML only. No Markdown fences or commentary. Use this structure:
                 parts:
                   - detail: "..."

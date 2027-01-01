@@ -139,7 +139,6 @@
 "Hide Others" = "隐藏其他";
 "Show All" = "全部显示";
 "Bring All to Front" = "前置全部窗口";
-"repository.requestAccess" = "选择“文件”→“打开文件夹…”以浏览附近的文件。";
 "toolbar.findMany" = "匹配项超过 999 个。请输入更多字符以缩小范围。";
 "Services" = "服务";
 "openRecent.authorize" = "选择“%@”以重新打开此文件。";
@@ -150,3 +149,4 @@
 "Make Text Smaller" = "缩小文本";
 "Actual Size" = "实际大小";
 "New Tab" = "新建标签页";
+"images.load" = "载入远程图片";

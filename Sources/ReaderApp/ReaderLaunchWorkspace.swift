@@ -89,11 +89,9 @@ struct ReaderLaunchWorkspace {
         return root
     }
 
-    #if !APP_STORE
-        nonisolated static func repositoryRoot(for folder: URL) -> URL? {
-            guard folder.isFileURL, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            else { return nil }
-            return GitInspection.root(containing: folder)
-        }
-    #endif
+    nonisolated static func repositoryRoot(for folder: URL) -> URL? {
+        guard folder.isFileURL, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        else { return nil }
+        return GitInspection.root(containing: folder)
+    }
 }

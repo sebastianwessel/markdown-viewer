@@ -1,10 +1,7 @@
 import CryptoKit
+import Darwin
 import Foundation
 import ReaderRendering
-
-#if !APP_STORE
-    import Darwin
-#endif
 
 struct GitChange: Equatable, Sendable {
     enum Status: String, Sendable { case added, modified, deleted, renamed, untracked, clean }
@@ -100,22 +97,18 @@ struct GitInspection: Sendable {
     /// Find the nearest checkout, including a linked worktree's regular .git file.
     /// A broken or unsafe marker is a boundary too. Never inherit a parent's origin.
     static func root(containing directory: URL) -> URL? {
-        #if APP_STORE
-            return nil
-        #else
-            guard directory.isFileURL else { return nil }
-            var root = directory.standardizedFileURL.resolvingSymlinksInPath()
-            var info = stat()
-            while true {
-                let marker = root.appendingPathComponent(".git", isDirectory: false)
-                if lstat(marker.path, &info) == 0 {
-                    let type = info.st_mode & S_IFMT
-                    return type == S_IFDIR || type == S_IFREG ? root : nil
-                }
-                guard errno == ENOENT, root.path != "/" else { return nil }
-                root.deleteLastPathComponent()
+        guard directory.isFileURL else { return nil }
+        var root = directory.standardizedFileURL.resolvingSymlinksInPath()
+        var info = stat()
+        while true {
+            let marker = root.appendingPathComponent(".git", isDirectory: false)
+            if lstat(marker.path, &info) == 0 {
+                let type = info.st_mode & S_IFMT
+                return type == S_IFDIR || type == S_IFREG ? root : nil
             }
-        #endif
+            guard errno == ENOENT, root.path != "/" else { return nil }
+            root.deleteLastPathComponent()
+        }
     }
 
     private func repositoryRoot(in directory: URL, expectedRoot: URL? = nil) throws -> URL {
@@ -678,124 +671,118 @@ struct GitInspection: Sendable {
         _ arguments: [String], in directory: URL, acceptOne: Bool = false,
         input: Data? = nil, index: URL? = nil, userConfig: (file: URL, home: URL)? = nil
     ) throws -> Data {
-        #if APP_STORE
-            throw GitInspectionError.unavailable
-        #else
-            try Task.checkCancellation()
-            let process = Process()
-            process.executableURL = try executable ?? ToolLocation.gitExecutable()
-            process.currentDirectoryURL = directory
-            var options =
-                [
-                    "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                    "-c", "core.hooksPath=/dev/null",
-                ]
-            process.environment = [
-                "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-                // Every operation runs at the selected checkout root. If it disappears or
-                // contains an invalid .git, Git must not silently switch to a parent.
-                "GIT_CEILING_DIRECTORIES": directory.resolvingSymlinksInPath().deletingLastPathComponent().path,
-                // Inspect only the actual objects behind the pinned revisions.
-                // Deny transports even on a Git version without GIT_NO_LAZY_FETCH.
-                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
-                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = try executable ?? ToolLocation.gitExecutable()
+        process.currentDirectoryURL = directory
+        var options =
+            [
+                "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                "-c", "core.hooksPath=/dev/null",
             ]
-            // Only a user-config lookup needs HOME to expand ~/ includes.
-            if let userConfig {
-                guard arguments.contains("--get") || arguments.contains("--get-regexp") else {
-                    throw GitInspectionError.unsupported
-                }
-                options += ["config", "--file", userConfig.file.path, "--includes"]
-                process.environment?["HOME"] = userConfig.home.path
+        process.environment = [
+            "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+            // Every operation runs at the selected checkout root. If it disappears or
+            // contains an invalid .git, Git must not silently switch to a parent.
+            "GIT_CEILING_DIRECTORIES": directory.resolvingSymlinksInPath().deletingLastPathComponent().path,
+            // Inspect only the actual objects behind the pinned revisions.
+            // Deny transports even on a Git version without GIT_NO_LAZY_FETCH.
+            "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+        ]
+        // Only a user-config lookup needs HOME to expand ~/ includes.
+        if let userConfig {
+            guard arguments.contains("--get") || arguments.contains("--get-regexp") else {
+                throw GitInspectionError.unsupported
             }
-            process.arguments = options + arguments
-            if let index { process.environment?["GIT_INDEX_FILE"] = index.path }
-            let output = try runBounded(process, input: input)
-            guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
-                throw GitInspectionError.failed
-            }
-            return output
-        #endif
+            options += ["config", "--file", userConfig.file.path, "--includes"]
+            process.environment?["HOME"] = userConfig.home.path
+        }
+        process.arguments = options + arguments
+        if let index { process.environment?["GIT_INDEX_FILE"] = index.path }
+        let output = try runBounded(process, input: input)
+        guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
+            throw GitInspectionError.failed
+        }
+        return output
     }
 
-    #if !APP_STORE
-        /// Both Git and GitHub CLI share cancellation and output budgets.
-        /// The caller interprets normal exit codes, including rejected reviews.
-        func runBounded(_ process: Process, input: Data? = nil, includeDiagnostics: Bool = false) throws -> Data {
-            try Task.checkCancellation()
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = includeDiagnostics ? pipe as Any : FileHandle.nullDevice
-            do {
-                process.standardInput =
-                    try input.map { try PrivateCommandFile.make(contents: $0) }
-                    ?? FileHandle.nullDevice
-            } catch { throw GitInspectionError.unavailable }
-            let exited = DispatchSemaphore(value: 0)
-            process.terminationHandler = { _ in exited.signal() }
-            let deadline = ContinuousClock.now.advanced(by: timeout)
-            defer { try? pipe.fileHandleForReading.close() }
-            try Task.checkCancellation()
-            do { try process.run() } catch { throw GitInspectionError.unavailable }
-            do {
-                let output = try readOutput(pipe.fileHandleForReading, until: deadline)
-                // EOF can precede exit. Keep checking both deadlines even if a
-                // helper closes its stdout and then stalls.
-                while exited.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
-                    try checkDeadline(deadline)
-                }
+    /// Both Git and GitHub CLI share cancellation and output budgets.
+    /// The caller interprets normal exit codes, including rejected reviews.
+    func runBounded(_ process: Process, input: Data? = nil, includeDiagnostics: Bool = false) throws -> Data {
+        try Task.checkCancellation()
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = includeDiagnostics ? pipe as Any : FileHandle.nullDevice
+        do {
+            process.standardInput =
+                try input.map { try PrivateCommandFile.make(contents: $0) }
+                ?? FileHandle.nullDevice
+        } catch { throw GitInspectionError.unavailable }
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        defer { try? pipe.fileHandleForReading.close() }
+        try Task.checkCancellation()
+        do { try process.run() } catch { throw GitInspectionError.unavailable }
+        do {
+            let output = try readOutput(pipe.fileHandleForReading, until: deadline)
+            // EOF can precede exit. Keep checking both deadlines even if a
+            // helper closes its stdout and then stalls.
+            while exited.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
                 try checkDeadline(deadline)
-                guard process.terminationReason == .exit else { throw GitInspectionError.failed }
-                return output
-            } catch {
-                stop(process, exited: exited)
-                throw error
             }
+            try checkDeadline(deadline)
+            guard process.terminationReason == .exit else { throw GitInspectionError.failed }
+            return output
+        } catch {
+            stop(process, exited: exited)
+            throw error
         }
+    }
 
-        private func checkDeadline(_ deadline: ContinuousClock.Instant) throws {
-            try Task.checkCancellation()
-            guard ContinuousClock.now < deadline else { throw GitInspectionError.failed }
-        }
+    private func checkDeadline(_ deadline: ContinuousClock.Instant) throws {
+        try Task.checkCancellation()
+        guard ContinuousClock.now < deadline else { throw GitInspectionError.failed }
+    }
 
-        /// A blocking read-to-end can pin a cancelled comparison indefinitely.
-        /// Poll a single reader and enforce the byte budget before each append.
-        private func readOutput(_ handle: FileHandle, until deadline: ContinuousClock.Instant) throws -> Data {
-            var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
-            var result = Data()
-            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-            while true {
-                try checkDeadline(deadline)
-                let ready = Darwin.poll(&descriptor, 1, 50)
-                if ready == 0 || (ready < 0 && errno == EINTR) { continue }
-                guard ready > 0 else { throw GitInspectionError.failed }
-                let count = buffer.withUnsafeMutableBytes { raw in
-                    Darwin.read(descriptor.fd, raw.baseAddress, raw.count)
-                }
-                if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-                guard count >= 0 else { throw GitInspectionError.failed }
-                if count == 0 { return result }
-                guard count <= outputLimit - result.count else { throw GitInspectionError.unsupported }
-                result.append(buffer, count: count)
+    /// A blocking read-to-end can pin a cancelled comparison indefinitely.
+    /// Poll a single reader and enforce the byte budget before each append.
+    private func readOutput(_ handle: FileHandle, until deadline: ContinuousClock.Instant) throws -> Data {
+        var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            try checkDeadline(deadline)
+            let ready = Darwin.poll(&descriptor, 1, 50)
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+            guard ready > 0 else { throw GitInspectionError.failed }
+            let count = buffer.withUnsafeMutableBytes { raw in
+                Darwin.read(descriptor.fd, raw.baseAddress, raw.count)
             }
+            if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+            guard count >= 0 else { throw GitInspectionError.failed }
+            if count == 0 { return result }
+            guard count <= outputLimit - result.count else { throw GitInspectionError.unsupported }
+            result.append(buffer, count: count)
         }
+    }
 
-        private func stop(_ process: Process, exited: DispatchSemaphore) {
-            guard process.isRunning else { return }
-            process.terminate()
-            guard exited.wait(timeout: .now() + .milliseconds(150)) == .timedOut, process.isRunning else { return }
-            let pid = process.processIdentifier
-            guard pid > 1 else { return }
-            // Escalate for helpers only when this child leads a private
-            // process group. Never signal the reader's own process group.
-            if getpgid(pid) == pid {
-                Darwin.killpg(pid, SIGKILL)
-            } else {
-                Darwin.kill(pid, SIGKILL)
-            }
-            process.waitUntilExit()
+    private func stop(_ process: Process, exited: DispatchSemaphore) {
+        guard process.isRunning else { return }
+        process.terminate()
+        guard exited.wait(timeout: .now() + .milliseconds(150)) == .timedOut, process.isRunning else { return }
+        let pid = process.processIdentifier
+        guard pid > 1 else { return }
+        // Escalate for helpers only when this child leads a private
+        // process group. Never signal the reader's own process group.
+        if getpgid(pid) == pid {
+            Darwin.killpg(pid, SIGKILL)
+        } else {
+            Darwin.kill(pid, SIGKILL)
         }
-    #endif
+        process.waitUntilExit()
+    }
 }
 
 extension GitInspection {

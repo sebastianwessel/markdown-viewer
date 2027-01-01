@@ -9,7 +9,7 @@ func workspaceAction(_ key: String) -> String { localized(key, table: "Workspace
 @MainActor
 extension ReaderWindow {
     var workspaceReviewsAvailable: Bool {
-        ReaderDistribution.current.supportsExternalTools && canReviewGitHub && repositoryRoot != nil
+        canReviewGitHub && repositoryRoot != nil
     }
 
     func showWorkspace(_ destination: ReaderWorkspaceDestination) {

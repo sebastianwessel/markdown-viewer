@@ -19,53 +19,51 @@ struct AssistantConsent {
         for scope in Array(grants.keys) { revoke(provider, for: scope) }
     }
 
-    #if !APP_STORE
-        enum Decision {
-            case blocked, allowed, askOnce, askChat
-        }
+    enum Decision {
+        case blocked, allowed, askOnce, askChat
+    }
 
-        /// Freeze the destination and request boundaries before showing the sheet.
-        /// Recreate this value after awaiting the sheet and file checks.
-        struct Request: Equatable {
-            let installation: AssistantInstallation
-            let mode: AssistantPermission.Mode
-            let scope: Scope
-            let singleUse: Bool
-            let ordinaryQuestion: Bool
+    /// Freeze the destination and request boundaries before showing the sheet.
+    /// Recreate this value after awaiting the sheet and file checks.
+    struct Request: Equatable {
+        let installation: AssistantInstallation
+        let mode: AssistantPermission.Mode
+        let scope: Scope
+        let singleUse: Bool
+        let ordinaryQuestion: Bool
 
-            @MainActor
-            func alert(
-                for decision: Decision, content: @autoclosure () -> String, label: String,
-                files: String, permission: AssistantPermission
-            ) -> NSAlert? {
-                guard decision == .askChat || decision == .askOnce else { return nil }
-                let context = [
-                    label, AssistantModelPicker.description(for: installation.options, provider: installation.provider),
-                ]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
-                return permission.alert(context: context, content: content(), once: decision == .askOnce, files: files)
-            }
+        @MainActor
+        func alert(
+            for decision: Decision, content: @autoclosure () -> String, label: String,
+            files: String, permission: AssistantPermission
+        ) -> NSAlert? {
+            guard decision == .askChat || decision == .askOnce else { return nil }
+            let context = [
+                label, AssistantModelPicker.description(for: installation.options, provider: installation.provider),
+            ]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+            return permission.alert(context: context, content: content(), once: decision == .askOnce, files: files)
         }
+    }
 
-        static func requiresSingleUse(
-            scope: Scope, mode: AssistantPermission.Mode?, focused: Bool, expanding: Bool, writer: Bool
-        ) -> Bool {
-            guard mode != .connected else { return false }
-            return focused || expanding || scope.sensitive || (writer && scope == .selection)
-        }
+    static func requiresSingleUse(
+        scope: Scope, mode: AssistantPermission.Mode?, focused: Bool, expanding: Bool, writer: Bool
+    ) -> Bool {
+        guard mode != .connected else { return false }
+        return focused || expanding || scope.sensitive || (writer && scope == .selection)
+    }
 
-        func decision(for request: Request) -> Decision {
-            guard request.mode != .never else { return .blocked }
-            if request.mode == .connected { return .allowed }
-            if request.singleUse { return .askOnce }
-            let granted = request.ordinaryQuestion && contains(request.installation.provider, for: request.scope)
-            return granted || request.mode.allowsRoutineRequests ? .allowed : .askChat
-        }
+    func decision(for request: Request) -> Decision {
+        guard request.mode != .never else { return .blocked }
+        if request.mode == .connected { return .allowed }
+        if request.singleUse { return .askOnce }
+        let granted = request.ordinaryQuestion && contains(request.installation.provider, for: request.scope)
+        return granted || request.mode.allowsRoutineRequests ? .allowed : .askChat
+    }
 
-        /// Call after explicit confirmation and a fresh check of the source and prompt.
-        mutating func confirmed(_ request: Request) {
-            guard decision(for: request) == .askChat else { return }
-            grants[request.scope, default: []].insert(request.installation.provider)
-        }
-    #endif
+    /// Call after explicit confirmation and a fresh check of the source and prompt.
+    mutating func confirmed(_ request: Request) {
+        guard decision(for: request) == .askChat else { return }
+        grants[request.scope, default: []].insert(request.installation.provider)
+    }
 }

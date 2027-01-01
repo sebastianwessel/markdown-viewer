@@ -1,4 +1,4 @@
-// The two app editions, Quick Look and App Intents all consume these tables.
+// The reader, Quick Look and App Intents all consume these tables.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -9,6 +9,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
 
     override func loadView() {
         reader.allowsMediaInspection = false
+        reader.allowsRemoteImages = false
         reader.allowsCodeCopy = false
         view = reader
     }

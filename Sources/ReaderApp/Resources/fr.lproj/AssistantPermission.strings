@@ -3,4 +3,5 @@
 "Sharing with %@" = "Partage avec %@";
 "connected" = "Autoriser pour tous les chats";
 "savedOnly" = "Fichiers et Git uniquement";
-"connectHint" = "Pour partager les textes enregistrés dans tous les chats, choisissez « Autoriser pour tous les chats » pour %@ dans Réglages → Assistant.";
+"connectHint" = "Gérez le partage avec %@ dans Réglages → Assistant.";
+"clipboardHint" = "D’autres apps sur ce Mac peuvent lire le presse-papiers. Vérifiez le texte avant de le copier.";

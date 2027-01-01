@@ -16,10 +16,8 @@ extension ReviewAssistant.Services {
             inference.evidence = nil
         }
     }
-    #if !APP_STORE
-        var answer: (String, AssistantInstallation) async throws -> String {
-            get { inference.external }
-            set { inference.external = newValue }
-        }
-    #endif
+    var answer: (String, AssistantInstallation) async throws -> String {
+        get { inference.external }
+        set { inference.external = newValue }
+    }
 }

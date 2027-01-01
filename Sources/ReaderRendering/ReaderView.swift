@@ -453,16 +453,30 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scrollToBeginningOfDocument(nil)
-        // A client may synchronously replace this document or stop downloads
-        // from the outline callback. Install our task before handing control back.
-        defer { onOutline?(next.headings) }
-        guard allowsRemoteImages, !next.downloads.isEmpty else { return }
-        imageLoad = Task { [weak self] in
-            await RemoteImageLoader.fill(next.downloads) { range in
-                guard let self, self.document === next else { return }
-                self.textView.textStorage?.edited(.editedAttributes, range: range, changeInLength: 0)
+        onOutline?(next.headings)
+    }
+
+    /// The menu can outlive a navigation or reload. Bind permission to the
+    /// rendered document, even when its replacement has the same file URL.
+    package var remoteImageAction: (hosts: Set<String>, load: @MainActor () -> Void)? {
+        guard allowsRemoteImages, imageLoad == nil, let document else { return nil }
+        let hosts = Set(document.downloads.compactMap { $0.attachment.resolvedImage == nil ? $0.url.host : nil })
+        guard !hosts.isEmpty else { return nil }
+        return (
+            hosts,
+            { [weak self, weak document] in
+                guard let self, let document, self.document === document, self.allowsRemoteImages, self.imageLoad == nil
+                else { return }
+                let pending = document.downloads.filter { $0.attachment.resolvedImage == nil }
+                self.imageLoad = Task { [weak self] in
+                    await RemoteImageLoader.fill(pending) { range in
+                        guard let self, self.document === document else { return }
+                        self.textView.textStorage?.edited(.editedAttributes, range: range, changeInLength: 0)
+                    }
+                    if !Task.isCancelled { self?.imageLoad = nil }
+                }
             }
-        }
+        )
     }
 
     private func prepareMedia(in document: MarkdownDocument) {
